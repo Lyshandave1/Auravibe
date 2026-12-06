@@ -221,6 +221,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const durationRef = useRef(duration);
   durationRef.current = duration;
   const userExplicitlyPausedRef = useRef(false);
+  const assertMediaSessionRef = useRef<((song?: Song | null, playing?: boolean) => void) | null>(null);
 
   const isAuthed = useCallback(() => {
     return !!user || (typeof window !== "undefined" && !!localStorage.getItem("av_token"));
@@ -518,6 +519,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             setNeedsPlaybackTap(false);
             consecutiveFailuresRef.current = 0;
             setLoading(false);
+            setIsPlaying(true);
+            if (assertMediaSessionRef.current) {
+              assertMediaSessionRef.current(currentSongRef.current, true);
+              setTimeout(() => {
+                assertMediaSessionRef.current && assertMediaSessionRef.current(currentSongRef.current, true);
+              }, 500);
+            }
 
             try {
               const ytDur = ytRef.current.getDuration ? ytRef.current.getDuration() : 0;
@@ -859,15 +867,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setProgress(startSec);
       setDuration(0);
 
-      // Immediately silence any previous playing audio on both engines
-      ytActiveSongIdRef.current = null;
+      // Immediately bind song tracking so state change events are never dropped
+      ytActiveSongIdRef.current = song.id;
       audioActiveSongIdRef.current = null;
       try {
-        audioRef.current && audioRef.current.pause();
-      } catch {}
-      try {
-        if (ytRef.current && typeof ytRef.current.pauseVideo === "function") {
-          ytRef.current.pauseVideo();
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
         }
       } catch {}
 
@@ -1573,6 +1578,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         try {
           const st = ytRef.current.getPlayerState();
           if (st === 1) {
+            if (loading) setLoading(false);
+            if (!isPlayingRef.current) setIsPlaying(true);
+            if (
+              typeof window !== "undefined" &&
+              "mediaSession" in navigator &&
+              currentSongRef.current &&
+              navigator.mediaSession.metadata?.title !== currentSongRef.current.title &&
+              assertMediaSessionRef.current
+            ) {
+              assertMediaSessionRef.current(currentSongRef.current, true);
+            }
             setProgress(ytRef.current.getCurrentTime() || 0);
             const d = ytRef.current.getDuration() || 0;
             if (d > 0) setActualDuration(d);
@@ -1586,7 +1602,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     }, 100);
     return () => clearInterval(id);
-  }, [hasYtPlayer]);
+  }, [hasYtPlayer, loading]);
 
   // volume sync
   useEffect(() => {
@@ -1693,77 +1709,87 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // 3. Media Session API for Lock Screen & Notification Center Controls
-  useEffect(() => {
-    if (typeof window === "undefined" || !("mediaSession" in navigator)) return;
+  const assertMediaSession = useCallback(
+    (song: Song | null = currentSongRef.current, playing: boolean = isPlayingRef.current) => {
+      if (typeof window === "undefined" || !("mediaSession" in navigator) || !song) return;
 
-    if (currentSong) {
-      const artworkSrc = currentSong.coverUrl || "/favicon.svg";
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentSong.title || "Unknown Title",
-        artist: currentSong.artist || "Unknown Artist",
-        album: currentSong.album || "Auravibe",
-        artwork: [
-          { src: artworkSrc, sizes: "96x96", type: "image/jpeg" },
-          { src: artworkSrc, sizes: "128x128", type: "image/jpeg" },
-          { src: artworkSrc, sizes: "192x192", type: "image/jpeg" },
-          { src: artworkSrc, sizes: "256x256", type: "image/jpeg" },
-          { src: artworkSrc, sizes: "384x384", type: "image/jpeg" },
-          { src: artworkSrc, sizes: "512x512", type: "image/jpeg" },
-        ],
-      });
-    }
-
-    navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
-
-    const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ["play", () => togglePlayRef.current()],
-      ["pause", () => togglePlayRef.current()],
-      ["previoustrack", () => prevRef.current()],
-      ["nexttrack", () => nextRef.current(false)],
-      [
-        "seekto",
-        (details) => {
-          if (details.seekTime != null) {
-            seekRef.current(details.seekTime);
-          }
-        },
-      ],
-      [
-        "seekbackward",
-        (details) => {
-          const offset = details.seekOffset || 10;
-          seekRef.current(Math.max(0, (progressRef.current || 0) - offset));
-        },
-      ],
-      [
-        "seekforward",
-        (details) => {
-          const offset = details.seekOffset || 10;
-          seekRef.current(Math.min(durationRef.current || Infinity, (progressRef.current || 0) + offset));
-        },
-      ],
-      [
-        "stop",
-        () => {
-          userExplicitlyPausedRef.current = true;
-          setIsPlaying(false);
-          try {
-            if (engineRef.current === "yt" && ytRef.current) {
-              ytRef.current.pauseVideo();
-            } else if (audioRef.current) {
-              audioRef.current.pause();
-            }
-          } catch {}
-        },
-      ],
-    ];
-
-    for (const [action, handler] of actions) {
+      const artworkSrc = song.coverUrl || "/favicon.svg";
       try {
-        navigator.mediaSession.setActionHandler(action, handler);
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: song.title || "Unknown Title",
+          artist: song.artist || "Unknown Artist",
+          album: song.album || "Auravibe",
+          artwork: [
+            { src: artworkSrc, sizes: "96x96", type: "image/jpeg" },
+            { src: artworkSrc, sizes: "128x128", type: "image/jpeg" },
+            { src: artworkSrc, sizes: "192x192", type: "image/jpeg" },
+            { src: artworkSrc, sizes: "256x256", type: "image/jpeg" },
+            { src: artworkSrc, sizes: "384x384", type: "image/jpeg" },
+            { src: artworkSrc, sizes: "512x512", type: "image/jpeg" },
+          ],
+        });
       } catch {}
-    }
-  }, [currentSong, isPlaying]);
+
+      try {
+        navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+      } catch {}
+
+      const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
+        ["play", () => togglePlayRef.current()],
+        ["pause", () => togglePlayRef.current()],
+        ["previoustrack", () => prevRef.current()],
+        ["nexttrack", () => nextRef.current(false)],
+        [
+          "seekto",
+          (details) => {
+            if (details.seekTime != null) {
+              seekRef.current(details.seekTime);
+            }
+          },
+        ],
+        [
+          "seekbackward",
+          (details) => {
+            const offset = details.seekOffset || 10;
+            seekRef.current(Math.max(0, (progressRef.current || 0) - offset));
+          },
+        ],
+        [
+          "seekforward",
+          (details) => {
+            const offset = details.seekOffset || 10;
+            seekRef.current(Math.min(durationRef.current || Infinity, (progressRef.current || 0) + offset));
+          },
+        ],
+        [
+          "stop",
+          () => {
+            userExplicitlyPausedRef.current = true;
+            setIsPlaying(false);
+            try {
+              if (engineRef.current === "yt" && ytRef.current) {
+                ytRef.current.pauseVideo();
+              } else if (audioRef.current) {
+                audioRef.current.pause();
+              }
+            } catch {}
+          },
+        ],
+      ];
+
+      for (const [action, handler] of actions) {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch {}
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    assertMediaSessionRef.current = assertMediaSession;
+    assertMediaSession(currentSong, isPlaying);
+  }, [currentSong, isPlaying, assertMediaSession]);
 
   // Sync Media Session duration and playback position
   useEffect(() => {

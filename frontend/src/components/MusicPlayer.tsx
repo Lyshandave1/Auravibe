@@ -226,7 +226,7 @@ export function MusicPlayer() {
                   }
                   title={needsPlaybackTap ? "Tap again to start playback" : undefined}
                 >
-                  {loading && !needsPlaybackTap ? (
+                  {loading && !isPlaying && !needsPlaybackTap ? (
                     <Loader2 size={18} className="animate-spin" />
                   ) : isPlaying ? (
                     <Pause size={18} className="fill-current" />
@@ -630,7 +630,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                   needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                 }
               >
-                {loading && !needsPlaybackTap ? (
+                {loading && !isPlaying && !needsPlaybackTap ? (
                   <Loader2
                     size={24}
                     className="animate-spin sm:size-[26px] lg:w-[30px] lg:h-[30px]"
