@@ -7,27 +7,13 @@ import { LogoIcon } from "@/components/Logo";
 
 export function SignInDialog() {
   const { signInOpen, setSignInOpen } = useUI();
-  const { loginWithPopup, loginAsGuest } = useAuth();
+  const { loginWithPopup } = useAuth();
   const [loggingIn, setLoggingIn] = useState(false);
 
   const handleLogin = async () => {
     try {
       setLoggingIn(true);
       const success = await loginWithPopup();
-      if (success) {
-        setSignInOpen(false);
-      }
-    } catch {
-      // Error handled in flow
-    } finally {
-      setLoggingIn(false);
-    }
-  };
-
-  const handleGuestLogin = async () => {
-    try {
-      setLoggingIn(true);
-      const success = await loginAsGuest();
       if (success) {
         setSignInOpen(false);
       }
@@ -82,14 +68,28 @@ export function SignInDialog() {
             )}
             {loggingIn ? "Signing in..." : "Continue with Google"}
           </button>
-          <button
-            type="button"
-            onClick={handleGuestLogin}
-            disabled={loggingIn}
-            className="mt-3 text-xs text-muted-foreground hover:text-white transition-colors cursor-pointer py-1 underline-offset-4 hover:underline disabled:opacity-50"
-          >
-            Or continue as Guest / Demo Listener
-          </button>
+
+          <p className="text-[11px] text-muted-foreground mt-4 text-center leading-relaxed max-w-[280px]">
+            By continuing you agree to our{" "}
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+            >
+              Terms
+            </a>{" "}
+            &{" "}
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+            >
+              Privacy Policy
+            </a>
+            .
+          </p>
         </div>
       </DialogContent>
     </Dialog>

@@ -79,6 +79,8 @@ export const usePlayer = (): PlayerContextType => {
 const DIRECT_AUDIO_BOOST = 2.25;
 const YOUTUBE_RESOLVER_VERSION = 3;
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
+const SILENT_AUDIO_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
 const prefersDirectAudio = (song: Song | null): boolean =>
   Boolean(
@@ -214,6 +216,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   volumeRef.current = volume;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const userExplicitlyPausedRef = useRef(false);
+  const carrierAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const isAuthed = useCallback(() => {
     return !!user || (typeof window !== "undefined" && !!localStorage.getItem("av_token"));
@@ -574,6 +580,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           } else if (st === 2) {
             if (ytStartTimerRef.current) clearTimeout(ytStartTimerRef.current);
             setLoading(false);
+            // If the screen locked / tab was minimized and user did not explicitly pause, auto-resume
+            if (
+              typeof document !== "undefined" &&
+              document.hidden &&
+              !userExplicitlyPausedRef.current &&
+              isPlayingRef.current
+            ) {
+              try {
+                ytRef.current.playVideo();
+                return;
+              } catch {}
+            }
             setIsPlaying(false);
           } else if (st === 3) {
             setLoading(true);
@@ -954,6 +972,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       // Immediately cancel any in-flight promises and silence both engines so old music NEVER leaks
+      userExplicitlyPausedRef.current = false;
       activePlayIdRef.current++;
       ytActiveSongIdRef.current = null;
       audioActiveSongIdRef.current = null;
@@ -1142,9 +1161,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       try {
         const st = yt.getPlayerState();
         if (st === 1) {
+          userExplicitlyPausedRef.current = true;
           setIsPlaying(false);
           yt.pauseVideo();
         } else if (st === -1 || st === 2 || st === 3 || st === 5) {
+          userExplicitlyPausedRef.current = false;
           setNeedsPlaybackTap(false);
           setLoading(true);
           setIsPlaying(true);
@@ -1152,16 +1173,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           armMobileStartWatchdog();
           fadeInCurrentTrack(800);
         } else {
+          userExplicitlyPausedRef.current = false;
           loadAndPlay(currentSong, progress);
         }
       } catch {
+        userExplicitlyPausedRef.current = false;
         loadAndPlay(currentSong, progress);
       }
     } else {
       const audio = audioRef.current;
       if (!audio || !audio.src || audioActiveSongIdRef.current !== currentSong.id) {
+        userExplicitlyPausedRef.current = false;
         loadAndPlay(currentSong, progress);
       } else if (audio.paused) {
+        userExplicitlyPausedRef.current = false;
         setIsPlaying(true);
         setNeedsPlaybackTap(false);
         if (audioContextRef.current?.state === "suspended") {
@@ -1176,6 +1201,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             setError(true);
           });
       } else {
+        userExplicitlyPausedRef.current = true;
         setIsPlaying(false);
         audio.pause();
       }
@@ -1631,6 +1657,169 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       } catch {}
     }
   }, []);
+
+  // Control refs for Media Session action handlers
+  const togglePlayRef = useRef(togglePlay);
+  const nextRef = useRef(next);
+  const prevRef = useRef(prev);
+  const seekRef = useRef(seek);
+
+  useEffect(() => {
+    togglePlayRef.current = togglePlay;
+  }, [togglePlay]);
+  useEffect(() => {
+    nextRef.current = next;
+  }, [next]);
+  useEffect(() => {
+    prevRef.current = prev;
+  }, [prev]);
+  useEffect(() => {
+    seekRef.current = seek;
+  }, [seek]);
+
+  // 1. Silent HTML5 Audio Carrier for acquiring & holding mobile OS Audio Focus
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let carrier = document.getElementById("av-carrier-audio") as HTMLAudioElement;
+    if (!carrier) {
+      carrier = document.createElement("audio");
+      carrier.id = "av-carrier-audio";
+      carrier.src = SILENT_AUDIO_URI;
+      carrier.loop = true;
+      carrier.volume = 0.001;
+      carrier.preload = "auto";
+      carrier.style.cssText =
+        "position:fixed;bottom:0;left:0;width:1px;height:1px;opacity:0.001;pointer-events:none;z-index:-1;";
+      document.body.appendChild(carrier);
+    }
+    carrierAudioRef.current = carrier;
+
+    return () => {
+      try {
+        carrier.pause();
+        carrier.remove();
+      } catch {}
+    };
+  }, []);
+
+  // Sync carrier audio playback with player state
+  useEffect(() => {
+    const carrier = carrierAudioRef.current;
+    if (!carrier) return;
+    if (isPlaying) {
+      if (carrier.paused) {
+        carrier.play().catch(() => {});
+      }
+    } else {
+      if (!carrier.paused) {
+        carrier.pause();
+      }
+    }
+  }, [isPlaying]);
+
+  // 2. Mobile Visibility & Screen-Off Background Watchdog
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        // Screen was turned off or tab was backgrounded on mobile
+        if (isPlayingRef.current && !userExplicitlyPausedRef.current) {
+          // Keep audio carrier running so OS does not revoke audio focus
+          if (carrierAudioRef.current && carrierAudioRef.current.paused) {
+            carrierAudioRef.current.play().catch(() => {});
+          }
+          // If YouTube engine was playing, guard against mobile OS auto-pause
+          if (engineRef.current === "yt" && ytRef.current) {
+            setTimeout(() => {
+              if (isPlayingRef.current && !userExplicitlyPausedRef.current) {
+                try {
+                  const state = ytRef.current.getPlayerState?.();
+                  if (state === 2) {
+                    ytRef.current.playVideo();
+                  }
+                } catch {}
+              }
+            }, 120);
+          }
+        }
+      } else {
+        // App returned to foreground: ensure carrier state matches
+        if (isPlayingRef.current && carrierAudioRef.current?.paused) {
+          carrierAudioRef.current.play().catch(() => {});
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  // 3. Media Session API for Lock Screen & Notification Center Controls
+  useEffect(() => {
+    if (typeof window === "undefined" || !("mediaSession" in navigator)) return;
+
+    if (currentSong) {
+      const artworkSrc = currentSong.coverUrl || "/favicon.svg";
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSong.title || "Unknown Title",
+        artist: currentSong.artist || "Unknown Artist",
+        album: currentSong.album || "Auravibe",
+        artwork: [
+          { src: artworkSrc, sizes: "96x96", type: "image/jpeg" },
+          { src: artworkSrc, sizes: "128x128", type: "image/jpeg" },
+          { src: artworkSrc, sizes: "192x192", type: "image/jpeg" },
+          { src: artworkSrc, sizes: "256x256", type: "image/jpeg" },
+          { src: artworkSrc, sizes: "384x384", type: "image/jpeg" },
+          { src: artworkSrc, sizes: "512x512", type: "image/jpeg" },
+        ],
+      });
+    }
+
+    navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+
+    const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
+      ["play", () => togglePlayRef.current()],
+      ["pause", () => togglePlayRef.current()],
+      ["previoustrack", () => prevRef.current()],
+      ["nexttrack", () => nextRef.current(false)],
+      [
+        "seekto",
+        (details) => {
+          if (details.seekTime != null) {
+            seekRef.current(details.seekTime);
+          }
+        },
+      ],
+    ];
+
+    for (const [action, handler] of actions) {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {}
+    }
+  }, [currentSong, isPlaying]);
+
+  // Sync Media Session duration and playback position
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("mediaSession" in navigator) ||
+      typeof navigator.mediaSession.setPositionState !== "function"
+    ) {
+      return;
+    }
+    if (!currentSong || duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: Math.max(0, duration),
+        playbackRate: 1,
+        position: Math.min(Math.max(0, progress), duration),
+      });
+    } catch {}
+  }, [currentSong, duration, progress]);
 
   return (
     <PlayerContext.Provider

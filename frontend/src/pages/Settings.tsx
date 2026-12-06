@@ -578,6 +578,21 @@ export default function Settings() {
               data-testid="setting-personalized"
             />
           </Row>
+          <Row
+            title="Privacy Policy"
+            desc="Read how Auravibe protects your account data, identity, and personal uploads"
+          >
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
+              data-testid="settings-privacy-policy"
+            >
+              <span>View Policy</span>
+              <ExternalLink size={13} className="text-muted-foreground" />
+            </a>
+          </Row>
         </TabsContent>
 
         <TabsContent value="application" data-testid="settings-application">
@@ -649,6 +664,36 @@ export default function Settings() {
             >
               <Info size={16} /> {t("about_button", "View Details")}
             </Button>
+          </Row>
+          <Row
+            title="Terms of Service"
+            desc="Service terms, YouTube API compliance & DMCA safe harbor guidelines"
+          >
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
+              data-testid="settings-terms"
+            >
+              <span>View Terms</span>
+              <ExternalLink size={13} className="text-muted-foreground" />
+            </a>
+          </Row>
+          <Row
+            title="Privacy Policy"
+            desc="Data collection, non-sale guarantee, and account deletion rights"
+          >
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
+              data-testid="settings-privacy-link"
+            >
+              <span>View Policy</span>
+              <ExternalLink size={13} className="text-muted-foreground" />
+            </a>
           </Row>
         </TabsContent>
       </Tabs>

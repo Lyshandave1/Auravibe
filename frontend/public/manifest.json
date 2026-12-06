@@ -1,0 +1,25 @@
+{
+  "short_name": "Auravibe",
+  "name": "Auravibe — Your Sound. Your Space.",
+  "description": "Stream, discover and feel the rhythm with Auravibe music player.",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192 512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#08080a",
+  "theme_color": "#FF3366",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "categories": ["music", "entertainment"]
+}
+

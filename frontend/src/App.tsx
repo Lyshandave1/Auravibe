@@ -21,6 +21,7 @@ import Profile from "@/pages/Profile";
 import Settings from "@/pages/Settings";
 import ArtistProfile from "@/pages/ArtistProfile";
 import SectionView from "@/pages/SectionView";
+import Legal from "@/pages/Legal";
 import { LogoIcon } from "@/components/Logo";
 
 class AppErrorBoundary extends React.Component<
@@ -174,6 +175,9 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/terms" element={<Legal initialSection="terms" />} />
+      <Route path="/privacy" element={<Legal initialSection="privacy" />} />
+      <Route path="/legal" element={<Legal />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/*" element={<Shell />} />
     </Routes>

@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
 export default function Login() {
-  const { loginWithPopup, loginAsGuest } = useAuth();
+  const { loginWithPopup } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
 
@@ -13,20 +13,6 @@ export default function Login() {
     try {
       setLoading(true);
       const success = await loginWithPopup();
-      if (success) {
-        navigate("/");
-      }
-    } catch {
-      // Handled
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGuestLogin = async () => {
-    try {
-      setLoading(true);
-      const success = await loginAsGuest();
       if (success) {
         navigate("/");
       }
@@ -101,17 +87,26 @@ export default function Login() {
             Continue with Google
           </button>
 
-          <button
-            type="button"
-            onClick={handleGuestLogin}
-            disabled={loading}
-            className="mt-3.5 w-full text-center text-xs text-muted-foreground hover:text-white transition-colors cursor-pointer py-1.5 underline-offset-4 hover:underline disabled:opacity-50"
-          >
-            Or continue as Guest / Demo Listener
-          </button>
-
-          <p className="text-xs text-muted-foreground mt-6 text-center">
-            By continuing you agree to our Terms & Privacy Policy.
+          <p className="text-xs text-muted-foreground mt-6 text-center leading-relaxed">
+            By continuing you agree to our{" "}
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+            >
+              Terms
+            </a>{" "}
+            &{" "}
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+            >
+              Privacy Policy
+            </a>
+            .
           </p>
 
           <div className="flex items-center gap-2 mt-10 text-sm text-muted-foreground justify-center">
