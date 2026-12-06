@@ -216,6 +216,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   mutedRef.current = muted;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
   const userExplicitlyPausedRef = useRef(false);
 
   const isAuthed = useCallback(() => {
@@ -246,8 +250,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const armMobileStartWatchdog = useCallback(() => {
     if (ytStartTimerRef.current) clearTimeout(ytStartTimerRef.current);
+    // Never kill playback with watchdog when tab is backgrounded / screen off or auto-transitioning
+    if (typeof document !== "undefined" && document.hidden) return;
+
     ytStartTimerRef.current = setTimeout(() => {
       try {
+        if (typeof document !== "undefined" && document.hidden) return;
         const state = ytRef.current?.getPlayerState?.();
         if (engineRef.current === "yt" && [-1, 2, 3, 5].includes(state)) {
           setLoading(false);
@@ -255,7 +263,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setNeedsPlaybackTap(true);
         }
       } catch {}
-    }, 2000);
+    }, 4500);
   }, []);
 
   const ensureDirectAudioBoost = useCallback(() => {
@@ -567,18 +575,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           } else if (st === 2) {
             if (ytStartTimerRef.current) clearTimeout(ytStartTimerRef.current);
             setLoading(false);
-            // If the screen locked / tab was minimized and user did not explicitly pause, auto-resume
-            if (
-              typeof document !== "undefined" &&
-              document.hidden &&
-              !userExplicitlyPausedRef.current &&
-              isPlayingRef.current
-            ) {
-              try {
-                ytRef.current.playVideo();
-                return;
-              } catch {}
-            }
             setIsPlaying(false);
           } else if (st === 3) {
             setLoading(true);
@@ -965,14 +961,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audioActiveSongIdRef.current = null;
       currentSongRef.current = song;
       clearFader();
-      try {
-        if (audioRef.current) audioRef.current.pause();
-      } catch {}
-      try {
-        if (ytRef.current && typeof ytRef.current.pauseVideo === "function") {
-          ytRef.current.pauseVideo();
-        }
-      } catch {}
+      // Only pause opposite engine to avoid audio overlap without dropping audio focus
+      if (prefersDirectAudio(song)) {
+        try {
+          if (ytRef.current && typeof ytRef.current.pauseVideo === "function") {
+            ytRef.current.pauseVideo();
+          }
+        } catch {}
+      } else {
+        try {
+          if (audioRef.current && !audioRef.current.paused) {
+            audioRef.current.pause();
+          }
+        } catch {}
+      }
 
       const startSec = Math.max(0, Number(startSeconds) || 0);
       directFallbackRef.current.delete(song.id);
@@ -1281,7 +1283,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         loadAndPlay(q[n]);
       };
 
-      if (auto && crossfadeRef.current) {
+      if (auto && crossfadeRef.current && typeof document !== "undefined" && !document.hidden) {
         fadeOutCurrentTrack(() => {
           playNextTrack();
         }, 800);
@@ -1675,29 +1677,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // 1. Mobile Visibility & Screen-Off Background Watchdog
+  // 1. Mobile Visibility Watchdog (respects OS & other apps' audio interruptions)
   useEffect(() => {
     if (typeof document === "undefined") return;
 
     const handleVisibilityChange = () => {
-      if (document.hidden) {
-        // Screen was turned off or tab was backgrounded on mobile
-        if (isPlayingRef.current && !userExplicitlyPausedRef.current) {
-          // If YouTube engine was playing, guard against mobile OS auto-pause
-          if (engineRef.current === "yt" && ytRef.current) {
-            setTimeout(() => {
-              if (isPlayingRef.current && !userExplicitlyPausedRef.current) {
-                try {
-                  const state = ytRef.current.getPlayerState?.();
-                  if (state === 2) {
-                    ytRef.current.playVideo();
-                  }
-                } catch {}
-              }
-            }, 120);
-          }
-        }
-      }
+      // Intentionally do not force-play on backgrounding so external apps (TikTok, Instagram, phone calls)
+      // can gracefully pause playback when taking audio focus.
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -1740,6 +1726,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           if (details.seekTime != null) {
             seekRef.current(details.seekTime);
           }
+        },
+      ],
+      [
+        "seekbackward",
+        (details) => {
+          const offset = details.seekOffset || 10;
+          seekRef.current(Math.max(0, (progressRef.current || 0) - offset));
+        },
+      ],
+      [
+        "seekforward",
+        (details) => {
+          const offset = details.seekOffset || 10;
+          seekRef.current(Math.min(durationRef.current || Infinity, (progressRef.current || 0) + offset));
+        },
+      ],
+      [
+        "stop",
+        () => {
+          userExplicitlyPausedRef.current = true;
+          setIsPlaying(false);
+          try {
+            if (engineRef.current === "yt" && ytRef.current) {
+              ytRef.current.pauseVideo();
+            } else if (audioRef.current) {
+              audioRef.current.pause();
+            }
+          } catch {}
         },
       ],
     ];
