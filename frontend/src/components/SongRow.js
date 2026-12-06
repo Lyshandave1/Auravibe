@@ -12,6 +12,13 @@ export function SongRow({ song, list, index, number = null, onRemove = null, rem
   const { isFavorite, toggleFavorite } = useData();
   const isCurrent = currentSong?.id === song.id;
   const liked = isFavorite(song.id);
+  const isFullTrack = song.availability === "full" || song.playbackMode === "direct";
+  const sourceLabel = {
+    audius: "Audius",
+    jamendo: "Jamendo",
+    navidrome: "Library",
+    upload: "Upload",
+  }[song.source];
 
   const handlePlay = () => {
     if (onSongClick) onSongClick(song);
@@ -47,7 +54,14 @@ export function SongRow({ song, list, index, number = null, onRemove = null, rem
           onError={(e) => { e.currentTarget.src = FALLBACK; }}
           className="w-10 h-10 rounded-md object-cover shrink-0" />
         <div className="min-w-0">
-          <p className={`text-sm font-medium truncate ${isCurrent ? "text-primary" : "text-foreground"}`}>{song.title}</p>
+          <div className="flex items-center gap-2 min-w-0">
+            <p className={`text-sm font-medium truncate ${isCurrent ? "text-primary" : "text-foreground"}`}>{song.title}</p>
+            {isFullTrack && sourceLabel && (
+              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary" title="Direct full-length track">
+                {sourceLabel}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground truncate md:hidden">{song.artist}</p>
         </div>
       </div>
@@ -64,7 +78,7 @@ export function SongRow({ song, list, index, number = null, onRemove = null, rem
       </button>
 
       <div className="flex items-center gap-1 justify-end">
-        <span className="hidden md:block text-xs text-muted-foreground tabular-nums w-9 text-right">{song.duration ? formatTime(song.duration) : "0:30"}</span>
+        <span className="hidden md:block text-xs text-muted-foreground tabular-nums w-9 text-right">{song.duration ? formatTime(song.duration) : (isFullTrack ? "--:--" : "0:30")}</span>
         <SongActions song={song} contextList={list} contextIndex={index} onRemove={onRemove} removeLabel={removeLabel} testid={`${testid}-menu`} />
       </div>
     </div>

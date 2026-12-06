@@ -77,6 +77,14 @@ class TestAuth:
 
 # ---------- Music catalog ----------
 class TestMusic:
+    def test_provider_capabilities(self, anon):
+        r = anon.get(f"{API}/music/providers")
+        assert r.status_code == 200
+        providers = r.json()
+        assert providers["audius"]["configured"] is True
+        assert providers["audius"]["fullTracks"] is True
+        assert providers["uploads"]["fullTracks"] is True
+
     def test_feed(self, anon):
         r = anon.get(f"{API}/music/feed")
         assert r.status_code == 200
@@ -224,12 +232,25 @@ class TestUploads:
         # small silent-ish mp3 header - object storage should accept bytes
         fake_audio = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 2048
         files = {"audio": ("test.mp3", io.BytesIO(fake_audio), "audio/mpeg")}
-        data = {"title": f"TEST_up_{uuid.uuid4().hex[:6]}", "artist": "TEST_Artist"}
+        data = {
+            "title": f"TEST_up_{uuid.uuid4().hex[:6]}",
+            "artist": "TEST_Artist",
+            "lyrics": "[00:01.00] Test lyric line",
+        }
         r = client.post(f"{API}/upload", files=files, data=data)
         assert r.status_code == 200, r.text
         doc = r.json()
         assert doc["source"] == "upload"
+        assert doc["playbackMode"] == "direct"
         assert doc["audioUrl"].startswith("/api/files/")
+        lyrics = client.get(f"{API}/lyrics", params={
+            "title": doc["title"],
+            "artist": doc["artist"],
+            "source": "upload",
+            "source_id": doc["id"],
+        })
+        assert lyrics.status_code == 200
+        assert lyrics.json()["synced"][0]["text"] == "Test lyric line"
         # cleanup
         client.delete(f"{API}/uploads/{doc['id']}")
 

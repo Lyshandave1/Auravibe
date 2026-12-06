@@ -104,7 +104,7 @@ cd backend && python -m pytest -n 2 --dist loadscope  # Parallel pytest
 src/components/
 ├── cards/         → AlbumCard, ArtistCard, MixCard, PlaylistCard
 ├── modals/        → CreatePlaylistModal, AddToPlaylistModal, UploadModal, RenamePlaylistModal, FeedbackModal
-├── ui/            → Radix primitives (40+ files: dialog, button, input, tabs, etc.)
+├── ui/            → 14 in-use Radix primitives (dialog, button, input, tabs, etc.)
 ├── Smart Components:
 │   ├── AppLayout.js    → Main grid layout (sidebar + main + player)
 │   ├── Sidebar.js      → Navigation with auth state
@@ -210,9 +210,8 @@ src/components/
   - Run: `pytest -n 2 --dist loadscope` (2 parallel workers)
   - Test file: `backend/tests/backend_test.py`
   - Test user: `user_testdemo001` / `testtoken_demo_123456`
-- **Frontend**: Jest + React Testing Library, data-testid registry
+- **Frontend**: Jest + React Testing Library, colocated `data-testid` attributes
   - Run: `npm test`
-  - Test IDs stored in `frontend/src/constants/testIds/`
 
 ### Component Patterns
 **Smart Components** (use contexts):
@@ -385,12 +384,11 @@ frontend/
     context/
       AuthContext.js, PlayerContext.js, DataContext.js, UIContext.js
     components/
-      ui/                # Radix primitives (40+ files)
+      ui/                # 14 in-use Radix primitives
       cards/             # AlbumCard, ArtistCard, MixCard, PlaylistCard
       modals/            # CreatePlaylistModal, AddToPlaylistModal, UploadModal, etc.
       [Smart Components: Sidebar, MusicPlayer, Lyrics, SongList, etc.]
     pages/               # Route components (Home, Library, Profile, Search, Settings)
-    constants/testIds/   # Test ID registry by feature
     public/index.html    # HTML entry point
 ```
 
@@ -418,7 +416,7 @@ frontend/
 3. **Better Error Handling** — Detailed logging and graceful degradation for all music sources
 4. **Auth Flow Complete** — OAuth via Emergent, session management, user profiles (see [AUTH_FLOW_ANALYSIS.md](AUTH_FLOW_ANALYSIS.md))
 5. **Music Feed Generation** — 8 genres × 14 songs/genre, 30-min cache, iTunes + YouTube sources
-6. **All UI Components** — 40+ Radix primitives, modals, smart components fully functional
+6. **All UI Components** — 14 in-use Radix primitives, modals, and smart components
 
 ### 🎯 In Progress / Planned
 1. **Distributed Lyrics Cache** — Upgrade from in-memory to MongoDB (optional, performance is good)

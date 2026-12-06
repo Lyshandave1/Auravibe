@@ -75,6 +75,21 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
+## Music providers
+
+AuraVibe uses a compliant multi-source playback chain:
+
+- **Audius** — enabled by default; direct full-track streams from the Audius open catalog.
+- **Personal uploads** — enabled for signed-in users; optional plain or synced LRC lyrics can be supplied during upload.
+- **Jamendo** — optional independent/Creative Commons catalog. Set `JAMENDO_CLIENT_ID` in the backend environment.
+- **Navidrome** — optional self-hosted personal library. Set `NAVIDROME_URL`, `NAVIDROME_USERNAME`, and `NAVIDROME_PASSWORD` in the backend environment.
+- **iTunes/Deezer + YouTube** — catalog metadata, previews, and an embed-based fallback. Publisher, device, and browser restrictions still apply.
+- **LRCLIB** — synced/plain lyric lookup, with uploaded and Navidrome lyrics preferred when available.
+
+Provider status is available at `GET /api/music/providers`. External credentials are read only by the backend and must never be placed in frontend code or committed to the repository. Track and lyric availability depends on each provider's catalog and licensing.
+
+---
+
 ## 🧪 Testing
 
 ### Backend Automated Test Suite
@@ -112,5 +127,4 @@ AuraVibe/
 
 ## 📜 License
 This project is licensed under the MIT License.
-
 

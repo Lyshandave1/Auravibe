@@ -17,7 +17,7 @@ const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w
 
 export function MusicPlayer() {
   const {
-    currentSong, isPlaying, progress, duration, volume, muted, shuffle, repeat, loading, error,
+    currentSong, isPlaying, progress, duration, volume, muted, shuffle, repeat, loading, error, needsPlaybackTap,
     togglePlay, next, prev, seek, setVolume, toggleMute, toggleShuffle, toggleRepeat,
   } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
@@ -123,10 +123,11 @@ export function MusicPlayer() {
                 <button
                   onClick={togglePlay}
                   data-testid="player-playpause"
-                  className="w-10 h-10 flex items-center justify-center rounded-full bg-primary text-white shadow-[0_4px_16px_rgba(255,51,102,0.4)] hover:scale-105 active:scale-95 transition-transform"
-                  aria-label={isPlaying ? "Pause" : "Play"}
+                  className={`w-10 h-10 flex items-center justify-center rounded-full bg-primary text-white shadow-[0_4px_16px_rgba(255,51,102,0.4)] hover:scale-105 active:scale-95 transition-transform ${needsPlaybackTap ? "ring-2 ring-amber-300 ring-offset-2 ring-offset-card animate-pulse" : ""}`}
+                  aria-label={needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"}
+                  title={needsPlaybackTap ? "Tap again to start playback" : undefined}
                 >
-                  {isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-0.5" />}
+                  {loading && !needsPlaybackTap ? <Loader2 size={18} className="animate-spin" /> : isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-0.5" />}
                 </button>
                 <button onClick={() => next(false)} data-testid="player-next" disabled={!currentSong} className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground" aria-label="Next">
                   <SkipForward size={18} className="fill-current" />
@@ -179,7 +180,7 @@ export function MusicPlayer() {
 
 function NowPlaying({ song, initialTab = "player", onClose }) {
   const {
-    currentSong, isPlaying, progress, duration, volume, muted,
+    currentSong, isPlaying, progress, duration, volume, muted, loading, needsPlaybackTap,
     togglePlay, next, prev, seek, setVolume, toggleMute,
     shuffle, repeat, toggleShuffle, toggleRepeat,
   } = usePlayer();
@@ -281,14 +282,19 @@ function NowPlaying({ song, initialTab = "player", onClose }) {
             <div className="relative z-20 flex items-center justify-center gap-4 sm:gap-7 mt-1.5 sm:mt-4 landscape:mt-1">
               <button type="button" onClick={toggleShuffle} className={shuffle ? "text-primary" : "text-white/60 hover:text-white transition-colors"} aria-label="Shuffle"><Shuffle size={18} className="lg:w-5 lg:h-5" /></button>
               <button type="button" onClick={prev} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Previous"><SkipBack size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>
-              <button type="button" onClick={togglePlay} className="w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-[0_4px_20px_rgba(255,255,255,0.3)]" aria-label={isPlaying ? "Pause" : "Play"}>
-                {isPlaying ? <Pause size={20} className="fill-current sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : <Play size={20} className="fill-current ml-0.5 sm:size-[24px] lg:w-[30px] lg:h-[30px]" />}
+              <button type="button" onClick={togglePlay} className={`w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-[0_4px_20px_rgba(255,255,255,0.3)] ${needsPlaybackTap ? "ring-4 ring-amber-300/80 animate-pulse" : ""}`} aria-label={needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"}>
+                {loading && !needsPlaybackTap ? <Loader2 size={20} className="animate-spin sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : isPlaying ? <Pause size={20} className="fill-current sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : <Play size={20} className="fill-current ml-0.5 sm:size-[24px] lg:w-[30px] lg:h-[30px]" />}
               </button>
               <button type="button" onClick={() => next(false)} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Next"><SkipForward size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>
               <button type="button" onClick={toggleRepeat} className={repeat !== "off" ? "text-primary" : "text-white/60 hover:text-white transition-colors"} aria-label="Repeat">
                 {repeat === "one" ? <Repeat1 size={18} className="lg:w-5 lg:h-5" /> : <Repeat size={18} className="lg:w-5 lg:h-5" />}
               </button>
             </div>
+            {needsPlaybackTap && (
+              <p className="mt-1.5 text-center text-[11px] sm:text-xs font-medium text-amber-200" role="status">
+                Tap Play again to allow audio on this browser
+              </p>
+            )}
             {/* Full-screen & Mobile Volume Slider - Fully visible across all devices */}
             <div className="w-full flex items-center gap-2 mt-2 sm:mt-4 landscape:mt-1">
               <span className="w-8 sm:w-10 flex justify-end">

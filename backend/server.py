@@ -1,7 +1,7 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Header, Query, UploadFile, File, Form, Depends
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import Response as StarletteResponse
+from starlette.responses import Response as StarletteResponse, StreamingResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
@@ -16,6 +16,9 @@ import requests
 from datetime import datetime, timezone, timedelta
 import re
 import json
+import hashlib
+import secrets
+from urllib.parse import quote, urlparse
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -93,6 +96,12 @@ class Song(BaseModel):
     duration: int = 0
     genre: str = ""
     source: str = "itunes"
+    providerId: str = ""
+    playbackMode: str = "resolver"
+    availability: str = "fallback"
+    license: str = ""
+    sourceUrl: str = ""
+    lyrics: str = ""
 
 
 class PlaylistCreate(BaseModel):
@@ -301,6 +310,10 @@ def normalize_track(t: dict) -> Optional[dict]:
         "duration": (t.get("trackTimeMillis") or 0) // 1000,
         "genre": t.get("primaryGenreName", ""),
         "source": "itunes",
+        "providerId": str(t.get("trackId") or ""),
+        "playbackMode": "resolver",
+        "availability": "preview",
+        "sourceUrl": t.get("trackViewUrl") or "",
     }
 
 
@@ -316,6 +329,230 @@ def clean_search_term(s: str) -> str:
 
 _search_cache = {}
 
+AUDIOUS_API_URL = "https://api.audius.co/v1"
+JAMENDO_API_URL = "https://api.jamendo.com/v3.0"
+JAMENDO_CLIENT_ID = (os.environ.get("JAMENDO_CLIENT_ID") or "").strip()
+NAVIDROME_URL = (os.environ.get("NAVIDROME_URL") or "").strip().rstrip("/")
+NAVIDROME_USERNAME = (os.environ.get("NAVIDROME_USERNAME") or "").strip()
+NAVIDROME_PASSWORD = os.environ.get("NAVIDROME_PASSWORD") or ""
+
+
+def _configured_navidrome_url() -> str:
+    if not (NAVIDROME_URL and NAVIDROME_USERNAME and NAVIDROME_PASSWORD):
+        return ""
+    parsed = urlparse(NAVIDROME_URL)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        logger.warning("NAVIDROME_URL is invalid; Navidrome provider disabled")
+        return ""
+    return NAVIDROME_URL
+
+
+def _navidrome_params(extra: Optional[dict] = None) -> dict:
+    salt = secrets.token_hex(8)
+    token = hashlib.md5(f"{NAVIDROME_PASSWORD}{salt}".encode("utf-8")).hexdigest()
+    params = {
+        "u": NAVIDROME_USERNAME,
+        "t": token,
+        "s": salt,
+        "v": "1.16.1",
+        "c": "AuraVibe",
+        "f": "json",
+    }
+    if extra:
+        params.update(extra)
+    return params
+
+
+def normalize_audius_track(track: dict) -> Optional[dict]:
+    track_id = str(track.get("id") or "").strip()
+    if not track_id or not track.get("title") or not track.get("is_streamable", True):
+        return None
+    user = track.get("user") or {}
+    artwork = track.get("artwork") or {}
+    permalink = track.get("permalink") or ""
+    return {
+        "id": f"audius_{track_id}",
+        "providerId": track_id,
+        "title": track.get("title"),
+        "artist": user.get("name") or user.get("handle") or "Audius artist",
+        "album": "Audius",
+        "coverUrl": artwork.get("1000x1000") or artwork.get("480x480") or artwork.get("150x150") or "",
+        "audioUrl": f"/api/music/audius/{quote(track_id, safe='')}/stream",
+        "duration": int(track.get("duration") or 0),
+        "genre": track.get("genre") or "Independent",
+        "source": "audius",
+        "playbackMode": "direct",
+        "availability": "full",
+        "license": track.get("license") or "Uploader-provided",
+        "sourceUrl": f"https://audius.co{permalink}" if permalink.startswith("/") else permalink,
+    }
+
+
+async def audius_search(term: str, limit: int = 25) -> List[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "AuraVibe/1.0"}) as ac:
+            response = await ac.get(
+                f"{AUDIOUS_API_URL}/tracks/search",
+                params={"query": clean_search_term(term) or term, "limit": max(1, min(limit, 50))},
+            )
+            response.raise_for_status()
+            tracks = [normalize_audius_track(item) for item in response.json().get("data", [])]
+            return [track for track in tracks if track]
+    except Exception as exc:
+        logger.warning(f"Audius search failed for '{term}': {exc}")
+        return []
+
+
+async def audius_trending(limit: int = 24) -> List[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "AuraVibe/1.0"}) as ac:
+            response = await ac.get(
+                f"{AUDIOUS_API_URL}/tracks/trending",
+                params={"limit": max(1, min(limit, 50))},
+            )
+            response.raise_for_status()
+            tracks = [normalize_audius_track(item) for item in response.json().get("data", [])]
+            return [track for track in tracks if track]
+    except Exception as exc:
+        logger.warning(f"Audius trending request failed: {exc}")
+        return []
+
+
+def normalize_jamendo_track(track: dict) -> Optional[dict]:
+    track_id = str(track.get("id") or "").strip()
+    if not track_id or not track.get("name") or not track.get("audio"):
+        return None
+    music_info = track.get("musicinfo") or {}
+    tags = music_info.get("tags") or {}
+    genres = tags.get("genres") or []
+    return {
+        "id": f"jamendo_{track_id}",
+        "providerId": track_id,
+        "title": track.get("name"),
+        "artist": track.get("artist_name") or "Jamendo artist",
+        "album": track.get("album_name") or "Jamendo",
+        "coverUrl": track.get("image") or track.get("album_image") or "",
+        "audioUrl": f"/api/music/jamendo/{quote(track_id, safe='')}/stream",
+        "duration": int(track.get("duration") or 0),
+        "genre": genres[0] if genres else "Independent",
+        "source": "jamendo",
+        "playbackMode": "direct",
+        "availability": "full",
+        "license": track.get("license_ccurl") or "Creative Commons",
+        "sourceUrl": track.get("shareurl") or "",
+    }
+
+
+async def jamendo_search(term: str, limit: int = 20) -> List[dict]:
+    if not JAMENDO_CLIENT_ID:
+        return []
+    try:
+        params = {
+            "client_id": JAMENDO_CLIENT_ID,
+            "format": "json",
+            "limit": max(1, min(limit, 50)),
+            "search": clean_search_term(term) or term,
+            "include": "musicinfo",
+        }
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "AuraVibe/1.0"}) as ac:
+            response = await ac.get(f"{JAMENDO_API_URL}/tracks/", params=params)
+            response.raise_for_status()
+            tracks = [normalize_jamendo_track(item) for item in response.json().get("results", [])]
+            return [track for track in tracks if track]
+    except Exception as exc:
+        logger.warning(f"Jamendo search failed for '{term}': {exc}")
+        return []
+
+
+def normalize_navidrome_song(song: dict) -> Optional[dict]:
+    song_id = str(song.get("id") or "").strip()
+    if not song_id or not song.get("title"):
+        return None
+    encoded_id = quote(song_id, safe="")
+    cover_id = quote(str(song.get("coverArt") or song_id), safe="")
+    return {
+        "id": f"navidrome_{song_id}",
+        "providerId": song_id,
+        "title": song.get("title"),
+        "artist": song.get("artist") or "Unknown",
+        "album": song.get("album") or "",
+        "coverUrl": f"/api/music/navidrome/{cover_id}/cover",
+        "audioUrl": f"/api/music/navidrome/{encoded_id}/stream",
+        "duration": int(song.get("duration") or 0),
+        "genre": song.get("genre") or "Personal library",
+        "source": "navidrome",
+        "playbackMode": "direct",
+        "availability": "full",
+        "license": "Personal library",
+        "sourceUrl": "",
+    }
+
+
+async def navidrome_search(term: str, limit: int = 25) -> List[dict]:
+    base_url = _configured_navidrome_url()
+    if not base_url:
+        return []
+    try:
+        params = _navidrome_params({
+            "query": clean_search_term(term) or term,
+            "songCount": max(1, min(limit, 100)),
+            "albumCount": 0,
+            "artistCount": 0,
+        })
+        async with httpx.AsyncClient(timeout=10) as ac:
+            response = await ac.get(f"{base_url}/rest/search3.view", params=params)
+            response.raise_for_status()
+            root = response.json().get("subsonic-response", {})
+            songs = (root.get("searchResult3") or {}).get("song") or []
+            tracks = [normalize_navidrome_song(item) for item in songs]
+            return [track for track in tracks if track]
+    except Exception as exc:
+        logger.warning(f"Navidrome search failed for '{term}': {exc}")
+        return []
+
+
+async def navidrome_random(limit: int = 20) -> List[dict]:
+    base_url = _configured_navidrome_url()
+    if not base_url:
+        return []
+    try:
+        params = _navidrome_params({"size": max(1, min(limit, 100))})
+        async with httpx.AsyncClient(timeout=10) as ac:
+            response = await ac.get(f"{base_url}/rest/getRandomSongs.view", params=params)
+            response.raise_for_status()
+            root = response.json().get("subsonic-response", {})
+            songs = (root.get("randomSongs") or {}).get("song") or []
+            tracks = [normalize_navidrome_song(item) for item in songs]
+            return [track for track in tracks if track]
+    except Exception as exc:
+        logger.warning(f"Navidrome random request failed: {exc}")
+        return []
+
+
+def merge_catalog_tracks(primary: List[dict], *full_sources: List[dict], limit: int = 50) -> List[dict]:
+    """Keep mainstream metadata prominent while surfacing a full track every third row."""
+    full_pool = [track for source in full_sources for track in source]
+    merged, seen = [], set()
+
+    def add(track: Optional[dict]):
+        if not track:
+            return
+        key = (track.get("source"), str(track.get("providerId") or track.get("id")))
+        if key not in seen:
+            seen.add(key)
+            merged.append(track)
+
+    primary_index = full_index = 0
+    while len(merged) < limit and (primary_index < len(primary) or full_index < len(full_pool)):
+        for _ in range(2):
+            if primary_index < len(primary):
+                add(primary[primary_index])
+                primary_index += 1
+        if full_index < len(full_pool):
+            add(full_pool[full_index])
+            full_index += 1
+    return merged[:limit]
+
 def normalize_deezer_track(t: dict) -> Optional[dict]:
     if not t.get("preview") or not t.get("title"):
         return None
@@ -330,6 +567,10 @@ def normalize_deezer_track(t: dict) -> Optional[dict]:
         "duration": t.get("duration", 0),
         "genre": "Pop",
         "source": "deezer",
+        "providerId": str(t.get("id") or ""),
+        "playbackMode": "resolver",
+        "availability": "preview",
+        "sourceUrl": t.get("link") or "",
     }
 
 
@@ -371,14 +612,31 @@ async def itunes_search(term: str, limit: int = 50, entity: str = "song"):
 async def music_search(q: str = Query(...), limit: int = 50):
     clean_q = q.strip()
     if not clean_q:
-        return {"songs": [], "artists": [], "albums": []}
+        return {"songs": [], "artists": [], "albums": [], "providers": {}}
 
-    cache_key = clean_q.lower()
+    safe_limit = max(1, min(limit, 100))
+    cache_key = f"{clean_q.lower()}|{safe_limit}"
     if cache_key in _search_cache:
         return _search_cache[cache_key]
 
-    # Fetch songs (iTunes with Deezer fallback)
-    songs = await itunes_search(clean_q, limit=limit, entity="song")
+    # Fetch independent providers concurrently so one slow integration cannot block
+    # the others. Jamendo and Navidrome simply return no rows until configured.
+    results = await asyncio.gather(
+        itunes_search(clean_q, limit=safe_limit, entity="song"),
+        audius_search(clean_q, limit=min(safe_limit, 30)),
+        jamendo_search(clean_q, limit=min(safe_limit, 25)),
+        navidrome_search(clean_q, limit=min(safe_limit, 30)),
+        return_exceptions=True,
+    )
+    provider_tracks = [result if isinstance(result, list) else [] for result in results]
+    catalog, audius_tracks, jamendo_tracks, navidrome_tracks = provider_tracks
+    songs = merge_catalog_tracks(
+        catalog,
+        navidrome_tracks,
+        audius_tracks,
+        jamendo_tracks,
+        limit=safe_limit,
+    )
     
     seen_artists, artists = set(), []
     seen_albums, albums = set(), []
@@ -410,7 +668,17 @@ async def music_search(q: str = Query(...), limit: int = 50):
                 "genre": s.get("genre", "Music"),
             })
 
-    result = {"songs": songs, "artists": artists[:24], "albums": albums[:24]}
+    result = {
+        "songs": songs,
+        "artists": artists[:24],
+        "albums": albums[:24],
+        "providers": {
+            "catalog": len(catalog),
+            "audius": len(audius_tracks),
+            "jamendo": len(jamendo_tracks),
+            "navidrome": len(navidrome_tracks),
+        },
+    }
     if len(_search_cache) > 200:
         _search_cache.clear()
     _search_cache[cache_key] = result
@@ -419,8 +687,21 @@ async def music_search(q: str = Query(...), limit: int = 50):
 
 @api_router.get("/music/genre/{genre}")
 async def music_genre(genre: str, limit: int = 40):
-    songs = await itunes_search(genre, limit=limit)
-    return {"genre": genre, "songs": songs}
+    result = await music_search(genre, limit=limit)
+    return {"genre": genre, "songs": result["songs"], "providers": result.get("providers", {})}
+
+
+@api_router.get("/music/providers")
+async def music_providers():
+    """Expose capabilities without returning provider credentials."""
+    return {
+        "audius": {"configured": True, "fullTracks": True, "requiresAccount": False},
+        "uploads": {"configured": True, "fullTracks": True, "requiresAccount": True},
+        "jamendo": {"configured": bool(JAMENDO_CLIENT_ID), "fullTracks": True, "requiresAccount": False},
+        "navidrome": {"configured": bool(_configured_navidrome_url()), "fullTracks": True, "requiresAccount": True},
+        "itunes": {"configured": True, "fullTracks": False, "requiresAccount": False},
+        "youtube": {"configured": True, "fullTracks": True, "requiresAccount": False, "embedRestrictionsApply": True},
+    }
 
 
 # Pre-resolved category covers cache
@@ -502,8 +783,19 @@ async def music_feed():
     now = time.time()
     if _feed_cache["data"] and now - _feed_cache["ts"] < 1800:
         return _feed_cache["data"]
-    results = await asyncio.gather(*[itunes_search(g, limit=14) for g in GENRES])
-    genre_songs = dict(zip(GENRES, results))
+    results = await asyncio.gather(
+        *[itunes_search(g, limit=14) for g in GENRES],
+        audius_trending(limit=24),
+        jamendo_search("popular", limit=16),
+        navidrome_random(limit=16),
+        return_exceptions=True,
+    )
+    genre_results = [result if isinstance(result, list) else [] for result in results[:len(GENRES)]]
+    genre_songs = dict(zip(GENRES, genre_results))
+    audius_tracks = results[len(GENRES)] if isinstance(results[len(GENRES)], list) else []
+    jamendo_tracks = results[len(GENRES) + 1] if isinstance(results[len(GENRES) + 1], list) else []
+    navidrome_tracks = results[len(GENRES) + 2] if isinstance(results[len(GENRES) + 2], list) else []
+    full_tracks = [*navidrome_tracks, *audius_tracks, *jamendo_tracks]
     mixes = []
     for g in GENRES:
         s = genre_songs[g]
@@ -515,6 +807,14 @@ async def music_feed():
                 "cover": s[0]["coverUrl"],
                 "songs": s,
             })
+    if full_tracks:
+        mixes.insert(0, {
+            "id": "mix_full_tracks",
+            "title": "Full Tracks Mix",
+            "description": "Direct full-length tracks from your available providers",
+            "cover": full_tracks[0].get("coverUrl", ""),
+            "songs": full_tracks[:20],
+        })
     popular, recommended, new_releases = [], [], []
     for g in GENRES:
         s = genre_songs[g]
@@ -523,9 +823,9 @@ async def music_feed():
         new_releases += s[8:10]
     _feed_cache["data"] = {
         "mixes": mixes,
-        "popular": popular[:16],
-        "recommended": recommended[:16],
-        "new_releases": new_releases[:16],
+        "popular": merge_catalog_tracks(popular, full_tracks[:10], limit=16),
+        "recommended": merge_catalog_tracks(recommended, full_tracks[10:20], limit=16),
+        "new_releases": merge_catalog_tracks(new_releases, full_tracks[20:], limit=16),
     }
     _feed_cache["ts"] = now
     return _feed_cache["data"]
@@ -794,6 +1094,7 @@ async def upload_song(
     artist: str = Form(...),
     album: str = Form(""),
     genre: str = Form(""),
+    lyrics: str = Form(""),
     user=Depends(get_current_user),
 ):
     uid = user["user_id"]
@@ -816,12 +1117,17 @@ async def upload_song(
         "artist": artist,
         "album": album,
         "genre": genre,
+        "lyrics": lyrics[:200000],
         "audio_path": apath,
         "cover_path": cover_path,
         "audioUrl": f"/api/files/{apath}",
         "coverUrl": f"/api/files/{cover_path}" if cover_path else "",
         "duration": 0,
         "source": "upload",
+        "providerId": song_id,
+        "playbackMode": "direct",
+        "availability": "full",
+        "license": "User-provided",
         "is_deleted": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -836,7 +1142,8 @@ async def list_uploads(user=Depends(get_current_user)):
     return [{
         "id": d["id"], "title": d["title"], "artist": d["artist"], "album": d.get("album", ""),
         "genre": d.get("genre", ""), "coverUrl": d.get("coverUrl", ""), "audioUrl": d["audioUrl"],
-        "duration": d.get("duration", 0), "source": "upload",
+        "duration": d.get("duration", 0), "source": "upload", "providerId": d["id"],
+        "playbackMode": "direct", "availability": "full", "lyrics": d.get("lyrics", ""),
     } for d in docs]
 
 
@@ -859,6 +1166,115 @@ async def serve_file(path: str, request: Request, auth: Optional[str] = Query(No
     except Exception:
         raise HTTPException(status_code=404, detail="File not found")
     return StarletteResponse(content=data, media_type=content_type, headers={"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"})
+
+
+async def proxy_remote_media(
+    request: Request,
+    url: str,
+    params: Optional[dict] = None,
+    cache_control: str = "public, max-age=300",
+):
+    """Stream trusted provider media through AuraVibe with byte-range support."""
+    headers = {"User-Agent": "AuraVibe/1.0"}
+    if request.headers.get("range"):
+        headers["Range"] = request.headers["range"]
+    remote = httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(15, read=None))
+    try:
+        upstream = await remote.send(
+            remote.build_request("GET", url, params=params, headers=headers),
+            stream=True,
+        )
+    except Exception as exc:
+        await remote.aclose()
+        logger.warning(f"Provider media connection failed: {exc}")
+        raise HTTPException(status_code=502, detail="Media provider unavailable")
+    if upstream.status_code not in {200, 206}:
+        status = upstream.status_code
+        await upstream.aclose()
+        await remote.aclose()
+        raise HTTPException(status_code=502, detail=f"Media provider returned {status}")
+
+    async def body():
+        try:
+            async for chunk in upstream.aiter_bytes(64 * 1024):
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await remote.aclose()
+
+    response_headers = {"Cache-Control": cache_control}
+    for key in ("content-length", "content-range", "accept-ranges", "etag", "last-modified"):
+        if upstream.headers.get(key):
+            response_headers[key.title()] = upstream.headers[key]
+    response_headers.setdefault("Accept-Ranges", "bytes")
+    return StreamingResponse(
+        body(),
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type", "application/octet-stream").split(";", 1)[0],
+        headers=response_headers,
+    )
+
+
+@api_router.get("/music/audius/{track_id}/stream")
+async def stream_audius_track(track_id: str, request: Request):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,80}", track_id):
+        raise HTTPException(status_code=400, detail="Invalid Audius track id")
+    return await proxy_remote_media(request, f"{AUDIOUS_API_URL}/tracks/{track_id}/stream")
+
+
+@api_router.get("/music/jamendo/{track_id}/stream")
+async def stream_jamendo_track(track_id: str, request: Request):
+    if not JAMENDO_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Jamendo is not configured")
+    if not re.fullmatch(r"\d{1,30}", track_id):
+        raise HTTPException(status_code=400, detail="Invalid Jamendo track id")
+    try:
+        async with httpx.AsyncClient(timeout=10) as ac:
+            response = await ac.get(
+                f"{JAMENDO_API_URL}/tracks/",
+                params={"client_id": JAMENDO_CLIENT_ID, "format": "json", "id": track_id},
+            )
+            response.raise_for_status()
+            tracks = response.json().get("results", [])
+            audio_url = tracks[0].get("audio") if tracks else ""
+    except Exception as exc:
+        logger.warning(f"Jamendo stream resolution failed for {track_id}: {exc}")
+        raise HTTPException(status_code=502, detail="Jamendo track unavailable")
+    if not audio_url or urlparse(audio_url).scheme not in {"http", "https"}:
+        raise HTTPException(status_code=404, detail="Jamendo track unavailable")
+    return await proxy_remote_media(request, audio_url)
+
+
+@api_router.get("/music/navidrome/{item_id}/stream")
+async def stream_navidrome_track(item_id: str, request: Request):
+    base_url = _configured_navidrome_url()
+    if not base_url:
+        raise HTTPException(status_code=503, detail="Navidrome is not configured")
+    if not item_id or len(item_id) > 300 or any(ord(char) < 32 for char in item_id):
+        raise HTTPException(status_code=400, detail="Invalid Navidrome item id")
+    params = _navidrome_params({"id": item_id})
+    return await proxy_remote_media(
+        request,
+        f"{base_url}/rest/stream.view",
+        params=params,
+        cache_control="private, max-age=300",
+    )
+
+
+@api_router.get("/music/navidrome/{cover_id}/cover")
+async def serve_navidrome_cover(cover_id: str, request: Request):
+    base_url = _configured_navidrome_url()
+    if not base_url:
+        raise HTTPException(status_code=503, detail="Navidrome is not configured")
+    if not cover_id or len(cover_id) > 300 or any(ord(char) < 32 for char in cover_id):
+        raise HTTPException(status_code=400, detail="Invalid Navidrome cover id")
+    params = _navidrome_params({"id": cover_id, "size": 1000})
+    return await proxy_remote_media(
+        request,
+        f"{base_url}/rest/getCoverArt.view",
+        params=params,
+        cache_control="private, max-age=3600",
+    )
 
 
 _yt_cache = {}
@@ -982,6 +1398,8 @@ async def resolve_youtube(title: str = Query(...), artist: str = Query(...), dur
             v_chan = v.get("channel", "").lower()
             v_dur = v.get("duration", 0)
             score = 0
+            normalized_artist = re.sub(r"[^a-z0-9]", "", clean_a.lower())
+            normalized_channel = re.sub(r"[^a-z0-9]", "", v_chan)
 
             # 1. Match artist tokens in title or channel
             a_matches = sum(1 for tok in clean_a_tokens if (tok in v_title or tok in v_chan))
@@ -992,6 +1410,16 @@ async def resolve_youtube(title: str = Query(...), artist: str = Query(...), dur
                     score += 20
                 else:
                     score -= 75  # Penalize if neither title nor channel matches artist
+
+            # Prefer the artist's own channel, VEVO, and auto-generated Topic
+            # uploads. These normally carry the mastered release audio, while
+            # third-party lyric reposts can be noticeably quieter or altered.
+            if normalized_artist and normalized_artist in normalized_channel:
+                score += 70
+            if "vevo" in normalized_channel:
+                score += 60
+            if "- topic" in v_chan or v_chan.endswith(" topic"):
+                score += 55
 
             # 2. Match title tokens
             t_matches = sum(1 for tok in clean_t_tokens if tok in v_title)
@@ -1029,16 +1457,15 @@ async def resolve_youtube(title: str = Query(...), artist: str = Query(...), dur
                 elif diff > 25:
                     score -= 50
 
-            # 7. Preferred official tracks — Lyric videos ranked higher than Topic (auto-generated)
-            # because Topic videos are the most embed-restricted on mobile browsers
+            # 7. Prefer mastered official audio; third-party lyric videos remain fallbacks.
             if "official audio" in v_title or " audio" in v_title:
                 score += 45
             if "lyrics" in v_title or "lyric video" in v_title or "lyric" in v_title:
-                score += 44
+                score += 15
             if any(kw in v_title for kw in ["official music video", "official video", "music video", " mv"]):
                 score += 30
             if "topic" in v_title or "- topic" in v_chan:
-                score += 20  # Lower than lyrics/MV because Topic videos are often embed-restricted on mobile
+                score += 20
 
             return score
 
@@ -1175,6 +1602,59 @@ async def fetch_from_fallback(title: str, artist: str) -> Optional[dict]:
     # For now, return a generic message that encourages user to contribute
     return None
 
+
+async def fetch_from_navidrome_lyrics(song_id: str, title: str, artist: str) -> Optional[dict]:
+    base_url = _configured_navidrome_url()
+    if not base_url or not song_id:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=10) as ac:
+            response = await ac.get(
+                f"{base_url}/rest/getLyricsBySongId.view",
+                params=_navidrome_params({"id": song_id}),
+            )
+            if response.status_code == 200:
+                root = response.json().get("subsonic-response", {})
+                blocks = (root.get("lyricsList") or {}).get("structuredLyrics") or []
+                if isinstance(blocks, dict):
+                    blocks = [blocks]
+                for block in blocks:
+                    lines = block.get("line") or []
+                    synced_lines, plain_lines = [], []
+                    for line in lines:
+                        value = str(line.get("value") or "").strip()
+                        if not value:
+                            continue
+                        plain_lines.append(value)
+                        start_ms = line.get("start")
+                        if start_ms is not None:
+                            seconds = max(0, int(start_ms)) / 1000
+                            mins = int(seconds // 60)
+                            secs = seconds - mins * 60
+                            synced_lines.append(f"[{mins:02d}:{secs:05.2f}] {value}")
+                    if synced_lines or plain_lines:
+                        return {
+                            "syncedLyrics": "\n".join(synced_lines),
+                            "plainLyrics": "\n".join(plain_lines),
+                            "source": "navidrome",
+                        }
+
+            # Older Subsonic servers expose only artist/title plain lyrics.
+            legacy = await ac.get(
+                f"{base_url}/rest/getLyrics.view",
+                params=_navidrome_params({"artist": artist, "title": title}),
+            )
+            if legacy.status_code == 200:
+                root = legacy.json().get("subsonic-response", {})
+                value = root.get("lyrics") or ""
+                if isinstance(value, dict):
+                    value = value.get("value") or value.get("lyrics") or ""
+                if value:
+                    return {"plainLyrics": str(value), "syncedLyrics": "", "source": "navidrome"}
+    except Exception as exc:
+        logger.debug(f"Navidrome lyrics failed for '{title}' by '{artist}': {exc}")
+    return None
+
 def build_fallback_lyrics(title: str, artist: str) -> dict:
     return {
         "found": False,
@@ -1185,7 +1665,15 @@ def build_fallback_lyrics(title: str, artist: str) -> dict:
 
 
 @api_router.get("/lyrics")
-async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration: int = 0, refresh: bool = False):
+async def get_lyrics(
+    title: str = Query(...),
+    artist: str = Query(...),
+    duration: int = 0,
+    refresh: bool = False,
+    source: str = "",
+    source_id: str = "",
+    user=Depends(optional_user),
+):
     """Get song lyrics with caching and fallback providers.
     
     Returns:
@@ -1195,7 +1683,8 @@ async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration
     - source: str (which provider returned the lyrics)
     """
     # Normalize cache key
-    cache_key = f"{artist.lower().strip()}|{title.lower().strip()}"
+    owner_key = user.get("user_id", "") if source == "upload" and user else "public"
+    cache_key = f"{owner_key}|{source.lower().strip()}|{source_id}|{artist.lower().strip()}|{title.lower().strip()}"
     
     # Check in-memory cache first (unless refresh is True)
     if not refresh and cache_key in _lyrics_cache:
@@ -1203,8 +1692,25 @@ async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration
         logger.debug(f"Lyrics cache hit for '{title}' by '{artist}'")
         return {**cached, "cached": True}
     
-    # Fetch from lrclib.net (primary provider)
-    data = await fetch_from_lrclib(title, artist, duration)
+    data = None
+    if source == "upload" and source_id and user:
+        upload = await db.uploads.find_one(
+            {"id": source_id, "user_id": user["user_id"], "is_deleted": False},
+            {"_id": 0, "lyrics": 1},
+        )
+        provided = (upload or {}).get("lyrics", "").strip()
+        if provided:
+            data = {
+                "syncedLyrics": provided if re.search(r"^\[\d+:\d+", provided, flags=re.MULTILINE) else "",
+                "plainLyrics": re.sub(r"^\[\d+:\d+(?:\.\d+)?\]\s*", "", provided, flags=re.MULTILINE),
+                "source": "upload",
+            }
+    elif source == "navidrome" and source_id:
+        data = await fetch_from_navidrome_lyrics(source_id, title, artist)
+
+    # LRCLIB remains the licensed metadata fallback for every catalog source.
+    if not data:
+        data = await fetch_from_lrclib(title, artist, duration)
     
     # Fallback to other providers if needed
     if not data:

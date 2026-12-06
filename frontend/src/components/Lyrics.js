@@ -15,7 +15,15 @@ export function Lyrics({ song }) {
     setLoading(true);
     setData(null);
     let alive = true;
-    api.get("/lyrics", { params: { title: song.title, artist: song.artist, duration: song.duration || 0 } })
+    api.get("/lyrics", {
+      params: {
+        title: song.title,
+        artist: song.artist,
+        duration: song.duration || 0,
+        source: song.source || "",
+        source_id: song.providerId || song.id || "",
+      },
+    })
       .then((r) => { if (alive) setData(r.data); })
       .catch(() => { if (alive) setData({ found: false, synced: [], plain: "", source: "error" }); })
       .finally(() => { if (alive) setLoading(false); });

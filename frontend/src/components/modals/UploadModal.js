@@ -18,6 +18,7 @@ export function UploadModal() {
   const [artist, setArtist] = useState("");
   const [album, setAlbum] = useState("");
   const [genre, setGenre] = useState("");
+  const [lyrics, setLyrics] = useState("");
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState("idle"); // idle | uploading | success | error
   const audioInput = useRef(null);
@@ -25,7 +26,7 @@ export function UploadModal() {
 
   const reset = () => {
     setAudio(null); setCover(null); setCoverPreview(""); setTitle(""); setArtist("");
-    setAlbum(""); setGenre(""); setProgress(0); setStatus("idle");
+    setAlbum(""); setGenre(""); setLyrics(""); setProgress(0); setStatus("idle");
   };
   const close = () => { setUploadOpen(false); setTimeout(reset, 300); };
 
@@ -54,6 +55,7 @@ export function UploadModal() {
     fd.append("artist", artist.trim());
     fd.append("album", album.trim());
     fd.append("genre", genre.trim());
+    fd.append("lyrics", lyrics.trim());
     try {
       const res = await api.post("/upload", fd, {
         headers: { "Content-Type": "multipart/form-data" },
@@ -114,6 +116,17 @@ export function UploadModal() {
               <div className="col-span-2">
                 <label className="text-sm font-medium mb-1 block">Genre</label>
                 <Input value={genre} onChange={(e) => setGenre(e.target.value)} data-testid="upload-genre" />
+              </div>
+              <div className="col-span-2">
+                <label className="text-sm font-medium mb-1 block">Lyrics (optional)</label>
+                <textarea
+                  value={lyrics}
+                  onChange={(e) => setLyrics(e.target.value)}
+                  rows={5}
+                  placeholder="Paste plain lyrics or timestamped LRC lines"
+                  data-testid="upload-lyrics"
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y"
+                />
               </div>
             </div>
 
