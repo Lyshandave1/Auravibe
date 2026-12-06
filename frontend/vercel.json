@@ -18,7 +18,11 @@
       "destination": "https://auravibe-production-3bb1.up.railway.app/api/:path*"
     },
     {
-      "source": "/((?!static/|favicon\\.ico|manifest\\.json|robots\\.txt).*)",
+      "source": "/__/auth/:path*",
+      "destination": "https://auravibe-72bbd.firebaseapp.com/__/auth/:path*"
+    },
+    {
+      "source": "/((?!static/|favicon\\.ico|manifest\\.json|robots\\.txt|__/auth).*)",
       "destination": "/index.html"
     }
   ]

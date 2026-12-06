@@ -27,7 +27,7 @@ router.get("/lyrics", async (req, res) => {
 });
 
 // 2. Lyrics Cache Stats
-router.get("/lyrics/stats", async (req, res) => {
+router.get("/lyrics/stats", async (_req, res) => {
   try {
     const [countResult] = await db.select({ count: sql<number>`count(*)` }).from(lyricsCache);
     return res.json({
@@ -40,7 +40,7 @@ router.get("/lyrics/stats", async (req, res) => {
 });
 
 // 3. Clear Lyrics Cache (Authenticated Only - OWASP A01)
-router.post("/lyrics/cache-clear", authenticateToken, async (req, res) => {
+router.post("/lyrics/cache-clear", authenticateToken, async (_req, res) => {
   try {
     await db.delete(lyricsCache);
     return res.json({ success: true, message: "Lyrics cache cleared" });
@@ -222,7 +222,7 @@ async function translateFullDictionary(targetLang: string): Promise<Record<strin
 }
 
 // 1. Dynamic Languages List from Public API (LibreTranslate / Public APIs)
-router.get("/languages", async (req, res) => {
+router.get("/languages", async (_req, res) => {
   const now = Date.now();
   if (cachedLanguagesList && now - lastLanguageFetchTime < 10 * 60 * 1000) {
     return res.json(cachedLanguagesList);

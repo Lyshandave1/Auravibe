@@ -27,8 +27,8 @@ export interface SongActionsProps {
 
 export function SongActions({
   song,
-  contextList = null,
-  contextIndex = null,
+  contextList: _contextList = null,
+  contextIndex: _contextIndex = null,
   onRemove = null,
   removeLabel = "Remove",
   trigger = null,
@@ -97,7 +97,7 @@ export function SongActions({
           onClick={() => toggleFavorite(song)}
           className="gap-2.5 cursor-pointer rounded-lg"
         >
-          <Star size={15} className={liked ? "fill-primary text-primary" : ""} />{" "}
+          <Star size={18} className={liked ? "fill-primary text-primary" : ""} />{" "}
           {liked ? "Remove from favorites" : "Save to favorites"}
         </DropdownMenuItem>
         {song.artist && (

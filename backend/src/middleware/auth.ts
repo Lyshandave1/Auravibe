@@ -90,7 +90,7 @@ export async function authenticateToken(
   }
 }
 
-export async function optionalAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function optionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   try {
     let token = req.cookies?.session_token;
     const authHeader = req.headers.authorization;

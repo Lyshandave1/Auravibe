@@ -321,6 +321,17 @@ export async function ensureSchemaTables() {
       translations JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS feedbacks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(user_id) ON DELETE SET NULL,
+      user_email TEXT,
+      user_name TEXT,
+      category TEXT NOT NULL DEFAULT 'general',
+      message TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_feedbacks_created_at ON feedbacks(created_at);
   `);
 }
 

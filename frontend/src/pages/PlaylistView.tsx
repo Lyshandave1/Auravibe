@@ -487,7 +487,7 @@ export default function PlaylistView() {
                         onClick={() => handleAddSong(song)}
                         aria-label="Add to playlist"
                         title="Add to playlist"
-                        className="w-7 h-7 rounded-full border border-white/20 hover:border-white text-white/70 hover:text-white hover:bg-white/10 flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95 shrink-0"
+                        className="w-7 h-7 rounded-full border border-border hover:border-foreground/40 text-muted-foreground hover:text-foreground hover:bg-accent dark:border-white/20 dark:hover:border-white dark:text-white/70 dark:hover:text-white dark:hover:bg-white/10 flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95 shrink-0"
                       >
                         <Plus size={14} strokeWidth={2.2} />
                       </button>

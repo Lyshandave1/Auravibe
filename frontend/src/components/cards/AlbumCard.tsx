@@ -65,10 +65,12 @@ export function AlbumCard({
             toggleFavorite(song);
           }}
           data-testid={`${testid}-like`}
-          className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-110 cursor-pointer"
+          className={`absolute top-3 left-3 w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center transition-all duration-300 hover:scale-110 cursor-pointer ${
+            liked ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
           aria-label="Favorite"
         >
-          <Star size={16} className={liked ? "fill-primary text-primary" : "text-white"} />
+          <Star size={19} className={liked ? "fill-primary text-primary" : "text-white"} />
         </button>
       </div>
       <div className="mt-3 flex items-start justify-between gap-1">

@@ -155,7 +155,7 @@ export function MusicPlayer() {
         style={{ bottom: "var(--av-player-bottom)" } as React.CSSProperties}
         data-testid="music-player"
       >
-        <div className="relative w-full max-w-[760px] h-[68px] rounded-[24px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
+        <div className="relative w-full max-w-[760px] h-[76px] rounded-[26px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
 
 
           <div className="h-full flex items-center justify-between gap-3 md:gap-4">
@@ -177,7 +177,7 @@ export function MusicPlayer() {
                   />
                   <div className="min-w-0 flex-1">
                     <p
-                      className="text-sm font-semibold truncate text-foreground hover:underline"
+                      className="text-sm font-semibold truncate text-foreground"
                       data-testid="player-title"
                     >
                       {currentSong.title}
@@ -190,12 +190,12 @@ export function MusicPlayer() {
                     <button
                       onClick={() => toggleFavorite(currentSong)}
                       data-testid="player-like"
-                      className={`p-1.5 rounded-full transition-colors ${
+                      className={`p-1.5 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
                         liked ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"
                       }`}
                       aria-label="Favorite"
                     >
-                      <Star size={15} className={liked ? "fill-[#ff4d70]" : ""} />
+                      <Star size={18} className={liked ? "fill-[#ff4d70]" : ""} />
                     </button>
                     <SongActions
                       song={currentSong}
@@ -203,7 +203,7 @@ export function MusicPlayer() {
                       trigger={
                         <button
                           type="button"
-                          className="p-1.5 rounded-full text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          className="p-1.5 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation text-muted-foreground hover:text-foreground cursor-pointer"
                           aria-label="More options"
                         >
                           <MoreHorizontal size={16} />
@@ -231,7 +231,7 @@ export function MusicPlayer() {
                   onClick={toggleShuffle}
                   data-testid="player-shuffle"
                   disabled={!currentSong}
-                  className={`hidden sm:block transition-colors ${
+                  className={`hidden sm:block active:scale-90 transition-transform duration-150 p-1 select-none touch-manipulation cursor-pointer ${
                     shuffle
                       ? "text-[#ff4d70]"
                       : "text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
@@ -241,18 +241,24 @@ export function MusicPlayer() {
                   <Shuffle size={15} />
                 </button>
                 <button
-                  onClick={prev}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    prev();
+                  }}
                   data-testid="player-prev"
                   disabled={!currentSong}
-                  className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground p-1"
+                  className="text-muted-foreground hover:text-foreground active:scale-90 transition-transform duration-150 disabled:opacity-30 disabled:hover:text-muted-foreground p-1 select-none touch-manipulation cursor-pointer"
                   aria-label="Previous"
                 >
-                  <SkipBack size={18} className="fill-current" />
+                  <SkipBack size={19} className="fill-current" />
                 </button>
                 <button
-                  onClick={togglePlay}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePlay();
+                  }}
                   data-testid="player-playpause"
-                  className="w-10 h-10 flex items-center justify-center rounded-full bg-primary text-white shadow-none hover:-translate-y-[1px] active:scale-[0.97] transition-all cursor-pointer"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer select-none touch-manipulation shrink-0"
                   aria-label={
                     needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                   }
@@ -267,19 +273,22 @@ export function MusicPlayer() {
                   )}
                 </button>
                 <button
-                  onClick={() => next(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    next(false);
+                  }}
                   data-testid="player-next"
                   disabled={!currentSong}
-                  className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground"
+                  className="text-muted-foreground hover:text-foreground active:scale-90 transition-transform duration-150 disabled:opacity-30 disabled:hover:text-muted-foreground p-1 select-none touch-manipulation cursor-pointer"
                   aria-label="Next"
                 >
-                  <SkipForward size={18} className="fill-current" />
+                  <SkipForward size={19} className="fill-current" />
                 </button>
                 <button
                   onClick={toggleRepeat}
                   data-testid="player-repeat"
                   disabled={!currentSong}
-                  className={`hidden md:block transition-colors ${
+                  className={`hidden md:block active:scale-90 transition-transform duration-150 p-1 select-none touch-manipulation cursor-pointer ${
                     repeat !== "off"
                       ? "text-[#ff4d70]"
                       : "text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
@@ -333,7 +342,7 @@ export function MusicPlayer() {
                   onClick={() => handleSetExpanded("lyrics")}
                   disabled={!currentSong}
                   data-testid="player-lyrics"
-                  className="p-1.5 md:p-2 rounded-full text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
+                  className="p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
                   aria-label="Lyrics"
                 >
                   <MicVocal size={16} />
@@ -341,7 +350,7 @@ export function MusicPlayer() {
                 <button
                   onClick={toggleQueue}
                   data-testid="player-queue"
-                  className={`p-1.5 md:p-2 rounded-full transition-colors ${
+                  className={`p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
                     queueOpen ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"
                   }`}
                   aria-label="Queue"
@@ -376,7 +385,7 @@ export function MusicPlayer() {
                 onClick={() => setShowVolume((prev) => !prev)}
                 onDoubleClick={toggleMute}
                 data-testid="player-mute"
-                className={`p-1.5 md:p-2 rounded-full transition-colors shrink-0 cursor-pointer ml-1.5 md:ml-2 ${
+                className={`p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation shrink-0 cursor-pointer ml-1.5 md:ml-2 ${
                   showVolume
                     ? "text-[#ff4d70]"
                     : "text-muted-foreground hover:text-foreground"
@@ -413,16 +422,12 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
     isPlaying,
     progress,
     duration,
-    volume,
-    muted,
     loading,
     needsPlaybackTap,
     togglePlay,
     next,
     prev,
     seek,
-    setVolume,
-    toggleMute,
     shuffle,
     repeat,
     toggleShuffle,
@@ -485,7 +490,6 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
       : activeSong?.duration && activeSong.duration > 0
         ? activeSong.duration
         : 210;
-  const VolIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   if (!activeSong) return null;
 
@@ -632,7 +636,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                   }`}
                   aria-label="Like"
                 >
-                  <Star size={20} className={liked ? "fill-primary" : ""} />
+                  <Star size={22} className={liked ? "fill-primary" : ""} />
                 </button>
                 <SongActions
                   song={activeSong}
@@ -670,98 +674,85 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
               <button
                 type="button"
                 onClick={toggleShuffle}
-                className={
-                  shuffle ? "text-primary" : "text-white/60 hover:text-white transition-colors"
-                }
+                className={`active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
+                  shuffle ? "text-primary" : "text-white/60 hover:text-white"
+                }`}
                 aria-label="Shuffle"
               >
-                <Shuffle size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
+                <Shuffle size={22} className="sm:size-[24px] lg:w-5 lg:h-5" />
               </button>
               <button
                 type="button"
-                onClick={prev}
-                className="text-white hover:scale-105 active:scale-95 transition-all"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  prev();
+                }}
+                className="text-white hover:text-white/80 active:scale-95 transition-all duration-150 ease-out select-none touch-manipulation cursor-pointer"
                 aria-label="Previous"
               >
                 <SkipBack
                   size={26}
-                  className="fill-current sm:size-[28px] lg:w-[30px] lg:h-[30px]"
+                  className="fill-current sm:size-[28px] lg:w-[28px] lg:h-[28px]"
                 />
               </button>
               <button
                 type="button"
-                onClick={togglePlay}
-                className="w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-md"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlay();
+                }}
+                className="w-12 h-12 flex items-center justify-center rounded-full bg-white text-black active:scale-95 transition-transform duration-150 ease-out shadow-md select-none touch-manipulation cursor-pointer shrink-0"
                 aria-label={
                   needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                 }
               >
                 {loading && !isPlaying && !needsPlaybackTap ? (
                   <Loader2
-                    size={24}
-                    className="animate-spin sm:size-[26px] lg:w-[30px] lg:h-[30px]"
+                    size={22}
+                    className="animate-spin text-black"
                   />
                 ) : isPlaying ? (
                   <Pause
-                    size={24}
-                    className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]"
+                    size={22}
+                    className="fill-black text-black"
                   />
                 ) : (
                   <Play
-                    size={24}
-                    className="fill-current ml-0.5 sm:size-[26px] lg:w-[30px] lg:h-[30px]"
+                    size={22}
+                    className="fill-black text-black ml-0.5"
                   />
                 )}
               </button>
               <button
                 type="button"
-                onClick={() => next(false)}
-                className="text-white hover:scale-105 active:scale-95 transition-all"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  next(false);
+                }}
+                className="text-white hover:text-white/80 active:scale-95 transition-all duration-150 ease-out select-none touch-manipulation cursor-pointer"
                 aria-label="Next"
               >
                 <SkipForward
                   size={26}
-                  className="fill-current sm:size-[28px] lg:w-[30px] lg:h-[30px]"
+                  className="fill-current sm:size-[28px] lg:w-[28px] lg:h-[28px]"
                 />
               </button>
               <button
                 type="button"
                 onClick={toggleRepeat}
-                className={
+                className={`active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
                   repeat !== "off"
                     ? "text-primary"
-                    : "text-white/60 hover:text-white transition-colors"
-                }
+                    : "text-white/60 hover:text-white"
+                }`}
                 aria-label="Repeat"
               >
                 {repeat === "one" ? (
-                  <Repeat1 size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
+                  <Repeat1 size={22} className="sm:size-[24px] lg:w-5 lg:h-5" />
                 ) : (
-                  <Repeat size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
+                  <Repeat size={22} className="sm:size-[24px] lg:w-5 lg:h-5" />
                 )}
               </button>
-            </div>
-
-            {/* Volume Slider */}
-            <div className="w-full flex items-center gap-2 mt-1.5 sm:mt-3 landscape:mt-1">
-              <span className="w-8 sm:w-10 flex justify-end">
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  className="text-white/60 hover:text-white transition-colors p-1 cursor-pointer"
-                  aria-label="Mute"
-                >
-                  <VolIcon size={16} />
-                </button>
-              </span>
-              <Slider
-                value={[muted ? 0 : volume]}
-                max={1}
-                step={0.01}
-                onValueChange={(v) => setVolume(v[0])}
-                className="cursor-pointer flex-1 [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-2.5 [&>span:last-child]:w-2.5"
-              />
-              <span className="w-8 sm:w-10" />
             </div>
           </div>
         </div>

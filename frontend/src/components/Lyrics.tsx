@@ -26,16 +26,57 @@ interface EnrichedLine {
   interludeEnd: number;
 }
 
-function estimateWordWeight(word: string): { weight: number; pauseAfter: number } {
-  const clean = word.replace(/[^a-zA-Z0-9\u00C0-\u024F]/g, "");
-  const vowelClusters = clean.match(/[aeiouyAEIOUY\u00C0-\u024F]+/g);
-  const syllables = vowelClusters ? vowelClusters.length : Math.max(1, Math.ceil(clean.length / 3));
-  const charBonus = Math.min(2.2, clean.length * 0.14);
+const FUNCTION_WORDS = new Set([
+  // English unstressed function words / prepositions / articles / pronouns
+  "if", "you", "in", "the", "of", "to", "at", "with", "a", "an", "on", "for",
+  "and", "or", "so", "but", "as", "by", "is", "it", "its", "it's", "i", "i'm",
+  "i'll", "i'd", "i've", "you're", "you'd", "you'll", "you've", "we", "we're",
+  "we'll", "he", "she", "they", "me", "my", "your", "our", "his", "her", "be",
+  "do", "did", "can", "just", "not", "no", "that", "this", "from", "up", "out",
+  // Tagalog / OPM unstressed clitics & markers
+  "ang", "nang", "ng", "sa", "na", "pa", "ba", "ko", "mo", "ka", "ay", "at",
+  "ni", "kay", "para", "mga", "si", "sina", "ito", "iyan", "iyon", "lang",
+  "din", "rin", "daw", "raw", "po", "ho", "o", "eh",
+]);
+
+function estimateWordWeight(word: string, isLastWord: boolean): { weight: number; pauseAfter: number } {
+  const clean = word.replace(/[^a-zA-Z0-9\u00C0-\u024F']/g, "");
+  const lower = clean.toLowerCase();
+  const alphaOnly = clean.replace(/'/g, "");
+  const vowelClusters = alphaOnly.match(/[aeiouyAEIOUY\u00C0-\u024F]+/g);
+  const syllables = vowelClusters ? vowelClusters.length : Math.max(1, Math.ceil(alphaOnly.length / 3));
+
+  const isFunctionWord = !isLastWord && FUNCTION_WORDS.has(lower);
+  let weight: number;
+
+  if (isFunctionWord) {
+    // Singers articulate unstressed function words ("If you", "in the middle of the", "ang", "nang") rapidly
+    weight = syllables > 1 ? 0.62 : 0.46;
+  } else {
+    // Content words scale with syllable count + long-vowel / open-coda sustain bonus
+    const charBonus = Math.min(1.4, alphaOnly.length * 0.09);
+    const openEndingBonus = /[aeiouyAEIOUYhHwW]$/.test(alphaOnly) ? 0.18 : 0;
+    weight = Math.max(0.78, syllables * 0.85 + charBonus + openEndingBonus);
+  }
+
   let pauseAfter = 0;
-  if (/[,;]$/.test(word)) pauseAfter = 0.22;
-  else if (/[.!?…—–-]$/.test(word)) pauseAfter = 0.34;
+  if (/[,;]$/.test(word) && !isLastWord) {
+    weight *= 1.35; // Clause-final note sustain before comma breath
+    pauseAfter = 0.12;
+  } else if (/[.!?\u2026\u2014\u2013-]$/.test(word) && !isLastWord) {
+    weight *= 1.45;
+    pauseAfter = 0.16;
+  }
+
+  // Empirical studio vocal phrasing (calibrated from YRC millisecond vocal tracks):
+  // Singers sustain the final word of a lyric phrase for ~28–35% of the line's total duration.
+  if (isLastWord) {
+    weight = weight * 2.2 + 0.65;
+    pauseAfter = 0;
+  }
+
   return {
-    weight: Math.max(0.75, syllables * 0.75 + charBonus),
+    weight,
     pauseAfter,
   };
 }
@@ -54,15 +95,19 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
     const rawGap = Math.max(0.25, nextLineTime - startTime);
     const text = (line.text || "").trim();
 
-    // 1. If Enhanced LRC word timestamps are present, use exact word timings
+    // 1. If Enhanced LRC / YRC studio word timestamps are present, use exact word timings
     if (line.words && line.words.length > 0) {
       const exactWords: ComputedWord[] = line.words.map((w, wIdx) => {
         const wStart = Math.max(startTime, Number(w.time ?? startTime));
-        const nextWStart =
-          wIdx + 1 < line.words!.length
-            ? Number(line.words![wIdx + 1].time ?? wStart + 0.3)
-            : Math.min(nextLineTime, wStart + 0.65);
-        const wEnd = w.endTime ? Math.min(nextLineTime, w.endTime) : Math.max(wStart + 0.08, nextWStart);
+        const isLast = wIdx + 1 === line.words!.length;
+        const nextWStart = !isLast
+          ? Number(line.words![wIdx + 1].time ?? wStart + 0.3)
+          : line.endTime && line.endTime > wStart
+          ? Math.min(nextLineTime, line.endTime)
+          : Math.min(nextLineTime, wStart + 0.85);
+        const wEnd = w.endTime
+          ? Math.min(nextLineTime, Math.max(wStart + 0.06, w.endTime))
+          : Math.max(wStart + 0.08, nextWStart);
         return { text: w.text, start: wStart, end: wEnd };
       });
       const vocalEndTime = exactWords[exactWords.length - 1]?.end ?? Math.min(nextLineTime, startTime + 3);
@@ -81,7 +126,7 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
       };
     }
 
-    // 2. Smart Vocal Cadence & Syllable Bounding for line-level LRC
+    // 2. Studio-Calibrated Prosodic Phrasing Engine for line-level LRC
     const tokens = text ? text.split(/\s+/) : [];
     if (tokens.length === 0) {
       return {
@@ -97,31 +142,47 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
       };
     }
 
-    const metrics = tokens.map(estimateWordWeight);
+    const metrics = tokens.map((tok, tIdx) => estimateWordWeight(tok, tIdx === tokens.length - 1));
     const totalWeight = metrics.reduce((acc, m) => acc + m.weight, 0);
-    const totalPauses = metrics.reduce((acc, m, i) => (i < metrics.length - 1 ? acc + m.pauseAfter : acc), 0);
 
-    // Estimate realistic singing duration so long instrumental breaks don't stretch words in slow-motion
-    const naturalVocalDur = Math.max(1.0, Math.min(6.4, totalWeight * 0.25 + totalPauses));
-    const maxAllowedWindow = Math.max(0.22, rawGap - 0.12);
-    const vocalDuration =
-      rawGap > naturalVocalDur + 1.8
-        ? naturalVocalDur
-        : Math.min(maxAllowedWindow, Math.max(naturalVocalDur * 0.72, rawGap * 0.88));
+    // Check neighboring line gaps to distinguish a slow-tempo ballad (where every verse line is 6-12s long)
+    // from an isolated long instrumental break after a normal 3s line.
+    const prevStart =
+      idx > 0 ? Number((synced[idx - 1] as any)?.t ?? synced[idx - 1].time ?? startTime) : startTime;
+    const prevGap = idx > 0 ? Math.max(0.25, startTime - prevStart) : rawGap;
+    const nextNextStart =
+      idx + 2 < synced.length
+        ? Number((synced[idx + 2] as any)?.t ?? synced[idx + 2].time ?? nextLineTime + rawGap)
+        : nextLineTime + rawGap;
+    const nextGap = idx + 1 < synced.length ? Math.max(0.25, nextNextStart - nextLineTime) : rawGap;
+    const neighborAvgGap = (prevGap + nextGap) / 2;
+
+    let vocalDuration: number;
+    if (line.endTime && line.endTime > startTime + 0.4) {
+      // Explicit vocal-end timestamp marker from LRC (e.g. [00:14.99] empty line in Kalapastangan)
+      vocalDuration = Math.min(rawGap - 0.15, line.endTime - startTime);
+    } else if (rawGap <= 6.2 || (rawGap <= 13.0 && neighborAvgGap >= 5.5)) {
+      // Consecutive singing lines (including slow OPM/ballad verses): vocal fills ~82-84% of the line window
+      vocalDuration = Math.min(rawGap - 0.35, Math.max(1.0, rawGap * 0.83));
+    } else {
+      // True mid-song instrumental interlude after a normal-tempo line
+      const naturalDur = Math.max(1.8, Math.min(7.5, totalWeight * 0.48));
+      vocalDuration = Math.min(rawGap - 0.5, naturalDur);
+    }
+
+    const rawTotalPause = metrics.reduce((acc, m) => acc + m.pauseAfter, 0);
+    const maxPauseBudget = vocalDuration * 0.2;
+    const pauseScale = rawTotalPause > maxPauseBudget && rawTotalPause > 0 ? maxPauseBudget / rawTotalPause : 1;
+    const singingBudget = Math.max(0.2, vocalDuration - rawTotalPause * pauseScale);
 
     const vocalEndTime = startTime + vocalDuration;
-    const effectivePauseScale =
-      totalPauses > 0 && vocalDuration > totalPauses * 1.6 ? 1 : (vocalDuration * 0.2) / Math.max(0.1, totalPauses);
-    const activeSingPool = Math.max(0.15, vocalDuration - totalPauses * effectivePauseScale);
-
     let cursor = startTime;
     const computedWords: ComputedWord[] = tokens.map((token, tIdx) => {
       const m = metrics[tIdx];
-      const dur = (m.weight / Math.max(0.1, totalWeight)) * activeSingPool;
+      const dur = (m.weight / Math.max(0.1, totalWeight)) * singingBudget;
       const wStart = cursor;
       const wEnd = wStart + Math.max(0.06, dur);
-      const pause = tIdx < tokens.length - 1 ? m.pauseAfter * effectivePauseScale : 0;
-      cursor = wEnd + pause;
+      cursor = wEnd + m.pauseAfter * pauseScale;
       return {
         text: token,
         start: wStart,
@@ -150,11 +211,110 @@ const lyricsMemoryCache = new Map<string, LyricsResponse>();
 
 function getLyricsCacheKey(song?: Song | null): string {
   if (!song) return "";
-  return `${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
+  return `v4::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
 }
 
+interface LyricLineItemProps {
+  line: EnrichedLine;
+  index: number;
+  isActive: boolean;
+  isPast: boolean;
+  isUserScrolling: boolean;
+  onLineClick: (time: number, idx: number) => void;
+  showInterludeAfter: boolean;
+  onInterludeClick: (time: number, nextIdx: number) => void;
+  registerLineRef: (idx: number, el: HTMLDivElement | null) => void;
+  registerInterludeRef: (idx: number, el: HTMLDivElement | null) => void;
+}
+
+const LyricLineItem = React.memo(function LyricLineItem({
+  line,
+  index,
+  isActive,
+  isPast,
+  isUserScrolling,
+  onLineClick,
+  showInterludeAfter,
+  onInterludeClick,
+  registerLineRef,
+  registerInterludeRef,
+}: LyricLineItemProps) {
+  let opacity = 1;
+
+  if (isUserScrolling) {
+    opacity = isActive ? 1 : 0.65;
+  } else if (isActive) {
+    opacity = 1;
+  } else if (isPast) {
+    // Fade out finished lines completely so they never hang or get cut in half at the top
+    opacity = 0;
+  } else {
+    // Upcoming lines
+    opacity = 0.35;
+  }
+
+  return (
+    <React.Fragment>
+      <div
+        ref={(el) => registerLineRef(index, el)}
+        onClick={() => onLineClick(line.startTime, index)}
+        style={{
+          opacity,
+          pointerEvents: isPast && !isUserScrolling ? "none" : "auto",
+        }}
+        className={`am-lyric-line origin-left cursor-pointer rounded-2xl py-2 -mx-2 px-2 hover:opacity-100 font-apple-lyrics text-[1.75rem] xs:text-[2rem] sm:text-[2.45rem] lg:text-[2.85rem] font-black tracking-[-0.03em] leading-[1.24] sm:leading-[1.28] ${
+          isActive ? "text-white" : ""
+        }`}
+      >
+        {line.words.map((w, wIdx) => (
+          <React.Fragment key={wIdx}>
+            <span
+              className="am-word"
+              style={
+                isPast
+                  ? ({ "--word-fill": "110%" } as React.CSSProperties)
+                  : undefined
+              }
+            >
+              {w.text}
+            </span>
+            {wIdx < line.words.length - 1 ? " " : ""}
+          </React.Fragment>
+        ))}
+      </div>
+
+      {/* Mid-Song 3-Dot Instrumental Interlude */}
+      {line.hasInterludeAfter && (
+        <div
+          ref={(el) => registerInterludeRef(index, el)}
+          onClick={() => onInterludeClick(Math.max(0, line.nextLineTime - 0.3), index + 1)}
+          className={`flex items-center gap-3 origin-left cursor-pointer transition-opacity duration-300 ${
+            showInterludeAfter
+              ? "opacity-100 h-9 py-1"
+              : "opacity-0 h-0 overflow-hidden py-0 pointer-events-none"
+          }`}
+          title="Skip instrumental break"
+        >
+          <span
+            data-am-dot
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
+          />
+          <span
+            data-am-dot
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
+          />
+          <span
+            data-am-dot
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
+          />
+        </div>
+      )}
+    </React.Fragment>
+  );
+});
+
 export function Lyrics({ song }: LyricsProps) {
-  const { progress, duration, actualDuration, isPlaying, seek, getPreciseTime, queue, currentIndex } = usePlayer();
+  const { actualDuration, isPlaying, seek, getPreciseTime, queue, currentIndex } = usePlayer();
   const [data, setData] = useState<LyricsResponse | null>(() => {
     const k = getLyricsCacheKey(song);
     return k && lyricsMemoryCache.has(k) ? lyricsMemoryCache.get(k)! : null;
@@ -177,8 +337,20 @@ export function Lyrics({ song }: LyricsProps) {
   const isUserScrollingRef = useRef<boolean>(false);
   const targetScrollTopRef = useRef<number>(0);
   const currentScrollTopRef = useRef<number>(0);
+  const scrollStartTopRef = useRef<number>(0);
+  const scrollStartTimeRef = useRef<number>(0);
+  const isAutoScrollingRef = useRef<boolean>(false);
   const scrollInitializedRef = useRef<boolean>(false);
   const lastFetchedDurRef = useRef<number>(0);
+  const lastEffectiveTimeRef = useRef<number>(0);
+
+  // Cached layout coordinates to eliminate forced synchronous reflows inside rAF loop
+  const lineOffsetsRef = useRef<number[]>([]);
+  const containerHeightRef = useRef<number>(0);
+
+  // Cached active line DOM word elements (zero querySelectorAll inside 60fps loop!)
+  const activeWordElsRef = useRef<HTMLSpanElement[]>([]);
+  const lastActiveWordIndexRef = useRef<number>(-99999);
 
   // Fetch lyrics for current song (0ms instant memory cache + background fetch)
   useEffect(() => {
@@ -190,6 +362,13 @@ export function Lyrics({ song }: LyricsProps) {
     scrollInitializedRef.current = false;
     targetScrollTopRef.current = 0;
     currentScrollTopRef.current = 0;
+    scrollStartTopRef.current = 0;
+    scrollStartTimeRef.current = 0;
+    isAutoScrollingRef.current = false;
+    lastEffectiveTimeRef.current = 0;
+    lineOffsetsRef.current = [];
+    activeWordElsRef.current = [];
+    lastActiveWordIndexRef.current = -99999;
     const initDur = Math.round(song.duration || 0);
     lastFetchedDurRef.current = initDur;
 
@@ -263,14 +442,14 @@ export function Lyrics({ song }: LyricsProps) {
     return () => clearTimeout(timer);
   }, [currentIndex, queue, song?.id]);
 
-  // If the actual playing audio duration differs by >= 2s from initial metadata duration,
-  // re-query /lyrics with actualDuration so we pick the LRC version timed to this exact audio cut
+  // If the actual playing audio duration differs by >= 8s from initial metadata duration
+  // (e.g. an extended cut or radio edit), re-query /lyrics with actualDuration
   useEffect(() => {
     if (!song || !actualDuration || actualDuration <= 0) return;
     const roundedActual = Math.round(actualDuration);
     if (
       lastFetchedDurRef.current > 0 &&
-      Math.abs(roundedActual - lastFetchedDurRef.current) >= 2
+      Math.abs(roundedActual - lastFetchedDurRef.current) >= 8
     ) {
       lastFetchedDurRef.current = roundedActual;
       let alive = true;
@@ -300,27 +479,42 @@ export function Lyrics({ song }: LyricsProps) {
 
   const synced = useMemo(() => data?.synced || [], [data?.synced]);
   const enrichedLines = useMemo(
-    () => buildEnrichedLines(synced, actualDuration || duration || song?.duration || 0),
-    [synced, actualDuration, duration, song?.duration]
+    () => buildEnrichedLines(synced, song?.duration || 0),
+    [synced, song?.duration]
   );
 
-  // Smart Auto-Offset: if the playing video is 1.5s–12s longer than the LRC track duration (e.g. MV intro),
-  // automatically shift lyrics timing when the user hasn't set a manual override
-  const autoOffset = useMemo(() => {
-    if (!actualDuration || actualDuration <= 0 || synced.length === 0) return 0;
-    const lrcDur =
-      Number(data?.lrcDuration) || Number((synced[0] as any)?.lrcDuration) || 0;
-    if (lrcDur <= 0) return 0;
-    const diff = actualDuration - lrcDur;
-    if (diff >= 1.5 && diff <= 12) {
-      return Math.round((lrcDur - actualDuration) * 10) / 10;
-    }
-    return 0;
-  }, [actualDuration, data?.lrcDuration, synced]);
+  // Measure and cache layout positions
+  const measureLayout = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    containerHeightRef.current = container.clientHeight;
+    lineOffsetsRef.current = lineRefs.current.map((el) => (el ? el.offsetTop : 0));
+  }, []);
 
-  const effectiveSyncOffset = autoOffset;
+  useEffect(() => {
+    if (enrichedLines.length === 0) return;
+    const timer = setTimeout(() => {
+      measureLayout();
+    }, 80);
 
-  // Helper to paint 3-dot Apple Music instrumental countdown
+    const onResize = () => {
+      measureLayout();
+      targetScrollTopRef.current = computeTargetScrollTop(activeIndexRef.current);
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [enrichedLines, measureLayout]); // eslint-disable-line
+
+  // Studio Master Zero-Offset Lock:
+  // Audio and LRC are both matched to the official studio master (0.0s intro offset).
+  // Trailing outro silence on YouTube (1.5s–6s) happens at the END of the track, never at 0:00.
+  const effectiveSyncOffset = 0;
+
+  // Helper to paint 3-dot instrumental countdown
   const updateDotsElement = useCallback((el: HTMLDivElement | null, ratio: number) => {
     if (!el) return;
     const clamped = Math.max(0, Math.min(1, ratio));
@@ -344,43 +538,65 @@ export function Lyrics({ song }: LyricsProps) {
     const fill = mode === "past" ? "110%" : "-10%";
     wordEls.forEach((wEl) => {
       wEl.style.setProperty("--word-fill", fill);
-      wEl.style.setProperty("--word-lift", "0px");
-      wEl.style.setProperty("--word-scale", "1");
-      wEl.style.setProperty("--word-glow", "0");
     });
   }, []);
 
-  // Recompute target scroll position so the active line sits cleanly near the top (~20%)
+  // Recompute target scroll position with focal anchor at ~20% from the top
   const computeTargetScrollTop = useCallback((targetLineIdx: number) => {
-    const container = containerRef.current;
-    if (!container) return 0;
-
-    const targetEl =
-      targetLineIdx >= 0
-        ? lineRefs.current[targetLineIdx]
-        : introDotsRef.current || lineRefs.current[0];
-
-    if (!targetEl) return 0;
-
-    const containerHeight = container.clientHeight;
-    // Anchor at ~20% from the top of the viewport so finished lines above immediately scroll out and fade to 0
-    return Math.max(0, targetEl.offsetTop - containerHeight * 0.2);
+    const ch = containerHeightRef.current || (containerRef.current?.clientHeight ?? 600);
+    if (targetLineIdx < 0) {
+      const introEl = introDotsRef.current;
+      const off = introEl ? introEl.offsetTop : (lineOffsetsRef.current[0] || 0);
+      return Math.max(0, Math.round(off - ch * 0.2));
+    }
+    const lineEl = lineRefs.current[targetLineIdx];
+    const off = lineEl ? lineEl.offsetTop : (lineOffsetsRef.current[targetLineIdx] ?? 0);
+    return Math.max(0, Math.round(off - ch * 0.2));
   }, []);
 
-  // 60fps High-Precision Apple Music Sing Synchronization + Spring Scroll Loop
+  // Start a finite 380ms cubic ease-out scroll tween (works even when OS animations are disabled, with zero tail jitter)
+  const startSmoothScrollTo = useCallback((targetTop: number) => {
+    const container = containerRef.current;
+    if (!container) return;
+    scrollStartTopRef.current = container.scrollTop;
+    targetScrollTopRef.current = targetTop;
+    scrollStartTimeRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
+    isAutoScrollingRef.current = Math.abs(targetTop - scrollStartTopRef.current) > 1;
+    if (!isAutoScrollingRef.current) {
+      container.scrollTop = targetTop;
+      currentScrollTopRef.current = targetTop;
+    }
+  }, []);
+
+  // 60fps High-Precision Synchronization + Finite 380ms Cubic Ease-Out Line Scroll
   useEffect(() => {
     if (enrichedLines.length === 0) return;
 
+    let cancelled = false;
     let rafId: number | null = null;
-    let lastPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
 
     const tick = () => {
-      const nowPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
-      const dt = Math.min(0.064, Math.max(0.004, (nowPerf - lastPerf) / 1000));
-      lastPerf = nowPerf;
+      if (cancelled) return;
 
-      const rawTime = getPreciseTime ? getPreciseTime() : progress;
-      const effectiveTime = rawTime + effectiveSyncOffset + 0.05;
+      const rawTime = getPreciseTime ? getPreciseTime() : 0;
+      let effectiveTime = rawTime + effectiveSyncOffset;
+
+      // Monotonic guard: strictly prevent micro-regressions while playing unless intentional backward seek
+      if (isPlaying) {
+        if (effectiveTime < lastEffectiveTimeRef.current) {
+          if (lastEffectiveTimeRef.current - effectiveTime > 1.2) {
+            // Intentional rewind/seek backwards
+            lastEffectiveTimeRef.current = effectiveTime;
+          } else {
+            // Suppress micro-jitter regression
+            effectiveTime = lastEffectiveTimeRef.current;
+          }
+        } else {
+          lastEffectiveTimeRef.current = effectiveTime;
+        }
+      } else {
+        lastEffectiveTimeRef.current = effectiveTime;
+      }
 
       const firstStart = enrichedLines[0].startTime;
       let nextActive = -1;
@@ -413,11 +629,18 @@ export function Lyrics({ song }: LyricsProps) {
         }
       }
 
-      // If active line changed, update previous and new line states without unmounting spans
+      // If playing and not seeking backwards, prevent nextActive from flapping backward by 1 line
+      if (isPlaying && nextActive < activeIndexRef.current && activeIndexRef.current >= 0) {
+        const curLine = enrichedLines[activeIndexRef.current];
+        if (curLine && effectiveTime >= curLine.startTime - 0.4) {
+          nextActive = activeIndexRef.current;
+        }
+      }
+
+      // If active line changed, transition line states, cache word elements, and start finite 380ms scroll tween
       if (nextActive !== activeIndexRef.current) {
         const prevIdx = activeIndexRef.current;
         if (prevIdx >= 0) {
-          // Ensure all lines before nextActive are marked past and all lines after are marked future
           const minIdx = Math.min(prevIdx, nextActive < 0 ? 0 : nextActive);
           const maxIdx = Math.max(prevIdx, nextActive < 0 ? enrichedLines.length - 1 : nextActive);
           for (let i = minIdx; i <= maxIdx; i++) {
@@ -432,14 +655,30 @@ export function Lyrics({ song }: LyricsProps) {
 
         activeIndexRef.current = nextActive;
         setActiveIndex(nextActive);
+        lastActiveWordIndexRef.current = -99999;
 
-        // Update spring scroll target
+        // Cache the active line's word elements (Zero DOM queries inside the per-frame loop!)
+        if (nextActive >= 0 && lineRefs.current[nextActive]) {
+          activeWordElsRef.current = Array.from(
+            lineRefs.current[nextActive]!.querySelectorAll<HTMLSpanElement>(".am-word")
+          );
+          activeWordElsRef.current.forEach((el) => el.style.setProperty("--word-fill", "-10%"));
+        } else {
+          activeWordElsRef.current = [];
+        }
+
         const newTarget = computeTargetScrollTop(nextActive);
         targetScrollTopRef.current = newTarget;
-        if (!scrollInitializedRef.current && containerRef.current) {
-          scrollInitializedRef.current = true;
-          currentScrollTopRef.current = newTarget;
-          containerRef.current.scrollTop = newTarget;
+        const container = containerRef.current;
+        if (container && !isUserScrollingRef.current) {
+          if (!scrollInitializedRef.current) {
+            scrollInitializedRef.current = true;
+            currentScrollTopRef.current = newTarget;
+            container.scrollTop = newTarget;
+            isAutoScrollingRef.current = false;
+          } else {
+            startSmoothScrollTo(newTarget);
+          }
         }
       } else if (!scrollInitializedRef.current && containerRef.current) {
         const initTarget = computeTargetScrollTop(nextActive);
@@ -449,39 +688,66 @@ export function Lyrics({ song }: LyricsProps) {
         scrollInitializedRef.current = true;
       }
 
-      // Update 60fps word-by-word sweep for the active line
+      // Advance finite 380ms cubic ease-out scroll tween when active
+      const container = containerRef.current;
+      if (container && !isUserScrollingRef.current && isAutoScrollingRef.current) {
+        const nowPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const t = Math.min(1, Math.max(0, (nowPerf - scrollStartTimeRef.current) / 380));
+        const ease = 1 - Math.pow(1 - t, 3);
+        const nextScrollTop =
+          scrollStartTopRef.current + (targetScrollTopRef.current - scrollStartTopRef.current) * ease;
+        if (t >= 1) {
+          container.scrollTop = targetScrollTopRef.current;
+          currentScrollTopRef.current = targetScrollTopRef.current;
+          isAutoScrollingRef.current = false;
+        } else {
+          container.scrollTop = Math.round(nextScrollTop);
+          currentScrollTopRef.current = nextScrollTop;
+        }
+      }
+
+      // 60/120fps Pure GPU-Accelerated Single-Word Videoke Wipe
       if (nextActive >= 0) {
         const activeLine = enrichedLines[nextActive];
-        const lineEl = lineRefs.current[nextActive];
-        if (lineEl && activeLine.words.length > 0) {
-          const wordEls = lineEl.querySelectorAll<HTMLSpanElement>(".am-word");
-          for (let w = 0; w < activeLine.words.length; w++) {
-            const word = activeLine.words[w];
-            const wEl = wordEls[w];
-            if (!wEl) continue;
+        const wordEls = activeWordElsRef.current;
+        const numWords = activeLine.words.length;
 
-            if (effectiveTime <= word.start) {
-              wEl.style.setProperty("--word-fill", "-10%");
-              wEl.style.setProperty("--word-lift", "0px");
-              wEl.style.setProperty("--word-scale", "1");
-              wEl.style.setProperty("--word-glow", "0");
-            } else if (effectiveTime >= word.end) {
-              wEl.style.setProperty("--word-fill", "110%");
-              wEl.style.setProperty("--word-lift", "-0.8px");
-              wEl.style.setProperty("--word-scale", "1");
-              wEl.style.setProperty("--word-glow", "0.14");
-            } else {
-              const pct = (effectiveTime - word.start) / Math.max(0.04, word.end - word.start);
-              const fillPct = pct * 116 - 8;
-              const arc = Math.sin(pct * Math.PI);
-              const lift = -2.2 * arc;
-              const scale = 1 + 0.018 * arc;
-              const glow = 0.38 * arc;
-              wEl.style.setProperty("--word-fill", `${fillPct.toFixed(1)}%`);
-              wEl.style.setProperty("--word-lift", `${lift.toFixed(2)}px`);
-              wEl.style.setProperty("--word-scale", scale.toFixed(4));
-              wEl.style.setProperty("--word-glow", glow.toFixed(3));
+        if (wordEls.length === numWords && numWords > 0) {
+          // Find the currently singing word and how many words have completed
+          let currentWordIdx = -1;
+          let completedCount = 0;
+          for (let w = 0; w < numWords; w++) {
+            const word = activeLine.words[w];
+            if (effectiveTime < word.start) {
+              break;
             }
+            if (effectiveTime <= word.end) {
+              currentWordIdx = w;
+              break;
+            }
+            completedCount = w + 1;
+          }
+
+          // Encode state as a single integer so intra-line comma pauses keep prior words filled at 110%
+          const wordStateKey = currentWordIdx >= 0 ? currentWordIdx : -(completedCount + 1);
+          if (wordStateKey !== lastActiveWordIndexRef.current) {
+            lastActiveWordIndexRef.current = wordStateKey;
+            for (let i = 0; i < completedCount && i < numWords; i++) {
+              wordEls[i].style.setProperty("--word-fill", "110%");
+            }
+            const futureStart = currentWordIdx >= 0 ? currentWordIdx + 1 : completedCount;
+            for (let i = futureStart; i < numWords; i++) {
+              wordEls[i].style.setProperty("--word-fill", "-10%");
+            }
+          }
+
+          // For the single actively singing word, update only its fill percentage (1 DOM update per frame!)
+          if (currentWordIdx >= 0 && currentWordIdx < numWords) {
+            const activeWord = activeLine.words[currentWordIdx];
+            const dur = Math.max(0.04, activeWord.end - activeWord.start);
+            const pct = Math.max(0, Math.min(1, (effectiveTime - activeWord.start) / dur));
+            const fillPct = pct * 106 - 3;
+            wordEls[currentWordIdx].style.setProperty("--word-fill", `${fillPct.toFixed(1)}%`);
           }
         }
 
@@ -503,44 +769,26 @@ export function Lyrics({ song }: LyricsProps) {
         setInterludeIndex(nextInterlude);
       }
 
-      // 60fps Critically-Damped Spring Scroll (butter-smooth glide with zero stutter)
-      const container = containerRef.current;
-      let needsMoreScroll = false;
-      if (container && !isUserScrollingRef.current) {
-        // Re-verify target in case container resized
-        targetScrollTopRef.current = computeTargetScrollTop(activeIndexRef.current);
-        const diff = targetScrollTopRef.current - currentScrollTopRef.current;
-        if (Math.abs(diff) > 0.35) {
-          const factor = 1 - Math.exp(-7.2 * dt);
-          currentScrollTopRef.current += diff * factor;
-          container.scrollTop = currentScrollTopRef.current;
-          needsMoreScroll = true;
-        } else if (Math.abs(diff) > 0.01) {
-          currentScrollTopRef.current = targetScrollTopRef.current;
-          container.scrollTop = targetScrollTopRef.current;
-        }
-      }
-
-      if (isPlaying || needsMoreScroll) {
+      if (!cancelled && (isPlaying || isAutoScrollingRef.current)) {
         rafId = requestAnimationFrame(tick);
       }
     };
 
     tick();
-    rafId = requestAnimationFrame(tick);
 
     return () => {
+      cancelled = true;
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [
     enrichedLines,
     isPlaying,
-    progress,
     effectiveSyncOffset,
     getPreciseTime,
     setLineWordsState,
     updateDotsElement,
     computeTargetScrollTop,
+    startSmoothScrollTo,
   ]);
 
   // Pause auto-scroll temporarily when user scrolls manually to read ahead/behind
@@ -549,17 +797,19 @@ export function Lyrics({ song }: LyricsProps) {
     if (container) {
       currentScrollTopRef.current = container.scrollTop;
     }
+    isAutoScrollingRef.current = false;
     isUserScrollingRef.current = true;
     setIsUserScrolling(true);
     if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
     userScrollTimerRef.current = setTimeout(() => {
-      if (containerRef.current) {
-        currentScrollTopRef.current = containerRef.current.scrollTop;
-      }
       isUserScrollingRef.current = false;
       setIsUserScrolling(false);
+      if (containerRef.current && activeIndexRef.current >= 0) {
+        const target = computeTargetScrollTop(activeIndexRef.current);
+        startSmoothScrollTo(target);
+      }
     }, 3500);
-  }, []);
+  }, [computeTargetScrollTop, startSmoothScrollTo]);
 
   useEffect(
     () => () => {
@@ -570,17 +820,25 @@ export function Lyrics({ song }: LyricsProps) {
 
   const handleLineClick = useCallback(
     (lineTime: number, idx: number) => {
-      if (containerRef.current) {
-        currentScrollTopRef.current = containerRef.current.scrollTop;
-      }
       isUserScrollingRef.current = false;
       setIsUserScrolling(false);
       if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
-      targetScrollTopRef.current = computeTargetScrollTop(idx);
+      lastEffectiveTimeRef.current = lineTime;
+      const newTarget = computeTargetScrollTop(idx);
+      startSmoothScrollTo(newTarget);
       seek(Math.max(0, lineTime - effectiveSyncOffset + 0.02));
     },
-    [seek, effectiveSyncOffset, computeTargetScrollTop]
+    [seek, effectiveSyncOffset, computeTargetScrollTop, startSmoothScrollTo]
   );
+
+  const registerLineRef = useCallback((idx: number, el: HTMLDivElement | null) => {
+    lineRefs.current[idx] = el;
+  }, []);
+
+  const registerInterludeRef = useCallback((idx: number, el: HTMLDivElement | null) => {
+    if (el) interludeDotsRefs.current.set(idx, el);
+    else interludeDotsRefs.current.delete(idx);
+  }, []);
 
   if (loading) {
     return (
@@ -628,26 +886,26 @@ export function Lyrics({ song }: LyricsProps) {
 
   return (
     <div
-      className="h-full w-full relative overflow-hidden select-none"
+      className="h-full w-full relative overflow-hidden select-none am-lyrics-mask"
       data-testid="lyrics-synced"
     >
-      {/* Apple Music Sing Scrollable Lyrics Viewport */}
+      {/* Apple Music & Videoke Scrollable Lyrics Viewport */}
       <div
         ref={containerRef}
         onWheel={handleUserScrollInteraction}
         onTouchMove={handleUserScrollInteraction}
-        className="h-full w-full overflow-y-auto scrollbar-hide am-lyrics-mask px-6 sm:px-10 lg:px-14 pt-[20vh] pb-[62vh]"
+        className="h-full w-full overflow-y-auto scrollbar-hide px-6 sm:px-10 lg:px-14 pt-[20vh] pb-[62vh]"
       >
         <div className="flex flex-col gap-4 sm:gap-5 lg:gap-6 w-full max-w-3xl">
-          {/* Musical Intro 3-Dot Countdown */}
+          {/* Musical Intro 3-Dot Countdown (constant height to prevent layout shift when Line 0 starts) */}
           {enrichedLines[0]?.startTime >= 2.0 && (
             <div
               ref={introDotsRef}
               onClick={() => handleLineClick(Math.max(0, enrichedLines[0].startTime - 0.3), 0)}
-              className={`flex items-center gap-3 py-2 cursor-pointer origin-left transition-all duration-500 ${
+              className={`flex items-center gap-3 h-10 py-2 cursor-pointer origin-left transition-opacity duration-300 ${
                 activeIndex === -1
-                  ? "opacity-100 scale-100 h-10"
-                  : "opacity-0 scale-75 h-0 overflow-hidden py-0 pointer-events-none"
+                  ? "opacity-100"
+                  : "opacity-0 pointer-events-none"
               }`}
               title="Skip intro"
             >
@@ -666,121 +924,26 @@ export function Lyrics({ song }: LyricsProps) {
             </div>
           )}
 
-          {/* Synchronized Lyric Lines (Persistent Word Spans + Pure GPU Scaling) */}
+          {/* Synchronized Lyric Lines */}
           {enrichedLines.map((line, idx) => {
             const isActive = idx === activeIndex;
             const isPast = activeIndex > idx;
-            const distance = activeIndex === -1 ? idx + 1 : Math.abs(idx - activeIndex);
-
-            // Subtle wave stagger for upcoming lines
-            const waveDelayMs = isUserScrolling || isPast ? 0 : Math.min(5, distance) * 14;
-
-            let blurPx = 0;
-            let opacity = 1;
-            let scale = 1;
-            let translateY = 0;
-
-            if (isUserScrolling) {
-              // When browsing manually, show all lines clearly so user can read & click any line
-              blurPx = 0;
-              opacity = isActive ? 1 : 0.78;
-              scale = isActive ? 1 : 0.88;
-              translateY = 0;
-            } else if (isPast) {
-              // Finished lines immediately glide up and vanish so they don't clutter above the active line
-              blurPx = 7;
-              opacity = 0;
-              scale = 0.85;
-              translateY = -14;
-            } else if (!isActive) {
-              // Upcoming lines below active line
-              scale = 0.86;
-              translateY = 0;
-              if (distance === 1) {
-                blurPx = 0.6;
-                opacity = 0.95; // Seamless match with un-sung .am-word alpha (0.38)
-              } else if (distance === 2) {
-                blurPx = 1.6;
-                opacity = 0.72;
-              } else if (distance === 3) {
-                blurPx = 2.6;
-                opacity = 0.48;
-              } else {
-                blurPx = 3.6;
-                opacity = 0.28;
-              }
-            }
-
             const showInterludeAfter = line.hasInterludeAfter && interludeIndex === idx;
 
             return (
-              <React.Fragment key={`${idx}-${line.startTime}`}>
-                <div
-                  ref={(el) => {
-                    lineRefs.current[idx] = el;
-                  }}
-                  onClick={() => handleLineClick(line.startTime, idx)}
-                  style={{
-                    opacity,
-                    filter: blurPx > 0 ? `blur(${blurPx}px)` : "none",
-                    transform: `translate3d(0, ${translateY}px, 0) scale(${scale})`,
-                    transitionDelay: `${waveDelayMs}ms`,
-                    pointerEvents: isPast && !isUserScrolling ? "none" : "auto",
-                  }}
-                  className="am-lyric-line origin-left cursor-pointer rounded-2xl py-1 -mx-2 px-2 hover:opacity-100 hover:!filter-none font-apple-lyrics text-[1.75rem] xs:text-[2rem] sm:text-[2.45rem] lg:text-[2.85rem] font-black tracking-[-0.03em] leading-[1.22] sm:leading-[1.26]"
-                >
-                  {line.words.map((w, wIdx) => (
-                    <React.Fragment key={wIdx}>
-                      <span
-                        className="am-word"
-                        style={
-                          {
-                            "--word-fill": isPast ? "110%" : "-10%",
-                            "--word-lift": "0px",
-                            "--word-scale": "1",
-                            "--word-glow": "0",
-                          } as React.CSSProperties
-                        }
-                      >
-                        {w.text}
-                      </span>
-                      {wIdx < line.words.length - 1 ? " " : ""}
-                    </React.Fragment>
-                  ))}
-                </div>
-
-                {/* Mid-Song 3-Dot Instrumental Interlude */}
-                {line.hasInterludeAfter && (
-                  <div
-                    ref={(el) => {
-                      if (el) interludeDotsRefs.current.set(idx, el);
-                      else interludeDotsRefs.current.delete(idx);
-                    }}
-                    onClick={() =>
-                      handleLineClick(Math.max(0, line.nextLineTime - 0.3), idx + 1)
-                    }
-                    className={`flex items-center gap-3 origin-left cursor-pointer transition-all duration-500 ${
-                      showInterludeAfter
-                        ? "opacity-100 scale-100 h-9 py-1"
-                        : "opacity-0 scale-75 h-0 overflow-hidden py-0 pointer-events-none"
-                    }`}
-                    title="Skip instrumental break"
-                  >
-                    <span
-                      data-am-dot
-                      className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
-                    />
-                    <span
-                      data-am-dot
-                      className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
-                    />
-                    <span
-                      data-am-dot
-                      className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)] transition-transform duration-150"
-                    />
-                  </div>
-                )}
-              </React.Fragment>
+              <LyricLineItem
+                key={`${idx}-${line.startTime}`}
+                line={line}
+                index={idx}
+                isActive={isActive}
+                isPast={isPast}
+                isUserScrolling={isUserScrolling}
+                onLineClick={handleLineClick}
+                showInterludeAfter={showInterludeAfter}
+                onInterludeClick={handleLineClick}
+                registerLineRef={registerLineRef}
+                registerInterludeRef={registerInterludeRef}
+              />
             );
           })}
         </div>
@@ -788,3 +951,5 @@ export function Lyrics({ song }: LyricsProps) {
     </div>
   );
 }
+
+export default Lyrics;

@@ -9,22 +9,40 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useUI } from "@/context/UIContext";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 
 export function FeedbackModal() {
   const { feedbackOpen, setFeedbackOpen } = useUI();
   const [text, setText] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const close = () => {
+    if (isSubmitting) return;
     setFeedbackOpen(false);
     setText("");
   };
-  const submit = () => {
-    if (!text.trim()) return;
-    toast.success("Thanks for your feedback!", {
-      description: "We appreciate you helping us improve.",
-    });
-    close();
+
+  const submit = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    setIsSubmitting(true);
+    try {
+      await api.post("/feedback", { message: trimmed });
+      toast.success("Feedback received!", {
+        description: "Thank you for helping us make Auravibe better.",
+      });
+      close();
+    } catch (err: any) {
+      console.error("Feedback submission error:", err);
+      toast.error(err?.response?.data?.detail || "Failed to submit feedback. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
   return (
     <Dialog open={feedbackOpen} onOpenChange={(o) => !o && close()}>
       <DialogContent className="bg-card border-border sm:max-w-md" data-testid="feedback-modal">
@@ -37,21 +55,29 @@ export function FeedbackModal() {
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Your feedback..."
+          placeholder="Share your thoughts, suggestions, or bug reports..."
           rows={5}
+          disabled={isSubmitting}
           data-testid="feedback-text"
         />
-        <DialogFooter>
-          <Button variant="ghost" onClick={close} className="cursor-pointer">
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="ghost" onClick={close} disabled={isSubmitting} className="cursor-pointer">
             Cancel
           </Button>
           <Button
             onClick={submit}
-            disabled={!text.trim()}
-            className="bg-primary hover:bg-primary/90 rounded-full cursor-pointer"
+            disabled={!text.trim() || isSubmitting}
+            className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-full cursor-pointer min-w-20"
             data-testid="feedback-submit"
           >
-            Send
+            {isSubmitting ? (
+              <>
+                <Loader2 size={15} className="animate-spin mr-1.5" />
+                Sending...
+              </>
+            ) : (
+              "Send"
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

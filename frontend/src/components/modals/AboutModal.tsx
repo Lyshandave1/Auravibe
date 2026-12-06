@@ -1,6 +1,5 @@
 import React from "react";
 import { useUI } from "@/context/UIContext";
-import { useLanguage } from "@/context/LanguageContext";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +12,6 @@ import { LogoIcon } from "@/components/Logo";
 
 export function AboutModal() {
   const { aboutOpen, setAboutOpen, openFeedback } = useUI();
-  const { t } = useLanguage();
 
   const close = () => setAboutOpen(false);
 

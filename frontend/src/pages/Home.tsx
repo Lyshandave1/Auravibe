@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
-import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -30,7 +29,6 @@ interface HeroSlide {
 let memoryFeed: FeedData | null = null;
 
 export default function Home() {
-  const { user } = useAuth();
   const { history, favorites, settings } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
@@ -51,11 +49,9 @@ export default function Home() {
   });
   const [loading, setLoading] = useState(!feed && !memoryFeed);
 
-  const isPersonalizedEnabled = settings?.personalized !== false;
-
   const [dbFeaturedSlides, setDbFeaturedSlides] = useState<HeroSlide[]>([]);
 
-  useEffect(() => {
+  const fetchFeedData = () => {
     api
       .get("/music/feed")
       .then((r) => {
@@ -86,6 +82,10 @@ export default function Home() {
         }
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    fetchFeedData();
   }, []);
 
   const safeHistory = useMemo(() => (Array.isArray(history) ? history : []), [history]);
@@ -103,32 +103,6 @@ export default function Home() {
     }
     return list;
   }, [safeHistory]);
-
-  const userHeavyRotation = useMemo<HeroSlide | null>(() => {
-    if (!isPersonalizedEnabled || safeHistory.length === 0) return null;
-    const countMap = new Map<string, number>();
-    const songMap = new Map<string, Song>();
-    for (const h of safeHistory) {
-      if (h?.song?.id) {
-        countMap.set(h.song.id, (countMap.get(h.song.id) || 0) + 1);
-        if (!songMap.has(h.song.id)) songMap.set(h.song.id, h.song);
-      }
-    }
-    const sorted = Array.from(songMap.values()).sort(
-      (a, b) => (countMap.get(b.id) || 0) - (countMap.get(a.id) || 0)
-    );
-    if (sorted.length === 0) return null;
-    return {
-      id: "personal_heavy_rotation",
-      tag: "🔥 YOUR HEAVY ROTATION",
-      title: `${user?.name?.split(" ")[0] || "Your"} Heavy Rotation`,
-      artistCallout: "Most Played Hits",
-      description: `Your top played tracks on repeat • ${sorted.length} songs`,
-      cover: sorted[0]?.coverUrl || "",
-      songs: sorted,
-      isPersonal: true,
-    };
-  }, [safeHistory, user, isPersonalizedEnabled]);
 
   const mostPlayedSongs = useMemo<Song[]>(() => {
     if (safeHistory.length > 0) {
@@ -157,24 +131,7 @@ export default function Home() {
   const [isHovered, setIsHovered] = useState(false);
 
   const heroSlides = useMemo<HeroSlide[]>(() => {
-    // 1. Prioritize user's Recently Played songs in the Hero Banner
-    if (recentSongs.length > 0) {
-      return recentSongs.slice(0, 5).map((song, i) => ({
-        id: `recent_hero_${song.id}_${i}`,
-        tag: i === 0 ? "RECENTLY PLAYED" : "JUMP BACK IN",
-        title: song.title,
-        artistCallout: song.artist,
-        description: song.album
-          ? `From the album "${song.album}" • Pick up where you left off`
-          : `By ${song.artist} • Pick up where you left off`,
-        searchTerm: `${song.artist} ${song.title}`,
-        cover: song.coverUrl,
-        songs: [song, ...recentSongs.filter((s) => s.id !== song.id)],
-        isPersonal: true,
-      }));
-    }
-
-    // 2. If user hasn't played anything yet, showcase top popular tracks with their real album covers
+    // 1. Showcase top popular / trending tracks with real album covers
     if (feed?.popular && feed.popular.length > 0) {
       return feed.popular.slice(0, 5).map((song, i) => ({
         id: `popular_hero_${song.id}_${i}`,
@@ -191,9 +148,9 @@ export default function Home() {
       }));
     }
 
-    // 3. Fallback to database featured slides
+    // 2. Fallback to database featured slides
     return dbFeaturedSlides;
-  }, [recentSongs, feed, dbFeaturedSlides]);
+  }, [feed, dbFeaturedSlides]);
 
   useEffect(() => {
     if (isHovered || heroSlides.length <= 1) return;
@@ -375,26 +332,6 @@ export default function Home() {
                 ))}
               </div>
             </div>
-          )}
-
-          {/* Recently Played */}
-          {recentSongs.length > 0 && (
-            <Rail
-              title={t("recently_played", "Recently Played")}
-              seeAllHref="/library?tab=recent"
-              testid="rail-recent"
-            >
-              {recentSongs.slice(0, 5).map((s, i) => (
-                <AlbumCard
-                  key={s.id}
-                  song={s}
-                  list={recentSongs}
-                  index={i}
-                  testid={`recent-card-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
-                />
-              ))}
-            </Rail>
           )}
 
           {/* Most Played */}

@@ -147,17 +147,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.info("Google Sign-In popup closed by user.");
         return false;
       }
+      if (error?.code === "auth/popup-blocked") {
+        console.warn("Popup blocked by browser.");
+        toast.warning("Pop-up blocked. Turn off Brave Shields or allow pop-ups, or continue as Guest.");
+        return loginAsGuest();
+      }
+      if (
+        error?.code === "auth/missing-initial-state" ||
+        (typeof error?.message === "string" && error.message.toLowerCase().includes("initial state"))
+      ) {
+        console.warn("Storage partitioned / missing initial state (e.g. Brave Shields enabled).");
+        toast.info("Browser privacy shields blocked third-party state. Signing in as Guest...");
+        return loginAsGuest();
+      }
       if (error?.code === "auth/unauthorized-domain") {
         console.warn("Domain not yet authorized in Firebase Console. Connecting via Demo Listener session.");
         toast.info("Notice: To enable Google popup, add auravibe-app.vercel.app in Firebase Console. Signing in as Guest...");
         return loginAsGuest();
       }
       console.error("Login error:", error);
+      toast.info("Signing in as Guest demo session...");
       return loginAsGuest();
     }
   }, [loginAsGuest]);
 
-  const authUrl = useCallback((mode = "signin") => {
+  const authUrl = useCallback((_mode = "signin") => {
     return window.location.origin + "/login";
   }, []);
 

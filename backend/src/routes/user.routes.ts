@@ -11,7 +11,7 @@ import {
   userUploads,
   followedArtists,
 } from "../db/schema.js";
-import { eq, and, desc, asc, sql } from "drizzle-orm";
+import { eq, and, desc, asc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import multer from "multer";
 import path from "path";
@@ -30,8 +30,8 @@ const ALLOWED_AUDIO_EXTS = new Set([
 ]);
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, getUploadsPath()),
-  filename: (req, file, cb) => {
+  destination: (_req, _file, cb) => cb(null, getUploadsPath()),
+  filename: (_req, file, cb) => {
     const rawExt = path.extname(file.originalname).toLowerCase();
     const ext = ALLOWED_AUDIO_EXTS.has(rawExt) ? rawExt : ".mp3";
     cb(null, `audio_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
@@ -788,7 +788,7 @@ router.post(
       });
 
       // 2. Insert into user_uploads
-      const [uploadDoc] = await db
+      await db
         .insert(userUploads)
         .values({
           id: songId,

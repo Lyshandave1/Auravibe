@@ -323,6 +323,20 @@ export const translationsCache = pgTable("translations_cache", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const feedbacks = pgTable(
+  "feedbacks",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.userId, { onDelete: "set null" }),
+    userEmail: text("user_email"),
+    userName: text("user_name"),
+    category: text("category").default("general").notNull(),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("idx_feedbacks_created_at").on(t.createdAt)]
+);
+
 // ==================== 7. RELATIONS ====================
 export const usersRelations = relations(users, ({ many, one }) => ({
   sessions: many(userSessions),

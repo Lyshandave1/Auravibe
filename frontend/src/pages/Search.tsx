@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
-import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { ArtistCard } from "@/components/cards/ArtistCard";
@@ -83,31 +82,6 @@ export default function Search() {
 
   const { t } = useLanguage();
   const currentSearchTermRef = useRef("");
-
-  const registerCategoryTopArtist = useCallback(
-    (categoryName: string, searchData: SearchResults) => {
-      if (!categoryName || !searchData) return;
-      const topArtist = searchData.artists?.[0];
-      const topSong = searchData.songs?.[0];
-      const coverUrl = (topArtist as any)?.image || topSong?.coverUrl;
-      const artistName = topArtist?.name || topSong?.artist;
-
-      if (coverUrl && artistName && !coverUrl.includes("unsplash.com")) {
-        discoveredCategoryArts[categoryName] = {
-          coverUrl,
-          topArtist: artistName,
-        };
-        try {
-          localStorage.setItem(
-            "av_discovered_category_arts",
-            JSON.stringify(discoveredCategoryArts)
-          );
-        } catch {}
-        setCategoryArts({ ...discoveredCategoryArts });
-      }
-    },
-    []
-  );
 
   const [dbCategories, setDbCategories] = useState<CategoryItem[]>(() => {
     try {
@@ -411,7 +385,6 @@ export default function Search() {
                 const rawCover = c.coverUrl || artData?.coverUrl;
                 const coverSrc =
                   rawCover && !rawCover.includes("unsplash.com") ? rawCover : undefined;
-                const topArtist = c.topArtist || artData?.topArtist;
 
                 return (
                   <button

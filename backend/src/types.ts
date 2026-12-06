@@ -69,6 +69,7 @@ export interface SyncedLyricWord {
 
 export interface SyncedLyricLine {
   time: number;
+  endTime?: number;
   text: string;
   words?: SyncedLyricWord[];
 }

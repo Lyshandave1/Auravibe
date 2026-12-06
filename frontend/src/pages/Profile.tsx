@@ -3,10 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
-import { useUI } from "@/context/UIContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Rail } from "@/components/Rail";
 import { AlbumCard } from "@/components/cards/AlbumCard";
@@ -21,12 +19,10 @@ import {
   Calendar,
   Camera,
   ChevronRight,
-  Clock,
   Settings,
   RefreshCw,
   LogOut,
   Crown,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Song } from "@/types";
@@ -41,7 +37,6 @@ export default function Profile() {
   const navigate = useNavigate();
   const { t } = useLanguage();
   const { user, setUser, logout, switchAccount } = useAuth();
-  const { openPremium } = useUI();
   const { favorites, playlists, history } = useData();
 
   const localStats = useMemo<StatsData>(() => {

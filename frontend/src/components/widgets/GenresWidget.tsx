@@ -17,6 +17,9 @@ const GENRE_COLORS: Record<string, string> = {
   Country: "from-amber-700 via-yellow-800 to-orange-900",
   Latin: "from-red-500 via-orange-500 to-yellow-500",
   Classical: "from-slate-600 via-gray-700 to-zinc-800",
+  "Film, TV & Stage": "from-blue-600 via-indigo-800 to-violet-950",
+  Charts: "from-cyan-600 via-blue-700 to-indigo-800",
+  "Spatial Audio": "from-slate-700 via-zinc-800 to-stone-900",
 };
 
 const DEFAULT_COLOR = "from-[#f43f5e] to-[#e11d48]";
@@ -25,7 +28,7 @@ export interface GenresWidgetProps {
   feed?: any;
 }
 
-export function GenresWidget({ feed }: GenresWidgetProps) {
+export function GenresWidget(_props: GenresWidgetProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [categoryData, setCategoryData] = useState<any[]>([]);
@@ -47,7 +50,7 @@ export function GenresWidget({ feed }: GenresWidgetProps) {
         (c) => c.coverUrl && !c.coverUrl.includes("unsplash.com")
       );
       const list = withCovers.length > 0 ? withCovers : categoryData;
-      return list.slice(0, 6).map((cat) => ({
+      return list.slice(0, 8).map((cat) => ({
         name: cat.name,
         coverUrl: cat.coverUrl && !cat.coverUrl.includes("unsplash.com") ? cat.coverUrl : "",
         topArtist: cat.topArtist || null,
@@ -76,7 +79,7 @@ export function GenresWidget({ feed }: GenresWidgetProps) {
           <button
             key={genre.name}
             onClick={() => navigate(`/search?q=${encodeURIComponent(genre.name)}`)}
-            className={`group relative h-[108px] rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${genre.color} hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer`}
+            className={`group relative h-[124px] rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${genre.color} hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer`}
           >
             {genre.coverUrl && (
               <img
@@ -89,12 +92,12 @@ export function GenresWidget({ feed }: GenresWidgetProps) {
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
-            <div className="absolute inset-x-0 bottom-0 p-2.5 z-10">
+            <div className="absolute inset-x-0 bottom-0 p-3 z-10">
               <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
                 {genre.name}
               </span>
               {genre.topArtist && (
-                <span className="text-[10px] text-white/70 truncate block mt-0.5">
+                <span className="text-[10px] text-white/75 truncate block mt-0.5 font-medium">
                   {genre.topArtist}
                 </span>
               )}

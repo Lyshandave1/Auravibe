@@ -2,6 +2,7 @@ import { Router, Response } from "express";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import {
   createCheckoutSession,
+  createSubscriptionIntent,
   createCustomerPortalSession,
   getUserSubscriptionDetails,
   verifyAndActivateSession,
@@ -33,6 +34,29 @@ router.get(
 
 // 2. Create Checkout Session for Upgrade
 router.post(
+  "/subscription/intent",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) {
+      return res.status(401).json({ detail: "Not authenticated" });
+    }
+    try {
+      const result = await createSubscriptionIntent(
+        req.user.userId,
+        req.user.email,
+        req.user.name || undefined
+      );
+      return res.json(result);
+    } catch (err: any) {
+      console.error("Subscription intent error:", err);
+      return res
+        .status(500)
+        .json({ detail: err.message || "Failed to initialize subscription" });
+    }
+  }
+);
+
+router.post(
   "/subscription/checkout",
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
@@ -40,10 +64,12 @@ router.post(
       return res.status(401).json({ detail: "Not authenticated" });
     }
     try {
+      const { embedded } = req.body || {};
       const session = await createCheckoutSession(
         req.user.userId,
         req.user.email,
-        req.user.name || undefined
+        req.user.name || undefined,
+        embedded !== false
       );
       return res.json(session);
     } catch (err: any) {

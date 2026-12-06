@@ -4,7 +4,6 @@ import { Star, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
-import { usePlayer } from "@/context/PlayerContext";
 import {
   extractSystemTopArtists,
   getArtistAvatarFallback,
@@ -18,7 +17,6 @@ export interface TopArtistsWidgetProps {
 export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
   const { t } = useLanguage();
   const { history, favorites, isFollowingArtist, toggleFollowArtist } = useData();
-  const { playSong } = usePlayer();
   const navigate = useNavigate();
   const [backendArtists, setBackendArtists] = useState<any[]>([]);
 
@@ -106,10 +104,10 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
                 type="button"
                 onClick={(e) => handleStarClick(e, artist)}
                 aria-label={`Favorite ${artist.name}`}
-                className="p-1.5 text-muted-foreground hover:text-primary transition-colors shrink-0 cursor-pointer"
+                className="p-1.5 text-muted-foreground hover:text-primary transition-transform hover:scale-110 active:scale-90 shrink-0 cursor-pointer"
               >
                 <Star
-                  size={15}
+                  size={19}
                   className={
                     isFav ? "fill-primary text-primary" : "transition-transform active:scale-75"
                   }

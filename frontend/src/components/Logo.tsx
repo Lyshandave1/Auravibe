@@ -3,10 +3,9 @@ import React, { useId } from "react";
 export interface LogoIconProps {
   size?: number;
   className?: string;
-  glow?: boolean;
 }
 
-export function LogoIcon({ size = 32, className = "", glow = true }: LogoIconProps) {
+export function LogoIcon({ size = 32, className = "" }: LogoIconProps) {
   const reactId = useId().replace(/:/g, "-");
   const uid = `av-logo-${size}-${reactId}`;
 
@@ -75,7 +74,7 @@ export function Logo({
         </span>
         {showTagline && (
           <span
-            className={`text-zinc-400 font-medium tracking-tight whitespace-nowrap ${c.tagline}`}
+            className={`text-muted-foreground font-medium tracking-tight whitespace-nowrap ${c.tagline}`}
           >
             Your Sound. Your Space.
           </span>

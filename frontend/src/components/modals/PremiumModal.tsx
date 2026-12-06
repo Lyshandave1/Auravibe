@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Dialog,
   DialogContent,
@@ -23,33 +24,16 @@ import {
 } from "lucide-react";
 
 export function PremiumModal() {
-  const { premiumOpen, setPremiumOpen, promptSignIn } = useUI();
+  const navigate = useNavigate();
+  const { premiumOpen, setPremiumOpen } = useUI();
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
 
   const isPro = user?.isPro || user?.plan === "premium";
 
-  const handleCheckout = async () => {
-    if (!user) {
-      setPremiumOpen(false);
-      promptSignIn();
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await api.post<{ url: string }>("/subscription/checkout");
-      if (res.data?.url) {
-        window.location.href = res.data.url;
-      } else {
-        toast.error("Failed to generate checkout session. Please try again.");
-      }
-    } catch (err: any) {
-      console.error("Checkout error:", err);
-      toast.error(err.response?.data?.detail || "Checkout unavailable right now");
-    } finally {
-      setLoading(false);
-    }
+  const handleCheckout = () => {
+    setPremiumOpen(false);
+    navigate(user ? "/upgrade" : "/login?from=/upgrade");
   };
 
   const handleOpenPortal = async () => {

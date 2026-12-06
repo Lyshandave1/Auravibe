@@ -26,8 +26,8 @@ const ALLOWED_IMAGE_MIMES = new Set([
 ]);
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, getUploadsPath()),
-  filename: (req, file, cb) => {
+  destination: (_req, _file, cb) => cb(null, getUploadsPath()),
+  filename: (_req, file, cb) => {
     const rawExt = path.extname(file.originalname).toLowerCase();
     const ext = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : ".jpg";
     cb(null, `avatar_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
@@ -55,7 +55,7 @@ router.post("/auth/google", authRateLimiter, async (req, res) => {
     }
 
     const googleData = await verifyGoogleToken(token);
-    const { user, sessionToken, expiresAt } = await findOrCreateUserAndSession(googleData);
+    const { user, sessionToken } = await findOrCreateUserAndSession(googleData);
 
     const isProd = process.env.NODE_ENV === "production";
     res.cookie("session_token", sessionToken, {

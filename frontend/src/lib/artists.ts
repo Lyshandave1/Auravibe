@@ -41,8 +41,8 @@ export function getArtistAvatarFallback(name = "Artist"): string {
  */
 export function extractSystemTopArtists(
   backendArtists: any[] = [],
-  history: any[] = [],
-  favorites: any[] = [],
+  _history: any[] = [],
+  _favorites: any[] = [],
   feed: any = null
 ): ArtistEntry[] {
   // 1. Authoritative Backend Top Artists from API (/music/top-artists)

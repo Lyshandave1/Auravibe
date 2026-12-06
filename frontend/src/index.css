@@ -7,7 +7,7 @@
 html {
   --av-safe-bottom: env(safe-area-inset-bottom, 0px);
   --av-safe-top: env(safe-area-inset-top, 0px);
-  --av-player-h: 68px;
+  --av-player-h: 76px;
   --av-nav-h: 56px;
   --av-player-offset: 8px;
   --av-player-bottom: calc(var(--av-nav-h) + var(--av-safe-bottom) + var(--av-player-offset));
@@ -80,26 +80,27 @@ body {
     --elevated: 0 0% 10%;
   }
   .light {
-    --background: 0 0% 98%;
-    --foreground: 0 0% 7%;
+    /* Soft neutral light palette — less glare, readable contrast */
+    --background: 240 6% 96%;
+    --foreground: 240 10% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 7%;
+    --card-foreground: 240 10% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 7%;
-    --primary: 345 100% 55%;
+    --popover-foreground: 240 10% 10%;
+    --primary: 345 82% 50%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 94%;
-    --secondary-foreground: 0 0% 7%;
-    --muted: 0 0% 94%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 0 0% 92%;
-    --accent-foreground: 0 0% 7%;
+    --secondary: 240 5% 92%;
+    --secondary-foreground: 240 10% 10%;
+    --muted: 240 5% 92%;
+    --muted-foreground: 240 4% 38%;
+    --accent: 240 5% 90%;
+    --accent-foreground: 240 10% 10%;
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 88%;
-    --input: 0 0% 88%;
-    --ring: 345 100% 55%;
-    --elevated: 0 0% 96%;
+    --border: 240 6% 85%;
+    --input: 240 6% 82%;
+    --ring: 345 82% 50%;
+    --elevated: 240 5% 94%;
   }
 }
 
@@ -161,28 +162,21 @@ body {
 }
 
 .am-lyric-line {
-  transition:
-    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    filter 0.42s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity, filter;
+  transition: opacity 0.28s ease-out;
 }
 
 .am-word {
   display: inline-block;
   position: relative;
-  color: rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.35);
   background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 1) calc(var(--word-fill, -10%) - 7%),
-    rgba(255, 255, 255, 0.38) calc(var(--word-fill, -10%) + 7%)
+    #ffffff calc(var(--word-fill, -10%) - 6%),
+    rgba(255, 255, 255, 0.35) calc(var(--word-fill, -10%) + 6%)
   );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  transform: translate3d(0, var(--word-lift, 0px), 0) scale(var(--word-scale, 1));
-  filter: drop-shadow(0 2px 14px rgba(255, 255, 255, var(--word-glow, 0)));
-  will-change: transform, background-image, filter;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -203,8 +197,13 @@ html {
 }
 
 ::selection {
-  background: hsl(var(--primary) / 0.3);
-  color: hsl(var(--foreground));
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+html.light ::selection,
+.light ::selection {
+  background: rgba(0, 0, 0, 0.16);
+  color: #000000;
 }
 
 @layer base {

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Play, Loader2 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/context/AuthContext";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 
 export default function Login() {
   const { loginWithPopup } = useAuth();
@@ -87,22 +87,22 @@ export default function Login() {
             Continue with Google
           </button>
 
-          <p className="text-xs text-muted-foreground mt-6 text-center leading-relaxed">
+          <p className="text-xs sm:text-[13px] text-muted-foreground mt-6 text-center leading-relaxed">
             By continuing you agree to our{" "}
             <a
               href="/terms"
               target="_blank"
-              rel="noopener noreferrer"
-              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+              rel="opener"
+              className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
-              Terms
+              Terms of Service
             </a>{" "}
             &{" "}
             <a
               href="/privacy"
               target="_blank"
-              rel="noopener noreferrer"
-              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+              rel="opener"
+              className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
               Privacy Policy
             </a>

@@ -51,7 +51,7 @@ router.get("/music/genre/:genre", async (req, res) => {
 });
 
 // 4. Genres List (supports /music/genres, /genres, /content/genres)
-const getGenresHandler = async (req: any, res: any) => {
+const getGenresHandler = async (_req: any, res: any) => {
   try {
     const list = await db.query.genres.findMany({
       where: eq(genres.active, true),
@@ -67,7 +67,7 @@ router.get("/genres", getGenresHandler);
 router.get("/content/genres", getGenresHandler);
 
 // 5. Categories List (supports /music/categories, /categories, /content/categories)
-const getCategoriesHandler = async (req: any, res: any) => {
+const getCategoriesHandler = async (_req: any, res: any) => {
   try {
     const list = await db.query.categories.findMany({
       orderBy: [asc(categories.order)],
@@ -82,7 +82,7 @@ router.get("/categories", getCategoriesHandler);
 router.get("/content/categories", getCategoriesHandler);
 
 // 6. Featured Slides (supports /music/featured, /featured, /content/featured-slides)
-const getFeaturedHandler = async (req: any, res: any) => {
+const getFeaturedHandler = async (_req: any, res: any) => {
   try {
     const slides = await db.query.featuredSlides.findMany({
       where: eq(featuredSlides.active, true),
@@ -139,7 +139,7 @@ router.get("/music/artist/:name", async (req, res) => {
 });
 
 // 9. Providers Status
-router.get("/music/providers", (req, res) => {
+router.get("/music/providers", (_req, res) => {
   return res.json({
     itunes: { active: true, name: "Apple iTunes Preview" },
     youtube: { active: true, name: "YouTube Dual-Engine" },
@@ -216,11 +216,11 @@ router.get("/music/jamendo/:track_id/stream", (req, res) => {
   );
 });
 
-router.get("/music/navidrome/:item_id/stream", (req, res) => {
+router.get("/music/navidrome/:item_id/stream", (_req, res) => {
   return res.status(501).json({ detail: "Navidrome instance not configured" });
 });
 
-router.get("/music/navidrome/:cover_id/cover", (req, res) => {
+router.get("/music/navidrome/:cover_id/cover", (_req, res) => {
   return res.status(501).json({ detail: "Navidrome instance not configured" });
 });
 

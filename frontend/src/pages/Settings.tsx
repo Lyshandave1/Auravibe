@@ -27,9 +27,7 @@ import {
   Crown,
   Sparkles,
   ExternalLink,
-  Loader2,
   Check,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -74,9 +72,8 @@ export default function Settings() {
   const { theme, setTheme } = useTheme();
   const { settings, updateSettings } = useData();
   const { user, logout, checkAuth } = useAuth();
-  const { openFeedback, openHelp, openAbout, openPremium, promptSignIn } = useUI();
+  const { openFeedback, openHelp, openAbout, promptSignIn } = useUI();
   const { language, setLanguage, languages, t } = useLanguage();
-  const [syncingSub, setSyncingSub] = React.useState(false);
   const handledPaymentRef = React.useRef<string | null>(null);
 
   const formatPeriodEndDate = (dateStr: string | null | undefined) => {
@@ -144,20 +141,6 @@ export default function Settings() {
     }
   }, [subCacheKey]);
 
-  const handleSyncSubscription = async (showErrorToast = true) => {
-    setSyncingSub(true);
-    try {
-      await api.post("/subscription/sync");
-      await checkAuth();
-      await fetchSubDetails();
-    } catch (err: any) {
-      console.error("Subscription sync error:", err);
-      if (showErrorToast) toast.error("Failed to sync subscription");
-    } finally {
-      setSyncingSub(false);
-    }
-  };
-
   React.useEffect(() => {
     const payment = params.get("payment");
     const sessionId = params.get("stripe_session_id") || params.get("session_id");
@@ -167,7 +150,6 @@ export default function Settings() {
       if (handledPaymentRef.current === paymentKey) return;
       handledPaymentRef.current = paymentKey;
 
-      setSyncingSub(true);
       const runSync = async () => {
         try {
           await api.post("/subscription/sync", {
@@ -180,7 +162,6 @@ export default function Settings() {
           console.error("Payment sync error:", err);
           await checkAuth();
         } finally {
-          setSyncingSub(false);
           navigate("/settings?tab=subscription", { replace: true });
         }
       };
@@ -516,7 +497,7 @@ export default function Settings() {
                       <span className="text-xs text-muted-foreground">/ month</span>
                     </div>
                     <Button
-                      onClick={openPremium}
+                      onClick={() => navigate(user ? "/upgrade" : "/login?from=/upgrade")}
                       className="group w-full py-5 rounded-full bg-primary text-primary-foreground font-semibold text-xs shadow-none cursor-pointer mb-5 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
                     >
                       <Sparkles size={14} className="fill-current mr-1.5 transition-transform duration-300 group-hover:rotate-12" /> Upgrade to PRO
@@ -540,18 +521,6 @@ export default function Settings() {
                     </div>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-center pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSyncSubscription(true)}
-                  disabled={syncingSub}
-                  className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw size={12} className={syncingSub ? "animate-spin text-primary" : ""} />
-                  {syncingSub ? "Checking subscription status..." : "Already upgraded? Sync subscription"}
-                </button>
               </div>
             </>
           )}
@@ -585,8 +554,8 @@ export default function Settings() {
             <a
               href="/privacy"
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
+              rel="opener"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors cursor-pointer"
               data-testid="settings-privacy-policy"
             >
               <span>View Policy</span>
@@ -672,26 +641,11 @@ export default function Settings() {
             <a
               href="/terms"
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
+              rel="opener"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors cursor-pointer"
               data-testid="settings-terms"
             >
               <span>View Terms</span>
-              <ExternalLink size={13} className="text-muted-foreground" />
-            </a>
-          </Row>
-          <Row
-            title="Privacy Policy"
-            desc="Data collection, non-sale guarantee, and account deletion rights"
-          >
-            <a
-              href="/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors"
-              data-testid="settings-privacy-link"
-            >
-              <span>View Policy</span>
               <ExternalLink size={13} className="text-muted-foreground" />
             </a>
           </Row>

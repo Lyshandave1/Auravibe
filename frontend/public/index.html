@@ -1,23 +1,31 @@
 <!doctype html>
-<html lang="en" class="dark" style="background-color: #08080a; color: #ffffff">
+<html lang="en" class="dark">
 
 <head>
   <meta charset="utf-8" />
+  <!-- Critical pre-paint theme colors, keyed on the theme class so they follow next-themes at runtime -->
+  <style>
+    html.dark {
+      background-color: #08080a;
+      color: #ffffff;
+      color-scheme: dark;
+    }
+    html.light {
+      background-color: #f3f3f5;
+      color: #17171c;
+      color-scheme: light;
+    }
+  </style>
   <script>
     (function () {
       try {
         var theme = localStorage.getItem("av_theme") || "dark";
-        if (theme === "light") {
-          document.documentElement.classList.remove("dark");
-          document.documentElement.classList.add("light");
-          document.documentElement.style.backgroundColor = "#fafafa";
-          document.documentElement.style.color = "#111111";
-        } else {
-          document.documentElement.classList.add("dark");
-          document.documentElement.classList.remove("light");
-          document.documentElement.style.backgroundColor = "#08080a";
-          document.documentElement.style.color = "#ffffff";
+        if (theme === "system") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         }
+        var root = document.documentElement;
+        root.classList.remove("dark", "light");
+        root.classList.add(theme === "light" ? "light" : "dark");
       } catch (e) {
         document.documentElement.classList.add("dark");
       }
@@ -94,7 +102,7 @@
   <title>Auravibe</title>
 </head>
 
-<body style="background-color: #08080a; color: #ffffff">
+<body>
   <noscript>You need to enable JavaScript to run this app.</noscript>
   <div id="root"></div>
   <!--

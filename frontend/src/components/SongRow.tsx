@@ -138,7 +138,7 @@ export function SongRow({
         }`}
         aria-label="Favorite"
       >
-        <Star size={16} className={liked ? "fill-primary" : ""} />
+        <Star size={19} className={liked ? "fill-primary text-primary" : ""} />
       </button>
 
       <div className="flex items-center gap-1 justify-end" onClick={(e) => e.stopPropagation()}>

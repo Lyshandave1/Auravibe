@@ -7,6 +7,7 @@ import musicRoutes from "./routes/music.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import lyricsRoutes from "./routes/lyrics.routes.js";
 import subscriptionRoutes from "./routes/subscription.routes.js";
+import feedbackRoutes from "./routes/feedback.routes.js";
 import { seedInitialData } from "./db/seed.js";
 import {
   securityHeadersAndFileGuard,
@@ -94,6 +95,7 @@ app.use("/api", musicRoutes);
 app.use("/api", userRoutes);
 app.use("/api", lyricsRoutes);
 app.use("/api", subscriptionRoutes);
+app.use("/api", feedbackRoutes);
 
 // Catch-all 404 Handler (prevents directory/file probing)
 app.use((_req, res) => {

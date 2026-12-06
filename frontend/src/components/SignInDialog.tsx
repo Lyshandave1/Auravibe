@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
@@ -27,27 +28,29 @@ export function SignInDialog() {
   return (
     <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
       <DialogContent
-        className="bg-card border-border sm:max-w-sm text-center p-6"
+        className="bg-card border-border sm:max-w-[430px] max-w-[92vw] text-center p-7 sm:p-9 rounded-3xl shadow-2xl"
         data-testid="signin-dialog"
       >
         <div className="flex flex-col items-center pt-2 pb-1">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 shadow-inner">
-            <LogoIcon size={28} />
+          <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 shadow-inner">
+            <LogoIcon size={32} />
           </div>
-          <DialogTitle className="font-display text-xl font-bold">Sign in to listen</DialogTitle>
-          <DialogDescription className="text-muted-foreground mt-1.5 text-xs max-w-xs leading-relaxed">
-            Create playlists, like songs and play music by signing in with Google.
+          <DialogTitle className="font-display text-2xl font-bold tracking-tight">
+            Sign in to listen
+          </DialogTitle>
+          <DialogDescription className="text-muted-foreground mt-2 text-sm max-w-[320px] leading-relaxed">
+            Create playlists, like songs, and play music by signing in with Google.
           </DialogDescription>
           <button
             onClick={handleLogin}
             disabled={loggingIn}
             data-testid="signin-dialog-google"
-            className="mt-5 w-full max-w-[260px] flex items-center justify-center gap-2.5 bg-foreground text-background rounded-full py-2.5 px-4 text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+            className="mt-6 w-full max-w-[300px] flex items-center justify-center gap-3 bg-foreground text-background rounded-full py-3.5 px-5 text-sm font-semibold hover:opacity-90 active:scale-95 transition-all shadow-md disabled:opacity-50 cursor-pointer"
           >
             {loggingIn ? (
-              <Loader2 size={15} className="animate-spin text-primary" />
+              <Loader2 size={18} className="animate-spin text-primary" />
             ) : (
-              <svg width="17" height="17" viewBox="0 0 24 24" className="shrink-0">
+              <svg width="19" height="19" viewBox="0 0 24 24" className="shrink-0">
                 <path
                   fill="#4285F4"
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -69,22 +72,22 @@ export function SignInDialog() {
             {loggingIn ? "Signing in..." : "Continue with Google"}
           </button>
 
-          <p className="text-[11px] text-muted-foreground mt-4 text-center leading-relaxed max-w-[280px]">
+          <p className="text-xs sm:text-[13px] text-muted-foreground mt-6 text-center leading-relaxed max-w-[320px]">
             By continuing you agree to our{" "}
             <a
               href="/terms"
               target="_blank"
-              rel="noopener noreferrer"
-              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+              rel="opener"
+              className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
-              Terms
+              Terms of Service
             </a>{" "}
             &{" "}
             <a
               href="/privacy"
               target="_blank"
-              rel="noopener noreferrer"
-              className="text-white hover:text-primary underline underline-offset-2 transition-colors font-medium inline-block"
+              rel="opener"
+              className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
               Privacy Policy
             </a>

@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from "uuid";
 
 const secretKey =
   process.env.STRIPE_SECRET_KEY ||
-  "sk_test_51URqluATvXCOF8722Ma9OJsP0yeaWnB8VWcH66bQonqkI4Jx4uvLzb8nA4408qi32JqLnmMjZqNTpaygHSRdix4500tG1bTCGi";
+  "rk_test_51URqluATvXCOF872h1Vwnmjne6hMZ0oodFsGcisqAQmB9Kzkdg8SIGk4L4WzXpH6OD9y1Jb4fWXLeN0rWm2ByXVj00HSQaQLoj";
 
 export const stripe = new Stripe(secretKey, {
   apiVersion: "2025-01-27.acacia" as any,
@@ -62,14 +62,45 @@ export async function getOrCreateStripeCustomer(
 }
 
 /**
- * Create a Stripe Checkout Session for Subscription
+ * Create a Stripe Checkout Session for Subscription (Embedded in-app by default)
  */
 export async function createCheckoutSession(
   userId: string,
   email: string,
-  name?: string
+  name?: string,
+  embedded = true
 ) {
   const customerId = await getOrCreateStripeCustomer(userId, email, name);
+
+  if (embedded) {
+    const session = await stripe.checkout.sessions.create({
+      ui_mode: "embedded",
+      customer: customerId,
+      line_items: [
+        {
+          price: STRIPE_PRICE_ID,
+          quantity: 1,
+        },
+      ],
+      mode: "subscription",
+      return_url: `${CLIENT_URL}/settings?payment=success&stripe_session_id={CHECKOUT_SESSION_ID}`,
+      metadata: {
+        userId,
+      },
+      subscription_data: {
+        metadata: {
+          userId,
+        },
+      },
+      allow_promotion_codes: true,
+    });
+
+    return {
+      clientSecret: session.client_secret,
+      sessionId: session.id,
+      url: session.url,
+    };
+  }
 
   const session = await stripe.checkout.sessions.create({
     customer: customerId,
@@ -96,6 +127,105 @@ export async function createCheckoutSession(
   return {
     url: session.url,
     sessionId: session.id,
+  };
+}
+
+/**
+ * Create a Stripe Subscription with incomplete payment status for Elements (PaymentElement)
+ */
+export async function createSubscriptionIntent(
+  userId: string,
+  email: string,
+  name?: string
+) {
+  const customerId = await getOrCreateStripeCustomer(userId, email, name);
+
+  // Check if there is an active subscription already
+  const existingSubs = await stripe.subscriptions.list({
+    customer: customerId,
+    status: "all",
+    limit: 5,
+  });
+
+  const activeSub = existingSubs.data.find(
+    (s: any) => s.status === "active" || s.status === "trialing"
+  );
+  if (activeSub) {
+    return {
+      alreadyActive: true,
+      subscriptionId: activeSub.id,
+      clientSecret: null,
+    };
+  }
+
+  // 2. Reuse existing open incomplete subscription if still valid (instant, zero delay)
+  const existingIncomplete = existingSubs.data.find(
+    (s: any) => s.status === "incomplete"
+  );
+
+  if (existingIncomplete && existingIncomplete.latest_invoice) {
+    try {
+      const invId =
+        typeof existingIncomplete.latest_invoice === "string"
+          ? existingIncomplete.latest_invoice
+          : (existingIncomplete.latest_invoice as any).id;
+
+      const invoice = await stripe.invoices.retrieve(invId, {
+        expand: ["payments.data.payment.payment_intent", "payment_intent"],
+      });
+
+      const pi =
+        (invoice as any).payments?.data?.[0]?.payment?.payment_intent ||
+        (invoice as any).payment_intent;
+
+      if (pi?.client_secret && pi?.status === "requires_payment_method") {
+        return {
+          clientSecret: pi.client_secret,
+          subscriptionId: existingIncomplete.id,
+          customerId,
+        };
+      }
+    } catch (e) {
+      console.warn("Could not reuse existing incomplete sub, creating new:", e);
+    }
+  }
+
+  // Cancel any old expired or dead incomplete subscriptions
+  const oldSubs = existingSubs.data.filter(
+    (s: any) => s.status === "incomplete_expired"
+  );
+  for (const s of oldSubs) {
+    try {
+      await stripe.subscriptions.cancel(s.id);
+    } catch {}
+  }
+
+  // Create new subscription in incomplete status
+  const subscription = await stripe.subscriptions.create({
+    customer: customerId,
+    items: [{ price: STRIPE_PRICE_ID }],
+    payment_behavior: "default_incomplete",
+    payment_settings: { save_default_payment_method: "on_subscription" },
+    metadata: { userId },
+  });
+
+  // Retrieve invoice with payment intent
+  const invoice = await stripe.invoices.retrieve(subscription.latest_invoice as string, {
+    expand: ["payments.data.payment.payment_intent", "payment_intent"],
+  });
+
+  let clientSecret: string | null = null;
+  const piFromPayments = (invoice as any).payments?.data?.[0]?.payment?.payment_intent;
+  if (piFromPayments && piFromPayments.client_secret) {
+    clientSecret = piFromPayments.client_secret;
+  } else if ((invoice as any).payment_intent && (invoice as any).payment_intent.client_secret) {
+    clientSecret = (invoice as any).payment_intent.client_secret;
+  }
+
+  return {
+    clientSecret,
+    subscriptionId: subscription.id,
+    customerId,
   };
 }
 

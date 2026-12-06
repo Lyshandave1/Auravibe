@@ -1,8 +1,8 @@
 import React, { useEffect, ReactNode } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
-import { ThemeProvider } from "next-themes";
-import { Toaster } from "sonner";
+import { ThemeProvider, useTheme } from "next-themes";
+import { Toaster, toast } from "sonner";
 
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { DataProvider, useData } from "@/context/DataContext";
@@ -22,6 +22,7 @@ import Settings from "@/pages/Settings";
 import ArtistProfile from "@/pages/ArtistProfile";
 import SectionView from "@/pages/SectionView";
 import Legal from "@/pages/Legal";
+import Upgrade from "@/pages/Upgrade";
 import { LogoIcon } from "@/components/Logo";
 
 class AppErrorBoundary extends React.Component<
@@ -178,9 +179,28 @@ function AppRouter() {
       <Route path="/terms" element={<Legal initialSection="terms" />} />
       <Route path="/privacy" element={<Legal initialSection="privacy" />} />
       <Route path="/legal" element={<Legal />} />
+      <Route path="/upgrade" element={<Upgrade />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/*" element={<Shell />} />
     </Routes>
+  );
+}
+
+function ThemedToaster() {
+  const { resolvedTheme } = useTheme();
+  return (
+    <Toaster
+      theme={resolvedTheme === "light" ? "light" : "dark"}
+      position="bottom-center"
+      offset="calc(var(--av-player-h) + var(--av-nav-h) + var(--av-player-offset) + var(--av-safe-bottom) + 12px)"
+      toastOptions={{
+        style: {
+          background: "hsl(var(--card))",
+          border: "1px solid hsl(var(--border))",
+          color: "hsl(var(--foreground))",
+        },
+      }}
+    />
   );
 }
 
@@ -199,18 +219,7 @@ function App() {
             <AppRouter />
           </AuthProvider>
         </BrowserRouter>
-        <Toaster
-          theme="dark"
-          position="bottom-center"
-          offset="calc(var(--av-player-h) + var(--av-nav-h) + var(--av-player-offset) + var(--av-safe-bottom) + 12px)"
-          toastOptions={{
-            style: {
-              background: "hsl(var(--card))",
-              border: "1px solid hsl(var(--border))",
-              color: "hsl(var(--foreground))",
-            },
-          }}
-        />
+        <ThemedToaster />
       </div>
     </ThemeProvider>
   );

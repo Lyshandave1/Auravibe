@@ -2,7 +2,7 @@ import axios, { InternalAxiosRequestConfig } from "axios";
 
 function getBackendUrl(): string {
   if (typeof window !== "undefined" && window.location) {
-    const { hostname, protocol, origin } = window.location;
+    const { hostname, protocol } = window.location;
 
     // 1. Local development (localhost / 127.0.0.1) -> always connect to local backend
     if (hostname === "localhost" || hostname === "127.0.0.1") {

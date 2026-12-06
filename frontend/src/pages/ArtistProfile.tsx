@@ -2,7 +2,6 @@ import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
-import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import { SongRow } from "@/components/SongRow";
 import { toast } from "sonner";
@@ -31,14 +30,6 @@ interface ArtistInfo {
     tags?: string[];
   };
 }
-
-const normalizeArtistName = (str = ""): string => {
-  return str
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\w\s&,-]/g, "")
-    .trim();
-};
 
 const normalizeSongTitle = (title: string): string => {
   if (!title) return "";
@@ -90,7 +81,6 @@ export default function ArtistProfile() {
 
   const artistName = decodeURIComponent(name || "");
   const { playCollection, currentSong, isPlaying, togglePlay } = usePlayer();
-  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const rawCache = artistCache.get(artistName.toLowerCase());
@@ -269,7 +259,7 @@ export default function ArtistProfile() {
             alt={artistInfo?.name || artistName}
             className="w-full h-full object-cover object-center opacity-45 md:opacity-60 scale-105 blur-xs transition-all duration-700"
           />
-          <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-background via-background/90 md:via-background/80 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/90 via-black/60 to-black/20" />
         </div>
 
         <button

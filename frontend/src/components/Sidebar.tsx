@@ -1,17 +1,18 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Home, Search, Library, Clock, Star, ListMusic, Plus, LogIn, Music2, Crown, Sparkles } from "lucide-react";
+import { Home, Search, Library, Clock, Star, ListMusic, Plus, LogIn, Music2, Sparkles } from "lucide-react";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
-import { resolveUrl } from "@/lib/api";
+import { api, resolveUrl } from "@/lib/api";
+import { preloadCheckout } from "@/lib/stripe";
 
 export function Sidebar() {
   const { playlists } = useData();
-  const { openCreatePlaylist, promptSignIn, openPremium } = useUI();
+  const { openCreatePlaylist, promptSignIn } = useUI();
   const { user } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -136,7 +137,7 @@ export function Sidebar() {
         {user ? (
           <>
             {!user.isPro && user.plan !== "premium" && (
-              <div className="p-3.5 mb-2 rounded-2xl bg-white/[0.04] dark:bg-white/[0.04] border border-white/[0.08] dark:border-white/[0.08]">
+              <div className="p-3.5 mb-2 rounded-2xl bg-primary/5 border border-primary/15 dark:bg-white/[0.04] dark:border-white/[0.08]">
                 <div className="mb-1.5 flex items-center gap-1.5">
                   <span className="font-display font-bold text-sm tracking-tight text-primary">
                     Auravibe PRO
@@ -146,7 +147,7 @@ export function Sidebar() {
                   Unlock Ultra HD lossless audio and unlimited uploads.
                 </p>
                 <button
-                  onClick={openPremium}
+                  onClick={() => navigate(user ? "/upgrade" : "/login?from=/upgrade")}
                   className="group w-full py-2 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-none cursor-pointer flex items-center justify-center gap-1.5 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
                 >
                   <Sparkles className="w-3.5 h-3.5 fill-current transition-transform duration-300 group-hover:rotate-12" />

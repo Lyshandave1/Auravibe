@@ -29,17 +29,33 @@ function normalizeAlnum(str = ""): string {
     .trim();
 }
 
+const YT_VERSION_KEYWORDS = [
+  "stripped",
+  "remix",
+  "acoustic",
+  "live",
+  "sped up",
+  "slowed",
+  "instrumental",
+  "karaoke",
+  "extended",
+  "nightcore",
+  "reverb",
+  "8d",
+];
+
 function scoreCandidate(
   c: { videoId: string; title: string; channel: string; snippet: string; durationSec: number },
   cleanTitle: string,
   cleanArtist: string,
-  expectedDuration = 0
+  expectedDuration = 0,
+  rawRequestedTitle = ""
 ): number {
   let score = 0;
   const lowerTitle = (c.title || "").toLowerCase();
   const lowerChannel = (c.channel || "").toLowerCase();
   const lowerSnippet = (c.snippet || "").toLowerCase();
-  const lowerArtist = cleanArtist.toLowerCase();
+  const lowerReqTitle = (rawRequestedTitle || cleanTitle).toLowerCase();
 
   const normTitle = normalizeAlnum(c.title);
   const normTargetTitle = normalizeAlnum(cleanTitle);
@@ -47,7 +63,7 @@ function scoreCandidate(
   const normChannel = normalizeAlnum(c.channel);
   const normSnippet = normalizeAlnum(c.snippet);
 
-  // 1. Verify title match
+  // 1. Strict title match (hard-disqualify unrelated songs even if on the same artist's Topic channel)
   const titleWords = normTargetTitle.split(/\s+/).filter((w) => w.length >= 2);
   const titleMatchCount = titleWords.filter((w) => normTitle.includes(w)).length;
   const exactNormTitleMatch =
@@ -56,13 +72,16 @@ function scoreCandidate(
     normTitle.includes(normTargetTitle);
 
   if (exactNormTitleMatch) {
-    score += 90;
+    score += 110;
   } else if (titleWords.length > 0 && titleMatchCount === titleWords.length) {
-    score += 65;
-  } else if (titleWords.length > 0 && titleMatchCount === 0) {
-    score -= 260; // Different song
+    score += 75;
+  } else if (
+    titleWords.length >= 2 &&
+    titleMatchCount >= Math.ceil(titleWords.length * 0.75)
+  ) {
+    score += 20;
   } else {
-    score -= 80;
+    return -9999; // Completely different song — never allow Topic/duration bonuses to rescue it
   }
 
   // 2. Verify artist match (channel, title, or auto-generated distributor snippet)
@@ -74,9 +93,9 @@ function scoreCandidate(
   const hasArtistMatch = channelMatchesArtist || titleMatchesArtist || snippetMatchesArtist;
 
   if (!hasArtistMatch) {
-    score -= 240; // Unrelated artist/channel
+    return -9999; // Unrelated artist/channel
   } else {
-    if (channelMatchesArtist) score += 75;
+    if (channelMatchesArtist) score += 80;
     if (titleMatchesArtist) score += 35;
   }
 
@@ -94,46 +113,50 @@ function scoreCandidate(
     (lowerTitle.includes("official audio") ||
       (lowerTitle.includes("audio") && !lowerTitle.includes("audio track")));
   const isOfficialLyric =
-    lowerTitle.includes("official lyric video") || lowerTitle.includes("lyric video");
+    lowerTitle.includes("official lyric video") ||
+    lowerTitle.includes("lyric video") ||
+    lowerTitle.includes("(lyrics)") ||
+    lowerTitle.includes("[lyrics]");
   const isVerifiedLabel =
     /universal music|sony music|warner music|viva records|star music|o\/c records|def jam|atlantic records|interscope|republic records|empire/i.test(
       lowerChannel
     );
 
   if (isProvidedMaster && exactNormTitleMatch && hasArtistMatch) {
-    score += 280; // Guaranteed distributor studio master (0s intro, exact album audio)
+    score += 310; // Guaranteed distributor studio master (0s intro, exact album audio)
   } else if (isTopicChannel && hasArtistMatch) {
-    score += 210;
+    score += 240;
   }
 
   if (isOfficialAudio && channelMatchesArtist) {
-    score += 140;
+    score += 150;
   } else if (isOfficialAudio) {
-    score += 45;
+    score += 55;
   }
 
   if (isVerifiedLabel) {
     score += 65;
   }
-  if (isOfficialLyric && channelMatchesArtist) {
-    score += 35;
+  if (isOfficialLyric) {
+    // Lyric videos often have 1-3s title cards/outro fades; keep them behind pure studio Topic/Audio masters
+    score -= 45;
   }
 
   // 4. Strict Duration Lock (critical so audio matches LRC timestamps down to the second)
   if (expectedDuration > 0 && c.durationSec > 0) {
     const diff = Math.abs(c.durationSec - expectedDuration);
     if (diff <= 1) {
-      score += isProvidedMaster || isTopicChannel ? 240 : 190; // Exact studio duration!
+      score += isProvidedMaster || isTopicChannel ? 260 : 200; // Exact studio duration!
     } else if (diff <= 2) {
-      score += isProvidedMaster || isTopicChannel ? 190 : 140;
+      score += isProvidedMaster || isTopicChannel ? 195 : 140;
     } else if (diff <= 3) {
-      score += 60;
+      score += 55;
     } else if (diff <= 5) {
-      score -= 40;
+      score -= 45;
     } else if (diff <= 12) {
-      score -= 130;
+      score -= 140;
     } else {
-      score -= Math.min(350, 140 + diff * 12); // Heavy penalty for trimmed uploads or long MV intros
+      score -= Math.min(380, 150 + diff * 12); // Heavy penalty for trimmed uploads or long MV intros
     }
   }
 
@@ -144,23 +167,32 @@ function scoreCandidate(
     lowerTitle.includes("official mv") ||
     lowerTitle.includes(" m/v")
   ) {
-    score -= 90;
+    score -= 120;
     if (
       expectedDuration > 0 &&
       c.durationSec > 0 &&
       Math.abs(c.durationSec - expectedDuration) > 2
     ) {
-      score -= 90;
+      score -= 100;
     }
   }
 
-  // 6. Penalize non-original versions
-  if (
-    /live|concert|acoustic|cover|remix|reaction|parody|teaser|trailer|karaoke|slowed|reverb|instrumental|sped up|nightcore/i.test(
-      lowerTitle
-    )
-  ) {
-    score -= 220;
+  // 6. Strict version qualifier matching (Stripped, Remix, Live, Acoustic, etc.)
+  for (const kw of YT_VERSION_KEYWORDS) {
+    const reqHas = lowerReqTitle.includes(kw);
+    const candHas = lowerTitle.includes(kw) || lowerSnippet.includes(`(${kw})`);
+    if (reqHas && candHas) {
+      score += 130;
+    } else if (!reqHas && candHas) {
+      score -= 260;
+    } else if (reqHas && !candHas) {
+      score -= 200;
+    }
+  }
+
+  // Penalize covers, reactions, parodies, teasers
+  if (/concert|cover|reaction|parody|teaser|trailer/i.test(lowerTitle)) {
+    score -= 260;
   }
 
   return score;
@@ -173,7 +205,7 @@ export async function resolveYoutubeVideos(
   refresh = false
 ): Promise<string[]> {
   const durBucket = duration > 0 ? Math.round(duration) : 0;
-  const key = `v2:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const key = `v3:${artist}|${title}|${durBucket}`.toLowerCase().trim();
 
   if (!refresh) {
     try {
@@ -188,18 +220,22 @@ export async function resolveYoutubeVideos(
     }
   }
 
-  const cleanTitle =
+  // Preserve version keywords (e.g. Stripped, Remix) for search while stripping "feat./ft." noise
+  const versionMatch = title.match(/\b(stripped|remix|acoustic|live|taylor's version|sped up|slowed)\b/i);
+  const versionSuffix = versionMatch ? ` ${versionMatch[1]}` : "";
+  const baseCleanTitle =
     title
       .replace(/\s*[\(\[].*?[\)\]]/g, "")
       .trim()
       .replace(/[.!?,\\"'-]+$/, "") || title;
+  const cleanTitle = `${baseCleanTitle}${versionSuffix}`.trim();
   const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
 
   // Query 1 targets YouTube Music's auto-generated distributor studio masters ("Provided to YouTube by ...")
   const queries = [
     `${cleanArtist} ${cleanTitle} "Provided to YouTube"`,
-    `${cleanArtist} ${cleanTitle} Official Audio`,
     `${cleanArtist} ${cleanTitle} Topic`,
+    `${cleanArtist} ${cleanTitle} Official Audio`,
     `${artist} - ${cleanTitle}`,
     `${cleanArtist} ${cleanTitle}`,
   ];
@@ -258,16 +294,19 @@ export async function resolveYoutubeVideos(
                 },
                 cleanTitle,
                 cleanArtist,
-                duration
+                duration,
+                title
               );
-              candidates.push({
-                videoId: v.videoId,
-                title: vTitle,
-                channel: vChannel,
-                snippet: vSnippet,
-                durationSec: durSec,
-                score,
-              });
+              if (score > -5000) {
+                candidates.push({
+                  videoId: v.videoId,
+                  title: vTitle,
+                  channel: vChannel,
+                  snippet: vSnippet,
+                  durationSec: durSec,
+                  score,
+                });
+              }
             }
           }
         } catch {}

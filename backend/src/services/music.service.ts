@@ -3,12 +3,11 @@ import { db } from "../db/index.js";
 import {
   genres,
   categories,
-  featuredSlides,
   feedCache,
   topArtistsCache,
   songs,
 } from "../db/schema.js";
-import { eq, asc, desc, sql } from "drizzle-orm";
+import { eq, asc, sql } from "drizzle-orm";
 import NodeCache from "node-cache";
 import { Song } from "../types.js";
 
@@ -421,7 +420,7 @@ export async function searchCatalog(term: string, limit = 60): Promise<SearchRes
   });
 
   // Ensure every artist in artistsMap has an imageUrl if available in songs
-  for (const [key, artistObj] of artistsMap.entries()) {
+  for (const artistObj of artistsMap.values()) {
     if (!artistObj.imageUrl) {
       const matchingSong = songs.find((s) => isStrictArtistMatch(s.artist, artistObj.name, s.title));
       if (matchingSong?.coverUrl) {
@@ -789,7 +788,7 @@ export async function getDynamicArtistFans(artistName: string): Promise<number> 
 }
 
 export function computeArtistMonthlyListeners(
-  artistName: string,
+  _artistName: string,
   fans = 0,
   songCount = 10
 ): { monthlyListeners: number; listenersFormatted: string } {
