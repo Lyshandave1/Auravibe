@@ -127,7 +127,12 @@ export async function verifyAndActivateSession(sessionId: string, fallbackUserId
       expand: ["subscription"],
     });
 
-    const targetUserId = session.metadata?.userId || fallbackUserId;
+    const sessionUserId = session.metadata?.userId;
+    if (sessionUserId && fallbackUserId && sessionUserId !== fallbackUserId) {
+      console.warn("Stripe session userId mismatch:", sessionUserId, fallbackUserId);
+      return { success: false, detail: "Session does not belong to current user" };
+    }
+    const targetUserId = sessionUserId || fallbackUserId;
     if (!targetUserId) {
       console.warn("No userId found for Stripe session:", sessionId);
       return { success: false, detail: "No user found" };

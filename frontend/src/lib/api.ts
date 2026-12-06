@@ -1,13 +1,27 @@
 import axios, { InternalAxiosRequestConfig } from "axios";
 
 function getBackendUrl(): string {
-  const envUrl = process.env.REACT_APP_BACKEND_URL;
+  const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
+
+  // 1. If a production/remote backend URL is explicitly configured, always use it
+  if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
+    return envUrl;
+  }
+
   if (typeof window !== "undefined" && window.location) {
-    const currentHost = window.location.hostname;
-    if (currentHost && currentHost !== "localhost" && currentHost !== "127.0.0.1") {
-      return `http://${currentHost}:5000`;
+    const { hostname, protocol, origin } = window.location;
+
+    // 2. If running on HTTPS production (e.g. Vercel) without a separate backend URL, use same-origin
+    if (protocol === "https:" && hostname !== "localhost" && hostname !== "127.0.0.1") {
+      return origin;
+    }
+
+    // 3. Local LAN access over HTTP (e.g. 192.168.x.x)
+    if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
+      return `http://${hostname}:5000`;
     }
   }
+
   return envUrl || "http://localhost:5000";
 }
 

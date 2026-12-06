@@ -126,15 +126,20 @@ router.post("/subscription/webhook", async (req: any, res: Response) => {
 
   let event: any;
   try {
-    if (webhookSecret && sig) {
+    if (webhookSecret) {
+      if (!sig) {
+        return res.status(400).json({ detail: "Missing stripe-signature header" });
+      }
       event = stripe.webhooks.constructEvent(
         req.rawBody || req.body,
         sig,
         webhookSecret
       );
-    } else {
-      // In development without CLI tunnel, accept JSON payload directly
+    } else if (process.env.NODE_ENV !== "production") {
+      // Only in local development without STRIPE_WEBHOOK_SECRET configured
       event = req.body;
+    } else {
+      return res.status(500).json({ detail: "Webhook secret not configured" });
     }
 
     if (event) {

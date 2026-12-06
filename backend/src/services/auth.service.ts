@@ -65,18 +65,20 @@ async function verifyFirebaseIdToken(token: string): Promise<AuthUserData | null
       throw new Error(`Token audience '${payload.aud}' does not match project '${projectId}'`);
     }
 
-    // Signature verification with public key if kid present
-    if (header.kid) {
-      const certs = await getFirebasePublicCertificates();
-      const cert = certs[header.kid];
-      if (cert) {
-        const verifier = crypto.createVerify("RSA-SHA256");
-        verifier.update(`${parts[0]}.${parts[1]}`);
-        const isValid = verifier.verify(cert, parts[2], "base64url");
-        if (!isValid) {
-          throw new Error("Invalid Firebase token signature");
-        }
-      }
+    // Cryptographic signature verification with Google public key (mandatory)
+    if (!header.kid) {
+      throw new Error("Missing key ID (kid) in Firebase token header");
+    }
+    const certs = await getFirebasePublicCertificates();
+    const cert = certs[header.kid];
+    if (!cert) {
+      throw new Error("Unknown or expired signing key (kid) in Firebase token");
+    }
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    const isValid = verifier.verify(cert, parts[2], "base64url");
+    if (!isValid) {
+      throw new Error("Invalid Firebase token signature");
     }
 
     if (!payload.email) {
@@ -134,22 +136,24 @@ export async function verifyGoogleToken(idToken: string): Promise<AuthUserData> 
     }
   }
 
-  // 3. Fallback: Parse token payload safely
-  try {
-    const parts = idToken.split(".");
-    if (parts.length === 3) {
-      const payload = JSON.parse(Buffer.from(parts[1], "base64").toString());
-      if (payload.email) {
-        return {
-          googleId: payload.sub || `user_${Date.now()}`,
-          email: payload.email,
-          name: payload.name || "Auravibe Listener",
-          picture: payload.picture || "",
-          provider: "firebase",
-        };
+  // 3. Fallback: Only allow unverified token payload in local development if explicitly enabled
+  if (process.env.NODE_ENV !== "production" && process.env.ALLOW_DEV_TOKEN_FALLBACK === "true") {
+    try {
+      const parts = idToken.split(".");
+      if (parts.length === 3) {
+        const payload = JSON.parse(Buffer.from(parts[1], "base64").toString());
+        if (payload.email) {
+          return {
+            googleId: payload.sub || `user_${Date.now()}`,
+            email: payload.email,
+            name: payload.name || "Auravibe Listener",
+            picture: payload.picture || "",
+            provider: "firebase",
+          };
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   throw new Error("Unable to verify authentication token");
 }

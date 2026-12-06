@@ -1,6 +1,6 @@
 import { db } from "./index.js";
 import { genres, categories, featuredSlides, topArtistsCache } from "./schema.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import axios from "axios";
 import { v4 as uuidv4 } from "uuid";
 
@@ -87,8 +87,236 @@ const FEATURED_SLIDE_BLUEPRINTS = [
   },
 ];
 
+export async function ensureSchemaTables() {
+  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pg_trgm;`).catch((err) => {
+    console.warn("pg_trgm extension notice:", err?.message);
+  });
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT,
+      picture TEXT,
+      bio TEXT DEFAULT '',
+      auth_provider TEXT NOT NULL DEFAULT 'google',
+      plan TEXT NOT NULL DEFAULT 'free',
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id TEXT PRIMARY KEY,
+      session_token TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_token ON user_sessions(session_token);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON user_sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS user_settings (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(user_id) ON DELETE CASCADE,
+      theme TEXT NOT NULL DEFAULT 'dark',
+      autoplay BOOLEAN NOT NULL DEFAULT TRUE,
+      crossfade BOOLEAN NOT NULL DEFAULT FALSE,
+      audio_quality TEXT NOT NULL DEFAULT 'high',
+      save_history BOOLEAN NOT NULL DEFAULT TRUE,
+      personalized BOOLEAN NOT NULL DEFAULT TRUE,
+      notifications BOOLEAN NOT NULL DEFAULT TRUE,
+      language TEXT NOT NULL DEFAULT 'en',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(user_id) ON DELETE CASCADE,
+      stripe_customer_id TEXT NOT NULL,
+      stripe_subscription_id TEXT UNIQUE,
+      stripe_price_id TEXT,
+      status TEXT NOT NULL DEFAULT 'free',
+      plan TEXT NOT NULL DEFAULT 'free',
+      current_period_start TIMESTAMPTZ,
+      current_period_end TIMESTAMPTZ,
+      cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_customer ON subscriptions(stripe_customer_id);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_sub ON subscriptions(stripe_subscription_id);
+
+    CREATE TABLE IF NOT EXISTS songs (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      artist TEXT NOT NULL,
+      album TEXT DEFAULT '',
+      cover_url TEXT DEFAULT '',
+      audio_url TEXT DEFAULT '',
+      duration INTEGER NOT NULL DEFAULT 0,
+      genre TEXT DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'itunes',
+      provider_id TEXT DEFAULT '',
+      playback_mode TEXT NOT NULL DEFAULT 'resolver',
+      availability TEXT NOT NULL DEFAULT 'fallback',
+      license TEXT DEFAULT '',
+      source_url TEXT DEFAULT '',
+      lyrics TEXT DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_songs_genre ON songs(genre);
+    CREATE INDEX IF NOT EXISTS idx_songs_title_trgm ON songs USING gin (title gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_songs_artist_trgm ON songs USING gin (artist gin_trgm_ops);
+
+    CREATE TABLE IF NOT EXISTS playlists (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      cover_url TEXT DEFAULT '',
+      is_public BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_playlists_user ON playlists(user_id);
+
+    CREATE TABLE IF NOT EXISTS playlist_tracks (
+      id TEXT PRIMARY KEY,
+      playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+      song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+      track_order INTEGER NOT NULL,
+      added_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_playlist_song_unique ON playlist_tracks(playlist_id, song_id);
+    CREATE INDEX IF NOT EXISTS idx_playlist_order ON playlist_tracks(playlist_id, track_order);
+
+    CREATE TABLE IF NOT EXISTS favorites (
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+      added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, song_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_favorites_user_added ON favorites(user_id, added_at);
+
+    CREATE TABLE IF NOT EXISTS listening_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      song_id TEXT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+      played_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_history_user_played ON listening_history(user_id, played_at);
+
+    CREATE TABLE IF NOT EXISTS user_uploads (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      filename TEXT NOT NULL,
+      title TEXT NOT NULL,
+      artist TEXT NOT NULL,
+      album TEXT DEFAULT '',
+      duration INTEGER NOT NULL DEFAULT 0,
+      mime_type TEXT NOT NULL,
+      storage_path TEXT NOT NULL,
+      is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_uploads_user_active ON user_uploads(user_id, is_deleted);
+
+    CREATE TABLE IF NOT EXISTS genres (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      slug TEXT NOT NULL UNIQUE,
+      description TEXT DEFAULT '',
+      cover_url TEXT DEFAULT '',
+      "order" INTEGER NOT NULL DEFAULT 0,
+      active BOOLEAN NOT NULL DEFAULT TRUE
+    );
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT DEFAULT '',
+      cover_url TEXT DEFAULT '',
+      color TEXT DEFAULT '',
+      top_artist TEXT DEFAULT '',
+      "order" INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS featured_slides (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      subtitle TEXT DEFAULT '',
+      badge TEXT DEFAULT '',
+      description TEXT DEFAULT '',
+      image_url TEXT NOT NULL,
+      song_id TEXT,
+      action_url TEXT DEFAULT '',
+      "order" INTEGER NOT NULL DEFAULT 0,
+      active BOOLEAN NOT NULL DEFAULT TRUE
+    );
+
+    CREATE TABLE IF NOT EXISTS lyrics_cache (
+      key TEXT PRIMARY KEY,
+      synced JSONB,
+      plain TEXT,
+      found BOOLEAN NOT NULL DEFAULT FALSE,
+      expire_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_lyrics_expire ON lyrics_cache(expire_at);
+
+    CREATE TABLE IF NOT EXISTS youtube_cache (
+      key TEXT PRIMARY KEY,
+      video_ids JSONB NOT NULL,
+      expire_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_youtube_expire ON youtube_cache(expire_at);
+
+    CREATE TABLE IF NOT EXISTS search_cache (
+      key TEXT PRIMARY KEY,
+      data JSONB NOT NULL,
+      expire_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_search_expire ON search_cache(expire_at);
+
+    CREATE TABLE IF NOT EXISTS artist_cache (
+      name_key TEXT PRIMARY KEY,
+      artist_info JSONB NOT NULL,
+      top_tracks JSONB NOT NULL,
+      albums JSONB NOT NULL,
+      expire_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_artist_expire ON artist_cache(expire_at);
+
+    CREATE TABLE IF NOT EXISTS feed_cache (
+      id TEXT PRIMARY KEY,
+      mixes JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS top_artists_cache (
+      id TEXT PRIMARY KEY,
+      artists JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS translations_cache (
+      lang TEXT PRIMARY KEY,
+      translations JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
+
 export async function seedInitialData() {
-  console.log("Checking seed data in PostgreSQL...");
+  console.log("Checking schema and seed data in PostgreSQL...");
+  await ensureSchemaTables();
 
   // Seed Genres without overwriting dynamic API artwork
   for (const g of GENRE_CATALOG) {

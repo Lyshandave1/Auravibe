@@ -2,6 +2,9 @@
 const path = require("path");
 require("dotenv").config();
 
+// Disable source maps so src/ files and folder structure are hidden in browser DevTools
+process.env.GENERATE_SOURCEMAP = "false";
+
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
 const isDevServer = process.env.NODE_ENV !== "production";
@@ -25,7 +28,11 @@ function makeDevServerV5Compatible(devServerConfig) {
         : "http";
   compatibleConfig.headers = {
     ...compatibleConfig.headers,
-    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   };
 
   if (onBeforeSetupMiddleware || setupMiddlewares) {
@@ -69,6 +76,9 @@ let webpackConfig = {
       '@': path.resolve(__dirname, 'src'),
     },
     configure: (webpackConfig) => {
+      // Hide original source files and folder structure from Browser DevTools (Sources tab)
+      webpackConfig.devtool = false;
+
       // Add ignored patterns to reduce watched directories
       webpackConfig.watchOptions = {
         ...webpackConfig.watchOptions,

@@ -169,13 +169,25 @@ router.get("/music/youtube", async (req, res) => {
 // 11. Deezer Preview Proxy
 router.get("/music/deezer/preview/:track_id", async (req, res) => {
   try {
-    const { track_id } = req.params;
-    const deezerRes = await axios.get(`https://api.deezer.com/track/${track_id}`);
+    const trackId = String(req.params.track_id || "").trim();
+    if (!/^[0-9]+$/.test(trackId)) {
+      return res.status(400).json({ detail: "Invalid track_id" });
+    }
+    const deezerRes = await axios.get(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`, {
+      timeout: 5000,
+    });
     const previewUrl = deezerRes.data?.preview;
-    if (!previewUrl) return res.status(404).json({ detail: "Preview not found" });
+    if (
+      !previewUrl ||
+      typeof previewUrl !== "string" ||
+      !/^https:\/\/[a-z0-9.-]*dzcdn\.net\//i.test(previewUrl)
+    ) {
+      return res.status(404).json({ detail: "Preview not found" });
+    }
 
-    const audioStream = await axios.get(previewUrl, { responseType: "stream" });
+    const audioStream = await axios.get(previewUrl, { responseType: "stream", timeout: 8000 });
     res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     audioStream.data.pipe(res);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -184,14 +196,22 @@ router.get("/music/deezer/preview/:track_id", async (req, res) => {
 
 // 12. Audius, Jamendo, Navidrome audio stream fallbacks
 router.get("/music/audius/:track_id/stream", (req, res) => {
+  const trackId = String(req.params.track_id || "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(trackId)) {
+    return res.status(400).json({ detail: "Invalid track_id" });
+  }
   return res.redirect(
-    `https://audius-discovery-provider.audius.co/v1/tracks/${req.params.track_id}/stream`
+    `https://audius-discovery-provider.audius.co/v1/tracks/${encodeURIComponent(trackId)}/stream`
   );
 });
 
 router.get("/music/jamendo/:track_id/stream", (req, res) => {
+  const trackId = String(req.params.track_id || "").trim();
+  if (!/^[a-zA-Z0-9_-]+$/.test(trackId)) {
+    return res.status(400).json({ detail: "Invalid track_id" });
+  }
   return res.redirect(
-    `https://prod-1.storage.jamendo.com/?trackid=${req.params.track_id}&format=mp31`
+    `https://prod-1.storage.jamendo.com/?trackid=${encodeURIComponent(trackId)}&format=mp31`
   );
 });
 
@@ -206,9 +226,16 @@ router.get("/music/navidrome/:cover_id/cover", (req, res) => {
 // 13. Geo Location via Client IP
 router.get("/geo/location", async (req, res) => {
   try {
-    const ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "";
+    const rawForwarded = req.headers["x-forwarded-for"];
+    const rawIp =
+      typeof rawForwarded === "string"
+        ? rawForwarded.split(",")[0].trim()
+        : req.socket.remoteAddress || "";
+    const safeIp = /^[0-9a-fA-F.:]{3,45}$/.test(rawIp) ? rawIp : "";
     const geo = await axios
-      .get(`http://ip-api.com/json/${ip}?fields=country,countryCode,city`, { timeout: 3000 })
+      .get(`http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`, {
+        timeout: 3000,
+      })
       .catch(() => null);
     if (geo?.data?.country) {
       return res.json({
@@ -217,7 +244,7 @@ router.get("/geo/location", async (req, res) => {
         city: geo.data.city,
       });
     }
-  } catch {}
+  } catch { }
   return res.json({ country: "Philippines", country_code: "PH", city: "Manila" });
 });
 

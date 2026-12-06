@@ -18,14 +18,39 @@ import { getUploadsPath, streamLocalFile } from "../services/storage.service.js"
 
 const router = Router();
 
+const ALLOWED_AUDIO_EXTS = new Set([
+  ".mp3",
+  ".wav",
+  ".ogg",
+  ".m4a",
+  ".aac",
+  ".flac",
+  ".webm",
+]);
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, getUploadsPath()),
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || ".mp3";
+    const rawExt = path.extname(file.originalname).toLowerCase();
+    const ext = ALLOWED_AUDIO_EXTS.has(rawExt) ? rawExt : ".mp3";
     cb(null, `audio_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
   },
 });
-const uploadAudio = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB max
+const uploadAudio = multer({
+  storage,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const isAudioMime =
+      file.mimetype.startsWith("audio/") ||
+      file.mimetype === "video/mp4" ||
+      file.mimetype === "application/octet-stream";
+    if (!ALLOWED_AUDIO_EXTS.has(ext) || !isAudioMime) {
+      return cb(new Error("Only valid audio files (.mp3, .wav, .ogg, .m4a, .aac, .flac) are allowed"));
+    }
+    cb(null, true);
+  },
+});
 
 // ==================== 1. FAVORITES ====================
 router.get("/favorites", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
@@ -241,6 +266,9 @@ router.get(
     try {
       const formatted = await getFormattedPlaylist(String(req.params.pid));
       if (!formatted) return res.status(404).json({ detail: "Playlist not found" });
+      if (formatted.user_id !== req.user!.userId && !formatted.is_public) {
+        return res.status(403).json({ detail: "Not authorized to view this playlist" });
+      }
       return res.json(formatted);
     } catch (error: any) {
       return res.status(500).json({ detail: error.message });
@@ -302,6 +330,14 @@ const addSongToPlaylist = async (req: AuthenticatedRequest, res: Response) => {
     const songData = req.body;
     if (!songData?.id) return res.status(400).json({ detail: "Song data is required" });
 
+    // OWASP A01: Verify playlist ownership before modifying
+    const targetPlaylist = await db.query.playlists.findFirst({
+      where: and(eq(playlists.id, pid), eq(playlists.userId, req.user!.userId)),
+    });
+    if (!targetPlaylist) {
+      return res.status(404).json({ detail: "Playlist not found or unauthorized" });
+    }
+
     await db.transaction(async (tx) => {
       // 1. Ensure canonical song
       await tx
@@ -341,7 +377,7 @@ const addSongToPlaylist = async (req: AuthenticatedRequest, res: Response) => {
         await tx
           .update(playlists)
           .set({ coverUrl: songData.coverUrl, updatedAt: new Date() })
-          .where(eq(playlists.id, pid));
+          .where(and(eq(playlists.id, pid), eq(playlists.userId, req.user!.userId)));
       }
     });
 
@@ -359,6 +395,15 @@ const removeSongFromPlaylist = async (req: AuthenticatedRequest, res: Response) 
   try {
     const pid = String(req.params.pid);
     const song_id = String(req.params.song_id);
+
+    // OWASP A01: Verify playlist ownership before deleting track
+    const targetPlaylist = await db.query.playlists.findFirst({
+      where: and(eq(playlists.id, pid), eq(playlists.userId, req.user!.userId)),
+    });
+    if (!targetPlaylist) {
+      return res.status(404).json({ detail: "Playlist not found or unauthorized" });
+    }
+
     await db
       .delete(playlistTracks)
       .where(and(eq(playlistTracks.playlistId, pid), eq(playlistTracks.songId, song_id)));
@@ -380,6 +425,14 @@ router.put(
       const pid = String(req.params.pid);
       const { order } = req.body; // array of song_ids in order
       if (!Array.isArray(order)) return res.status(400).json({ detail: "Order array required" });
+
+      // OWASP A01: Verify playlist ownership before reordering
+      const targetPlaylist = await db.query.playlists.findFirst({
+        where: and(eq(playlists.id, pid), eq(playlists.userId, req.user!.userId)),
+      });
+      if (!targetPlaylist) {
+        return res.status(404).json({ detail: "Playlist not found or unauthorized" });
+      }
 
       await db.transaction(async (tx) => {
         for (let i = 0; i < order.length; i++) {

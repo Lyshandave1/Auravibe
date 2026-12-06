@@ -34,8 +34,8 @@ export async function authenticateToken(
       return res.status(401).json({ detail: "Not authenticated" });
     }
 
-    // Special test token bypass for local pytest / developer testing (as documented in AGENTS.md)
-    if (token === "testtoken_demo_123456") {
+    // Special test token bypass for local pytest / developer testing (disabled in production)
+    if (token === "testtoken_demo_123456" && process.env.NODE_ENV !== "production") {
       let testUser = await db.query.users.findFirst({
         where: eq(users.userId, "user_testdemo001"),
       });
@@ -103,7 +103,7 @@ export async function optionalAuth(req: AuthenticatedRequest, res: Response, nex
       return next();
     }
 
-    if (token === "testtoken_demo_123456") {
+    if (token === "testtoken_demo_123456" && process.env.NODE_ENV !== "production") {
       const testUser = await db.query.users.findFirst({
         where: eq(users.userId, "user_testdemo001"),
       });

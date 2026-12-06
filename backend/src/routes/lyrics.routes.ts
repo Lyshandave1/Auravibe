@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { fetchLyrics } from "../services/lyrics.service.js";
+import { authenticateToken } from "../middleware/auth.js";
 import { db } from "../db/index.js";
 import { lyricsCache } from "../db/schema.js";
 import { sql } from "drizzle-orm";
@@ -38,8 +39,8 @@ router.get("/lyrics/stats", async (req, res) => {
   }
 });
 
-// 3. Clear Lyrics Cache
-router.post("/lyrics/cache-clear", async (req, res) => {
+// 3. Clear Lyrics Cache (Authenticated Only - OWASP A01)
+router.post("/lyrics/cache-clear", authenticateToken, async (req, res) => {
   try {
     await db.delete(lyricsCache);
     return res.json({ success: true, message: "Lyrics cache cleared" });
