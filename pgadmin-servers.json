@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Music PostgreSQL",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "music",
+      "Username": "music",
+      "SSLMode": "prefer"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+name: music
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: music-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: music
+      POSTGRES_PASSWORD: music
+      POSTGRES_DB: music
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - music-net
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: music-pgadmin
+    restart: unless-stopped
+    ports:
+      - "5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@music.com
+      PGADMIN_DEFAULT_PASSWORD: musicadmin
+    depends_on:
+      - postgres
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin-servers.json:/etc/pgadmin/servers.json:ro
+      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
+    networks:
+      - music-net
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+
+networks:
+  music-net:
+    name: music-net
+    external: true

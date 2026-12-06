@@ -1,48 +1,85 @@
 <!doctype html>
-<html lang="en">
-    <head>
-        <meta charset="utf-8" />
-        <meta name="referrer" content="strict-origin-when-cross-origin" />
-        <script>
-          (function() {
-            function isExtErr(e, src) {
-              var s = String((e && (e.stack || e.message)) || e || "");
-              var f = String(src || "");
-              return s.indexOf("chrome-extension://") !== -1 ||
-                     s.indexOf("moz-extension://") !== -1 ||
-                     s.indexOf("safari-extension://") !== -1 ||
-                     s.indexOf("M_ID") !== -1 ||
-                     f.indexOf("chrome-extension://") !== -1 ||
-                     f.indexOf("moz-extension://") !== -1;
+<html lang="en" class="dark" style="background-color: #08080a; color: #ffffff">
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("av_theme") || "dark";
+          if (theme === "light") {
+            document.documentElement.classList.remove("dark");
+            document.documentElement.classList.add("light");
+            document.documentElement.style.backgroundColor = "#fafafa";
+            document.documentElement.style.color = "#111111";
+          } else {
+            document.documentElement.classList.add("dark");
+            document.documentElement.classList.remove("light");
+            document.documentElement.style.backgroundColor = "#08080a";
+            document.documentElement.style.color = "#ffffff";
+          }
+        } catch (e) {
+          document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <script>
+      (function () {
+        function isExtErr(e, src) {
+          var s = String((e && (e.stack || e.message)) || e || "");
+          var f = String(src || "");
+          return (
+            s.indexOf("chrome-extension://") !== -1 ||
+            s.indexOf("moz-extension://") !== -1 ||
+            s.indexOf("safari-extension://") !== -1 ||
+            s.indexOf("M_ID") !== -1 ||
+            f.indexOf("chrome-extension://") !== -1 ||
+            f.indexOf("moz-extension://") !== -1
+          );
+        }
+        window.addEventListener(
+          "error",
+          function (evt) {
+            if (isExtErr(evt.error, evt.filename)) {
+              evt.stopImmediatePropagation();
+              evt.preventDefault();
+              return true;
             }
-            window.addEventListener("error", function(evt) {
-              if (isExtErr(evt.error, evt.filename)) {
-                evt.stopImmediatePropagation();
-                evt.preventDefault();
-                return true;
-              }
-            }, true);
-            window.addEventListener("unhandledrejection", function(evt) {
-              if (isExtErr(evt.reason)) {
-                evt.stopImmediatePropagation();
-                evt.preventDefault();
-                return true;
-              }
-            }, true);
-          })();
-        </script>
-        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#000000" />
-        <meta name="description" content="A product of emergent.sh" />
-        <link rel="icon" href="%PUBLIC_URL%/favicon.svg?v=2" type="image/svg+xml" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=swap" rel="stylesheet" />
-        <!--
+          },
+          true
+        );
+        window.addEventListener(
+          "unhandledrejection",
+          function (evt) {
+            if (isExtErr(evt.reason)) {
+              evt.stopImmediatePropagation();
+              evt.preventDefault();
+              return true;
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="A product of emergent.sh" />
+    <link rel="icon" href="%PUBLIC_URL%/favicon.svg?v=2" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://www.youtube-nocookie.com" />
+    <link rel="preconnect" href="https://www.youtube.com" />
+    <link rel="preconnect" href="https://i.ytimg.com" />
+    <script id="yt-iframe-api" src="https://www.youtube.com/iframe_api" async></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=swap"
+      rel="stylesheet"
+    />
+    <!--
         manifest.json provides metadata used when your web app is installed on a
         user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
         -->
-        <!--
+    <!--
         Notice the use of %PUBLIC_URL% in the tags above.
         It will be replaced with the URL of the `public` folder during the build.
         Only files inside the `public` folder can be referenced from the HTML.
@@ -51,12 +88,12 @@
         work correctly both with client-side routing and a non-root public URL.
         Learn how to configure a non-root public URL by running `npm run build`.
         -->
-        <title>Music</title>
-    </head>
-    <body>
-        <noscript>You need to enable JavaScript to run this app.</noscript>
-        <div id="root"></div>
-        <!--
+    <title>Music</title>
+  </head>
+  <body style="background-color: #08080a; color: #ffffff">
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+    <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.
 
@@ -66,5 +103,5 @@
       To begin development, run `npm start`.
       To create a production bundle, run `npm run build`.
     -->
-    </body>
+  </body>
 </html>

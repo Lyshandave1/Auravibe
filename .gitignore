@@ -3,6 +3,7 @@
 # IDE and editors
 .idea/
 .vscode/
+.obsidian/
 
 # Dependencies
 node_modules/
@@ -62,6 +63,9 @@ chainlit.md
 .vercel
 
 # Data and databases
+*.sql
+backend/uploads/*
+!backend/uploads/.gitkeep
 agenthub/agents/youtube/db
 
 # Archive files and large assets

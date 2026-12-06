@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.git/
+.idea/
+.obsidian/
+package-lock.json
+*.svg
+*.png
+*.jpg
+*.jpeg
+*.ico
+*.mp3
+*.m4a
+*.wav

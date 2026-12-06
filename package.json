@@ -1,0 +1,17 @@
+{
+  "name": "music-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Music - Full-Stack TypeScript Streaming Platform",
+  "scripts": {
+    "predev": "npx --yes kill-port 5000 3000",
+    "prestart": "npx --yes kill-port 5000 3000",
+    "dev": "docker compose up -d && npx --yes concurrently -k -p \"[{name}]\" -n \"BACKEND,FRONTEND\" -c \"cyan.bold,magenta.bold\" \"npm --prefix backend run dev\" \"npm --prefix frontend start\"",
+    "start": "docker compose up -d && npx --yes concurrently -k -p \"[{name}]\" -n \"BACKEND,FRONTEND\" -c \"cyan.bold,magenta.bold\" \"npm --prefix backend run dev\" \"npm --prefix frontend start\"",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "format": "npm --prefix backend run format && npm --prefix frontend run format",
+    "format:check": "npm --prefix backend run format:check && npm --prefix frontend run format:check",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose stop"
+  }
+}

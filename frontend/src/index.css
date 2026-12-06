@@ -1,229 +1,285 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 html {
-    --av-safe-bottom: env(safe-area-inset-bottom, 0px);
-    --av-safe-top: env(safe-area-inset-top, 0px);
-    --av-player-h: 68px;
-    --av-nav-h: 56px;
-    --av-player-offset: 8px;
-    --av-player-bottom: calc(var(--av-nav-h) + var(--av-safe-bottom) + var(--av-player-offset));
+  --av-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --av-safe-top: env(safe-area-inset-top, 0px);
+  --av-player-h: 68px;
+  --av-nav-h: 56px;
+  --av-player-offset: 8px;
+  --av-player-bottom: calc(var(--av-nav-h) + var(--av-safe-bottom) + var(--av-player-offset));
 }
 
 @media (min-width: 768px) {
-    html {
-        --av-nav-h: 0px;
-        --av-player-offset: 16px;
-        --av-player-bottom: 16px;
-    }
+  html {
+    --av-nav-h: 0px;
+    --av-player-offset: 16px;
+    --av-player-bottom: 16px;
+  }
 }
 
 body {
-    margin: 0;
-    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
+  margin: 0;
+  font-family:
+    "Manrope",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
 }
 
 @layer base {
-    :root {
-        --background: 0 0% 98%;
-        --foreground: 0 0% 7%;
-        --card: 0 0% 100%;
-        --card-foreground: 0 0% 7%;
-        --popover: 0 0% 100%;
-        --popover-foreground: 0 0% 7%;
-        --primary: 345 100% 55%;
-        --primary-foreground: 0 0% 100%;
-        --secondary: 0 0% 94%;
-        --secondary-foreground: 0 0% 7%;
-        --muted: 0 0% 94%;
-        --muted-foreground: 240 4% 46%;
-        --accent: 0 0% 92%;
-        --accent-foreground: 0 0% 7%;
-        --destructive: 0 72% 51%;
-        --destructive-foreground: 0 0% 100%;
-        --border: 0 0% 88%;
-        --input: 0 0% 88%;
-        --ring: 345 100% 55%;
-        --elevated: 0 0% 96%;
-        --radius: 0.75rem;
-    }
-    .dark {
-        --background: 0 0% 3%;
-        --foreground: 0 0% 100%;
-        --card: 0 0% 7%;
-        --card-foreground: 0 0% 100%;
-        --popover: 0 0% 8%;
-        --popover-foreground: 0 0% 100%;
-        --primary: 345 100% 60%;
-        --primary-foreground: 0 0% 100%;
-        --secondary: 0 0% 12%;
-        --secondary-foreground: 0 0% 100%;
-        --muted: 0 0% 12%;
-        --muted-foreground: 240 5% 65%;
-        --accent: 0 0% 14%;
-        --accent-foreground: 0 0% 100%;
-        --destructive: 0 62% 45%;
-        --destructive-foreground: 0 0% 100%;
-        --border: 0 0% 16%;
-        --input: 0 0% 18%;
-        --ring: 345 100% 60%;
-        --elevated: 0 0% 10%;
-    }
+  :root {
+    --background: 0 0% 3%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 7%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 8%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 345 100% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 12%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 12%;
+    --muted-foreground: 240 5% 65%;
+    --accent: 0 0% 14%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 16%;
+    --input: 0 0% 18%;
+    --ring: 345 100% 60%;
+    --elevated: 0 0% 10%;
+    --radius: 0.75rem;
+  }
+  .dark {
+    --background: 0 0% 3%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 7%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 8%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 345 100% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 12%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 12%;
+    --muted-foreground: 240 5% 65%;
+    --accent: 0 0% 14%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 16%;
+    --input: 0 0% 18%;
+    --ring: 345 100% 60%;
+    --elevated: 0 0% 10%;
+  }
+  .light {
+    --background: 0 0% 98%;
+    --foreground: 0 0% 7%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 7%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 7%;
+    --primary: 345 100% 55%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 94%;
+    --secondary-foreground: 0 0% 7%;
+    --muted: 0 0% 94%;
+    --muted-foreground: 240 4% 46%;
+    --accent: 0 0% 92%;
+    --accent-foreground: 0 0% 7%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 88%;
+    --input: 0 0% 88%;
+    --ring: 345 100% 55%;
+    --elevated: 0 0% 96%;
+  }
 }
 
 @layer base {
-    * {
-        @apply border-border;
-    }
-    body {
-        @apply bg-background text-foreground;
-    }
-    html, body, #root, .App {
-        min-height: 100dvh;
-    }
-    h1, h2, h3, h4, h5 {
-        font-family: 'Outfit', sans-serif;
-    }
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html,
+  body,
+  #root,
+  .App {
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5 {
+    font-family: "Outfit", sans-serif;
+  }
 }
 
 .font-display {
-    font-family: 'Outfit', sans-serif;
+  font-family: "Outfit", sans-serif;
 }
 .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+  font-family: "JetBrains Mono", monospace;
 }
 .font-apple-lyrics {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    -webkit-font-smoothing: antialiased;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "Outfit",
+    "Plus Jakarta Sans", system-ui, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
 }
 
-.scrollbar-hide::-webkit-scrollbar { display: none; }
-.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
 
-::-webkit-scrollbar { display: none; }
-html { -ms-overflow-style: none; scrollbar-width: none; overflow-y: scroll; }
+::-webkit-scrollbar {
+  display: none;
+}
+html {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  overflow-y: scroll;
+}
 
-::selection { background: hsl(var(--primary) / 0.3); color: hsl(var(--foreground)); }
+::selection {
+  background: hsl(var(--primary) / 0.3);
+  color: hsl(var(--foreground));
+}
 
 @layer base {
-    [data-debug-wrapper="true"] { display: contents !important; }
+  [data-debug-wrapper="true"] {
+    display: contents !important;
+  }
 }
 
 @keyframes bar-scale {
-    0%, 100% { transform: scaleY(0.35); }
-    50% { transform: scaleY(1); }
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 .eq-bar {
-    width: 3px;
-    background: hsl(var(--primary));
-    border-radius: 2px;
-    animation: bar-scale 0.9s ease-in-out infinite;
-    transform-origin: bottom;
+  width: 3px;
+  background: hsl(var(--primary));
+  border-radius: 2px;
+  animation: bar-scale 0.9s ease-in-out infinite;
+  transform-origin: bottom;
 }
 
 @keyframes aura-float-1 {
-    0% {
-        transform: translate3d(-12%, -8%, 0) rotate(0deg) scale(1.04);
-    }
-    33% {
-        transform: translate3d(14%, 10%, 0) rotate(110deg) scale(1.22);
-    }
-    66% {
-        transform: translate3d(-6%, 16%, 0) rotate(220deg) scale(1.12);
-    }
-    100% {
-        transform: translate3d(-12%, -8%, 0) rotate(360deg) scale(1.04);
-    }
+  0% {
+    transform: translate3d(-12%, -8%, 0) rotate(0deg) scale(1.04);
+  }
+  33% {
+    transform: translate3d(14%, 10%, 0) rotate(110deg) scale(1.22);
+  }
+  66% {
+    transform: translate3d(-6%, 16%, 0) rotate(220deg) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-12%, -8%, 0) rotate(360deg) scale(1.04);
+  }
 }
 @keyframes aura-float-2 {
-    0% {
-        transform: translate3d(10%, 12%, 0) rotate(360deg) scale(1.18);
-    }
-    33% {
-        transform: translate3d(-16%, -6%, 0) rotate(240deg) scale(0.96);
-    }
-    66% {
-        transform: translate3d(-4%, -16%, 0) rotate(120deg) scale(1.24);
-    }
-    100% {
-        transform: translate3d(10%, 12%, 0) rotate(0deg) scale(1.18);
-    }
+  0% {
+    transform: translate3d(10%, 12%, 0) rotate(360deg) scale(1.18);
+  }
+  33% {
+    transform: translate3d(-16%, -6%, 0) rotate(240deg) scale(0.96);
+  }
+  66% {
+    transform: translate3d(-4%, -16%, 0) rotate(120deg) scale(1.24);
+  }
+  100% {
+    transform: translate3d(10%, 12%, 0) rotate(0deg) scale(1.18);
+  }
 }
 @keyframes aura-float-3 {
-    0% {
-        transform: translate3d(-8%, 8%, 0) rotate(0deg) scale(1);
-    }
-    35% {
-        transform: translate3d(12%, -12%, 0) rotate(135deg) scale(1.28);
-    }
-    70% {
-        transform: translate3d(6%, 14%, 0) rotate(260deg) scale(0.95);
-    }
-    100% {
-        transform: translate3d(-8%, 8%, 0) rotate(360deg) scale(1);
-    }
+  0% {
+    transform: translate3d(-8%, 8%, 0) rotate(0deg) scale(1);
+  }
+  35% {
+    transform: translate3d(12%, -12%, 0) rotate(135deg) scale(1.28);
+  }
+  70% {
+    transform: translate3d(6%, 14%, 0) rotate(260deg) scale(0.95);
+  }
+  100% {
+    transform: translate3d(-8%, 8%, 0) rotate(360deg) scale(1);
+  }
 }
 @keyframes aura-swirl {
-    0% {
-        transform: rotate(0deg) scale(1.05);
-    }
-    50% {
-        transform: rotate(180deg) scale(1.25);
-    }
-    100% {
-        transform: rotate(360deg) scale(1.05);
-    }
+  0% {
+    transform: rotate(0deg) scale(1.05);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.25);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.05);
+  }
 }
 @keyframes ambient-sheen {
-    0%, 100% {
-        transform: translate3d(-6%, -5%, 0) rotate(-6deg) scale(1.08);
-    }
-    50% {
-        transform: translate3d(8%, 7%, 0) rotate(8deg) scale(1.2);
-    }
+  0%,
+  100% {
+    transform: translate3d(-6%, -5%, 0) rotate(-6deg) scale(1.08);
+  }
+  50% {
+    transform: translate3d(8%, 7%, 0) rotate(8deg) scale(1.2);
+  }
 }
 
 .animate-aura-1 {
-    animation: aura-float-1 15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-    will-change: transform;
+  animation: aura-float-1 15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
 }
 .animate-aura-2 {
-    animation: aura-float-2 19s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-    will-change: transform;
+  animation: aura-float-2 19s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
 }
 .animate-aura-3 {
-    animation: aura-float-3 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-    will-change: transform;
+  animation: aura-float-3 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
 }
 .animate-aura-swirl {
-    animation: aura-swirl 22s linear infinite;
-    will-change: transform;
+  animation: aura-swirl 22s linear infinite;
+  will-change: transform;
 }
 .animate-ambient-sheen {
-    animation: ambient-sheen 16s ease-in-out infinite;
-    will-change: transform;
+  animation: ambient-sheen 16s ease-in-out infinite;
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .animate-aura-1,
-    .animate-aura-2,
-    .animate-aura-3,
-    .animate-aura-swirl,
-    .animate-ambient-sheen {
-        animation: none;
-    }
+  .animate-aura-1,
+  .animate-aura-2,
+  .animate-aura-3,
+  .animate-aura-swirl,
+  .animate-ambient-sheen {
+    animation: none;
+  }
 }
-
 
 body.av-now-playing [data-testid="music-player"],
 body.av-now-playing [data-testid="mobile-nav"] {
-    visibility: hidden;
-    pointer-events: none;
+  visibility: hidden;
+  pointer-events: none;
 }

@@ -1,0 +1,727 @@
+import { Router, Response } from "express";
+import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
+import { db } from "../db/index.js";
+import {
+  favorites,
+  playlists,
+  playlistTracks,
+  songs,
+  listeningHistory,
+  userSettings,
+  userUploads,
+} from "../db/schema.js";
+import { eq, and, desc, asc, sql } from "drizzle-orm";
+import { v4 as uuidv4 } from "uuid";
+import multer from "multer";
+import path from "path";
+import { getUploadsPath, streamLocalFile } from "../services/storage.service.js";
+
+const router = Router();
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, getUploadsPath()),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || ".mp3";
+    cb(null, `audio_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
+  },
+});
+const uploadAudio = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 } }); // 50MB max
+
+// ==================== 1. FAVORITES ====================
+router.get("/favorites", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.userId;
+    const favs = await db.query.favorites.findMany({
+      where: eq(favorites.userId, userId),
+      orderBy: [desc(favorites.addedAt)],
+      with: { song: true },
+    });
+    return res.json(favs.map((f) => ({ ...f.song, added_at: f.addedAt })));
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.post(
+  "/favorites/toggle",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.user!.userId;
+      const songData = req.body;
+      if (!songData?.id) {
+        return res.status(400).json({ detail: "Missing song data" });
+      }
+
+      // Ensure canonical song exists
+      await db
+        .insert(songs)
+        .values({
+          id: songData.id,
+          title: songData.title || "Untitled",
+          artist: songData.artist || "Unknown Artist",
+          album: songData.album || "",
+          coverUrl: songData.coverUrl || "",
+          audioUrl: songData.audioUrl || "",
+          duration: songData.duration || 0,
+          genre: songData.genre || "",
+          source: songData.source || "itunes",
+          playbackMode: songData.playbackMode || "resolver",
+        })
+        .onConflictDoNothing();
+
+      const existing = await db.query.favorites.findFirst({
+        where: and(eq(favorites.userId, userId), eq(favorites.songId, songData.id)),
+      });
+
+      if (existing) {
+        await db
+          .delete(favorites)
+          .where(and(eq(favorites.userId, userId), eq(favorites.songId, songData.id)));
+        return res.json({ favorited: false, is_favorite: false });
+      } else {
+        await db.insert(favorites).values({
+          userId,
+          songId: songData.id,
+          addedAt: new Date(),
+        });
+        return res.json({ favorited: true, is_favorite: true });
+      }
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+router.post("/favorites", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.userId;
+    const songData = req.body.song || req.body;
+    if (!songData?.id) return res.status(400).json({ detail: "Missing song data" });
+
+    await db
+      .insert(songs)
+      .values({
+        id: songData.id,
+        title: songData.title || "Untitled",
+        artist: songData.artist || "Unknown Artist",
+        album: songData.album || "",
+        coverUrl: songData.coverUrl || "",
+        audioUrl: songData.audioUrl || "",
+        duration: songData.duration || 0,
+        genre: songData.genre || "",
+        source: songData.source || "itunes",
+        playbackMode: songData.playbackMode || "resolver",
+      })
+      .onConflictDoNothing();
+
+    await db
+      .insert(favorites)
+      .values({
+        userId,
+        songId: songData.id,
+        addedAt: new Date(),
+      })
+      .onConflictDoNothing();
+
+    return res.json({ favorited: true });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.delete(
+  "/favorites/:id",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.user!.userId;
+      const id = String(req.params.id);
+      await db.delete(favorites).where(and(eq(favorites.userId, userId), eq(favorites.songId, id)));
+      return res.json({ favorited: false });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+// ==================== 2. PLAYLISTS ====================
+router.get("/playlists", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userPlaylists = await db.query.playlists.findMany({
+      where: eq(playlists.userId, req.user!.userId),
+      orderBy: [desc(playlists.createdAt)],
+      with: {
+        tracks: {
+          orderBy: [asc(playlistTracks.trackOrder)],
+          with: { song: true },
+        },
+      },
+    });
+
+    const formatted = userPlaylists.map((p) => ({
+      id: p.id,
+      user_id: p.userId,
+      name: p.name,
+      description: p.description,
+      cover_url: p.coverUrl,
+      is_public: p.isPublic,
+      created_at: p.createdAt,
+      updated_at: p.updatedAt,
+      songs: p.tracks.map((t) => t.song),
+      song_count: p.tracks.length,
+    }));
+
+    return res.json(formatted);
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.post("/playlists", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { name, description } = req.body;
+    if (!name?.trim()) return res.status(400).json({ detail: "Playlist name is required" });
+
+    const newId = uuidv4();
+    const [created] = await db
+      .insert(playlists)
+      .values({
+        id: newId,
+        userId: req.user!.userId,
+        name: name.trim(),
+        description: description || "",
+        coverUrl: "",
+      })
+      .returning();
+
+    return res.status(201).json({
+      ...created,
+      user_id: created.userId,
+      songs: [],
+      song_count: 0,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+const formatPlaylistWithTracks = (p: any) => ({
+  id: p.id,
+  user_id: p.userId,
+  name: p.name,
+  description: p.description,
+  cover_url: p.coverUrl,
+  is_public: p.isPublic,
+  created_at: p.createdAt,
+  updated_at: p.updatedAt,
+  songs: (p.tracks || []).map((t: any) => t.song),
+  song_count: (p.tracks || []).length,
+  success: true,
+});
+
+const getFormattedPlaylist = async (pid: string) => {
+  const p = await db.query.playlists.findFirst({
+    where: eq(playlists.id, pid),
+    with: {
+      tracks: {
+        orderBy: [asc(playlistTracks.trackOrder)],
+        with: { song: true },
+      },
+    },
+  });
+  if (!p) return null;
+  return formatPlaylistWithTracks(p);
+};
+
+router.get(
+  "/playlists/:pid",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const formatted = await getFormattedPlaylist(String(req.params.pid));
+      if (!formatted) return res.status(404).json({ detail: "Playlist not found" });
+      return res.json(formatted);
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+router.put(
+  "/playlists/:pid",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { name, description } = req.body;
+      const [updated] = await db
+        .update(playlists)
+        .set({
+          name: name || undefined,
+          description: description !== undefined ? description : undefined,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(eq(playlists.id, String(req.params.pid)), eq(playlists.userId, req.user!.userId))
+        )
+        .returning();
+
+      if (!updated) return res.status(404).json({ detail: "Playlist not found or unauthorized" });
+      const formatted = await getFormattedPlaylist(String(req.params.pid));
+      return res.json(formatted || updated);
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+router.delete(
+  "/playlists/:pid",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const [deleted] = await db
+        .delete(playlists)
+        .where(
+          and(eq(playlists.id, String(req.params.pid)), eq(playlists.userId, req.user!.userId))
+        )
+        .returning();
+
+      if (!deleted) return res.status(404).json({ detail: "Playlist not found or unauthorized" });
+      return res.json({ success: true, message: "Playlist deleted" });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+// Add song to playlist (support both /songs and /tracks)
+const addSongToPlaylist = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const pid = String(req.params.pid);
+    const songData = req.body;
+    if (!songData?.id) return res.status(400).json({ detail: "Song data is required" });
+
+    await db.transaction(async (tx) => {
+      // 1. Ensure canonical song
+      await tx
+        .insert(songs)
+        .values({
+          id: songData.id,
+          title: songData.title || "Untitled",
+          artist: songData.artist || "Unknown Artist",
+          album: songData.album || "",
+          coverUrl: songData.coverUrl || "",
+          audioUrl: songData.audioUrl || "",
+          duration: songData.duration || 0,
+          genre: songData.genre || "",
+          source: songData.source || "itunes",
+          playbackMode: songData.playbackMode || "resolver",
+        })
+        .onConflictDoNothing();
+
+      // 2. Count existing tracks for next order
+      const currentTracks = await tx.query.playlistTracks.findMany({
+        where: eq(playlistTracks.playlistId, pid),
+      });
+
+      // 3. Add to junction
+      await tx
+        .insert(playlistTracks)
+        .values({
+          id: `pt_${pid}_${songData.id}_${Date.now()}`,
+          playlistId: pid,
+          songId: songData.id,
+          trackOrder: currentTracks.length,
+        })
+        .onConflictDoNothing();
+
+      // 4. Update playlist coverUrl if currently empty and song has coverUrl
+      if (songData.coverUrl && currentTracks.length === 0) {
+        await tx
+          .update(playlists)
+          .set({ coverUrl: songData.coverUrl, updatedAt: new Date() })
+          .where(eq(playlists.id, pid));
+      }
+    });
+
+    const updated = await getFormattedPlaylist(pid);
+    return res.json(updated || { success: true });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+};
+router.post("/playlists/:pid/songs", authenticateToken, addSongToPlaylist);
+router.post("/playlists/:pid/tracks", authenticateToken, addSongToPlaylist);
+
+// Remove song from playlist (support both /songs/:song_id and /tracks/:song_id)
+const removeSongFromPlaylist = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const pid = String(req.params.pid);
+    const song_id = String(req.params.song_id);
+    await db
+      .delete(playlistTracks)
+      .where(and(eq(playlistTracks.playlistId, pid), eq(playlistTracks.songId, song_id)));
+    const updated = await getFormattedPlaylist(pid);
+    return res.json(updated || { success: true });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+};
+router.delete("/playlists/:pid/songs/:song_id", authenticateToken, removeSongFromPlaylist);
+router.delete("/playlists/:pid/tracks/:song_id", authenticateToken, removeSongFromPlaylist);
+
+// Reorder playlist tracks
+router.put(
+  "/playlists/:pid/reorder",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const pid = String(req.params.pid);
+      const { order } = req.body; // array of song_ids in order
+      if (!Array.isArray(order)) return res.status(400).json({ detail: "Order array required" });
+
+      await db.transaction(async (tx) => {
+        for (let i = 0; i < order.length; i++) {
+          await tx
+            .update(playlistTracks)
+            .set({ trackOrder: i })
+            .where(and(eq(playlistTracks.playlistId, pid), eq(playlistTracks.songId, order[i])));
+        }
+      });
+
+      const updated = await getFormattedPlaylist(pid);
+      return res.json(updated || { success: true });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+// ==================== 3. LISTENING HISTORY & STATS ====================
+router.get("/history", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const entries = await db.query.listeningHistory.findMany({
+      where: eq(listeningHistory.userId, req.user!.userId),
+      orderBy: [desc(listeningHistory.playedAt)],
+      limit: 200,
+      with: { song: true },
+    });
+    return res.json(
+      entries.map((e) => ({
+        id: e.id,
+        user_id: e.userId,
+        played_at: e.playedAt,
+        song: e.song,
+      }))
+    );
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.post("/history", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const songData = req.body?.song || req.body;
+    if (!songData?.id) return res.status(400).json({ detail: "Song required" });
+
+    await db
+      .insert(songs)
+      .values({
+        id: songData.id,
+        title: songData.title || "Untitled",
+        artist: songData.artist || "Unknown Artist",
+        album: songData.album || "",
+        coverUrl: songData.coverUrl || "",
+        audioUrl: songData.audioUrl || "",
+        duration: songData.duration || 0,
+        genre: songData.genre || "",
+        source: songData.source || "itunes",
+      })
+      .onConflictDoNothing();
+
+    const [entry] = await db
+      .insert(listeningHistory)
+      .values({
+        id: uuidv4(),
+        userId: req.user!.userId,
+        songId: songData.id,
+        playedAt: new Date(),
+      })
+      .returning();
+
+    return res.status(201).json(entry);
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.delete(
+  "/history/:entry_id",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      await db
+        .delete(listeningHistory)
+        .where(
+          and(
+            eq(listeningHistory.id, String(req.params.entry_id)),
+            eq(listeningHistory.userId, req.user!.userId)
+          )
+        );
+      return res.json({ success: true });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+router.delete("/history", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.delete(listeningHistory).where(eq(listeningHistory.userId, req.user!.userId));
+    return res.json({ success: true, message: "History cleared" });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.get("/stats", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.userId;
+    const historyEntries = await db.query.listeningHistory.findMany({
+      where: eq(listeningHistory.userId, userId),
+      with: { song: true },
+    });
+
+    const artistCounts: Record<string, number> = {};
+    const trackCounts: Record<string, { count: number; song: any }> = {};
+
+    for (const h of historyEntries) {
+      if (!h.song) continue;
+      artistCounts[h.song.artist] = (artistCounts[h.song.artist] || 0) + 1;
+      if (!trackCounts[h.song.id]) {
+        trackCounts[h.song.id] = { count: 0, song: h.song };
+      }
+      trackCounts[h.song.id].count += 1;
+    }
+
+    const topArtists = Object.entries(artistCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([artist, plays]) => ({ artist, name: artist, plays, count: plays }));
+
+    const topSongs = Object.values(trackCounts)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((item) => ({ ...item.song, plays: item.count }));
+
+    return res.json({
+      total_plays: historyEntries.length,
+      top_artists: topArtists,
+      top_songs: topSongs,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+// ==================== 4. SETTINGS ====================
+router.get("/settings", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const settings = await db.query.userSettings.findFirst({
+      where: eq(userSettings.userId, req.user!.userId),
+    });
+    return res.json(
+      settings || {
+        theme: "dark",
+        autoplay: true,
+        crossfade: false,
+        audioQuality: "high",
+        saveHistory: true,
+        personalized: true,
+        notifications: true,
+        language: "en",
+      }
+    );
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.put("/settings", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawUpdates = req.body || {};
+    const updates: Record<string, any> = {};
+    if (rawUpdates.theme !== undefined) updates.theme = String(rawUpdates.theme);
+    if (rawUpdates.audioQuality !== undefined)
+      updates.audioQuality = String(rawUpdates.audioQuality);
+    if (rawUpdates.language !== undefined) updates.language = String(rawUpdates.language);
+    if (rawUpdates.autoplay !== undefined) updates.autoplay = Boolean(rawUpdates.autoplay);
+    if (rawUpdates.crossfade !== undefined) updates.crossfade = Boolean(rawUpdates.crossfade);
+    if (rawUpdates.saveHistory !== undefined) updates.saveHistory = Boolean(rawUpdates.saveHistory);
+    if (rawUpdates.personalized !== undefined)
+      updates.personalized = Boolean(rawUpdates.personalized);
+    if (rawUpdates.notifications !== undefined)
+      updates.notifications = Boolean(rawUpdates.notifications);
+
+    const userId = req.user!.userId;
+
+    const [updated] = await db
+      .insert(userSettings)
+      .values({
+        id: `set_${userId}`,
+        userId,
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: userSettings.userId,
+        set: { ...updates, updatedAt: new Date() },
+      })
+      .returning();
+
+    return res.json(updated);
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+// ==================== 5. USER UPLOADS & AUDIO STREAMING ====================
+const uploadMiddleware = (req: any, res: any, next: any) => {
+  uploadAudio.any()(req, res, (err) => {
+    if (err) return next(err);
+    if (!req.file && Array.isArray(req.files) && req.files.length > 0) {
+      req.file = req.files.find(
+        (f: any) => f.fieldname === "file" || f.fieldname === "audio" || (f.mimetype && f.mimetype.startsWith("audio/"))
+      ) || req.files[0];
+    }
+    next();
+  });
+};
+
+// ==================== 5. UPLOADS ====================
+router.post(
+  "/upload",
+  authenticateToken,
+  uploadMiddleware,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.file) return res.status(400).json({ detail: "Audio file is required" });
+
+      // Enforce upload limit for Free tier (max 3 custom tracks)
+      const isPro = req.user?.isPro || req.user?.plan === "premium";
+      if (!isPro) {
+        const existingUploads = await db.query.userUploads.findMany({
+          where: and(eq(userUploads.userId, req.user!.userId), eq(userUploads.isDeleted, false)),
+        });
+        if (existingUploads.length >= 3) {
+          try {
+            if (req.file.path) {
+              const fs = await import("fs");
+              if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            }
+          } catch (_) {}
+          return res.status(403).json({
+            detail: "Free plan is limited to 3 custom uploads. Upgrade to AuraVibe PRO for unlimited cloud storage and uploads!",
+            code: "UPGRADE_REQUIRED",
+          });
+        }
+      }
+
+      const title = (req.body.title || req.file.originalname.replace(/\.[^/.]+$/, "")).trim();
+      const artist = (req.body.artist || req.user!.name || "My Uploads").trim();
+      const songId = `upload_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+      const streamUrl = `/api/files/${req.file.filename}`;
+
+      // 1. Insert into canonical songs catalog
+      await db.insert(songs).values({
+        id: songId,
+        title,
+        artist,
+        coverUrl: "",
+        audioUrl: streamUrl,
+        source: "upload",
+        playbackMode: "direct",
+        availability: "direct",
+      });
+
+      // 2. Insert into user_uploads
+      const [uploadDoc] = await db
+        .insert(userUploads)
+        .values({
+          id: songId,
+          userId: req.user!.userId,
+          filename: req.file.filename,
+          title,
+          artist,
+          mimeType: req.file.mimetype || "audio/mpeg",
+          storagePath: req.file.path,
+        })
+        .returning();
+
+      return res.status(201).json({
+        id: songId,
+        title,
+        artist,
+        audioUrl: streamUrl,
+        source: "upload",
+        playbackMode: "direct",
+      });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+router.get("/uploads", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const list = await db.query.userUploads.findMany({
+      where: and(eq(userUploads.userId, req.user!.userId), eq(userUploads.isDeleted, false)),
+      orderBy: [desc(userUploads.createdAt)],
+    });
+
+    const formatted = list.map((u) => ({
+      id: u.id,
+      title: u.title,
+      artist: u.artist,
+      audioUrl: `/api/files/${u.filename}`,
+      coverUrl: "",
+      source: "upload",
+      playbackMode: "direct",
+      duration: u.duration,
+      createdAt: u.createdAt,
+    }));
+
+    return res.json(formatted);
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.delete(
+  "/uploads/:song_id",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      await db
+        .update(userUploads)
+        .set({ isDeleted: true })
+        .where(
+          and(
+            eq(userUploads.id, String(req.params.song_id)),
+            eq(userUploads.userId, req.user!.userId)
+          )
+        );
+      return res.json({ success: true, message: "Upload removed" });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+// Stream uploaded audio/avatar files with HTTP range request support
+router.get("/files/:path", (req, res) => {
+  streamLocalFile(req.params.path, req, res);
+});
+
+export default router;

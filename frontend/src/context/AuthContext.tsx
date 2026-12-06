@@ -1,0 +1,160 @@
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  ReactNode,
+} from "react";
+import { api } from "@/lib/api";
+import { User } from "@/types/api";
+import { signInWithGooglePopup, firebaseSignOut, isFirebaseConfigured } from "@/lib/firebase";
+
+export interface AuthContextType {
+  user: User | null;
+  setUser: React.Dispatch<React.SetStateAction<User | null>>;
+  loading: boolean;
+  checkAuth: () => Promise<void>;
+  logout: () => Promise<void>;
+  loginWithPopup: () => Promise<boolean>;
+  loginWithGoogleCredential: (credential: string) => Promise<boolean>;
+  authUrl: (mode?: string) => string;
+  switchAccount: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return context;
+};
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const u = localStorage.getItem("av_user_cache");
+      return u ? JSON.parse(u) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [loading, setLoading] = useState<boolean>(!user && !!localStorage.getItem("av_token"));
+
+  const checkAuth = useCallback(async () => {
+    try {
+      const res = await api.get<User>("/auth/me");
+      setUser(res.data);
+      try {
+        localStorage.setItem("av_user_cache", JSON.stringify(res.data));
+      } catch {}
+    } catch {
+      setUser(null);
+      localStorage.removeItem("av_user_cache");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    checkAuth();
+  }, [checkAuth]);
+
+  const loginWithGoogleCredential = useCallback(async (credential: string): Promise<boolean> => {
+    try {
+      const res = await api.post("/auth/google", { credential });
+      if (res.data?.session_token) {
+        localStorage.setItem("av_token", res.data.session_token);
+      }
+      setUser(res.data);
+      try {
+        localStorage.setItem("av_user_cache", JSON.stringify(res.data));
+      } catch {}
+      return true;
+    } catch (error) {
+      console.error("Google sign in error:", error);
+      return false;
+    }
+  }, []);
+
+  const loginWithPopup = useCallback(async (): Promise<boolean> => {
+    try {
+      if (isFirebaseConfigured) {
+        // 1. Authenticate with Firebase Google Popup
+        const { idToken } = await signInWithGooglePopup();
+
+        // 2. Send verified ID Token to backend to establish session and sync PostgreSQL profile
+        const res = await api.post("/auth/google", { idToken });
+        if (res.data?.session_token) {
+          localStorage.setItem("av_token", res.data.session_token);
+        }
+        setUser(res.data);
+        try {
+          localStorage.setItem("av_user_cache", JSON.stringify(res.data));
+        } catch {}
+        return true;
+      } else {
+        // Fallback for dev mode when Firebase credentials are not yet populated
+        const res = await api.post("/auth/session", { token: "demo_google_session" });
+        if (res.data?.session_token) {
+          localStorage.setItem("av_token", res.data.session_token);
+        }
+        setUser(res.data);
+        try {
+          localStorage.setItem("av_user_cache", JSON.stringify(res.data));
+        } catch {}
+        return true;
+      }
+    } catch (error: any) {
+      if (
+        error?.code === "auth/popup-closed-by-user" ||
+        error?.code === "auth/cancelled-popup-request"
+      ) {
+        console.info("Google Sign-In popup closed by user.");
+        return false;
+      }
+      console.error("Login error:", error);
+      return false;
+    }
+  }, []);
+
+  const authUrl = useCallback((mode = "signin") => {
+    return window.location.origin + "/login";
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch {}
+    await firebaseSignOut();
+    localStorage.removeItem("av_token");
+    localStorage.removeItem("av_user_cache");
+    setUser(null);
+  }, []);
+
+  const switchAccount = useCallback(async () => {
+    await logout();
+    await loginWithPopup();
+  }, [logout, loginWithPopup]);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        setUser,
+        loading,
+        checkAuth,
+        logout,
+        loginWithPopup,
+        loginWithGoogleCredential,
+        authUrl,
+        switchAccount,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
