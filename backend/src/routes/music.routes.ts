@@ -28,11 +28,13 @@ const router = Router();
 const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
 
 function setPublicCatalogCacheHeaders(res: any, refresh: boolean) {
-  res.setHeader("Vary", "Accept-Encoding, X-Client-Timezone, CF-IPCountry, X-Vercel-IP-Country");
+  res.vary("Origin");
+  res.vary("Accept-Encoding");
+  res.vary("X-Client-Timezone");
   if (refresh) {
     res.setHeader("Cache-Control", "no-store");
   } else {
-    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=300");
   }
 }
 
