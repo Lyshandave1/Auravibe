@@ -1,5 +1,5 @@
 import { db } from "./index.js";
-import { genres, categories, featuredSlides, topArtistsCache } from "./schema.js";
+import { genres, categories, featuredSlides } from "./schema.js";
 import { eq, sql } from "drizzle-orm";
 import axios from "axios";
 import { v4 as uuidv4 } from "uuid";
@@ -25,7 +25,7 @@ const CATEGORY_CATALOG = [
   { name: "Original Pilipino Music", description: "OPM chartbusters, acoustic ballads, and Manila sound", color: "from-amber-500 via-orange-600 to-red-600", order: 3 },
   { name: "Alternative", description: "Independent creators, guitar riffs, and indie vibes", color: "from-emerald-600 via-teal-600 to-cyan-700", order: 4 },
   { name: "Hip-Hop/Rap", description: "The most impactful bars, beats, and cultural anthems", color: "from-orange-600 via-red-700 to-rose-900", order: 5 },
-  { name: "R&B", description: "Silky vocals, classic soul, and modern urban rhythm", color: "from-purple-600 via-indigo-700 to-blue-800", colorClass: "from-purple-600 via-indigo-700 to-blue-800", order: 6 },
+  { name: "R&B", description: "Silky vocals, classic soul, and modern urban rhythm", color: "from-purple-600 via-indigo-700 to-blue-800", order: 6 },
   { name: "Rock", description: "Stadium roar, driving drums, and blistering electric solos", color: "from-red-700 via-stone-800 to-zinc-900", order: 7 },
   { name: "Film, TV & Stage", description: "Cinematic scores, soundtracks, and Broadway anthems", color: "from-blue-600 via-indigo-800 to-violet-950", order: 8 },
   { name: "Charts", description: "Top 100 global trending rankings and viral songs", color: "from-cyan-600 via-blue-700 to-indigo-800", order: 9 },
@@ -386,6 +386,15 @@ export async function seedInitialData() {
       });
   }
 
+  // Enrich missing dynamic artwork asynchronously in the background so server startup is instantaneous
+  void enrichDynamicCatalogArtwork().catch((err) =>
+    console.warn("Background catalog artwork enrichment warning:", err?.message)
+  );
+
+  console.log("Default seeds populated successfully.");
+}
+
+async function enrichDynamicCatalogArtwork() {
   // Ensure all categories have dynamic artwork from the live API without waiting for clicks
   for (const c of CATEGORY_CATALOG) {
     const existing = await db.query.categories.findFirst({
@@ -402,7 +411,7 @@ export async function seedInitialData() {
         else if (clean === "pop") genreTerm = "pop hits";
 
         const res = await axios.get("https://itunes.apple.com/search", {
-          params: { term: genreTerm, media: "music", entity: "song", limit: 1 },
+          params: { term: genreTerm, country: "PH", media: "music", entity: "song", limit: 1 },
           timeout: 4000,
         });
         const top = res.data?.results?.[0];
@@ -428,7 +437,7 @@ export async function seedInitialData() {
     if (!existing || !existing.coverUrl || existing.coverUrl.includes("unsplash.com")) {
       try {
         const res = await axios.get("https://itunes.apple.com/search", {
-          params: { term: `${g.name} hits`, media: "music", entity: "song", limit: 1 },
+          params: { term: `${g.name} hits`, country: "PH", media: "music", entity: "song", limit: 1 },
           timeout: 4000,
         });
         const top = res.data?.results?.[0];
@@ -447,9 +456,15 @@ export async function seedInitialData() {
 
   // Dynamically Seed Featured Slides from live Apple iTunes API (zero hardcoded images)
   for (const f of FEATURED_SLIDE_BLUEPRINTS) {
+    const existingSlide = await db.query.featuredSlides.findFirst({
+      where: eq(featuredSlides.id, f.id),
+    });
+    if (existingSlide && existingSlide.imageUrl && !existingSlide.imageUrl.includes("unsplash.com")) {
+      continue;
+    }
     try {
       const res = await axios.get("https://itunes.apple.com/search", {
-        params: { term: f.query, media: "music", entity: "song", limit: 1 },
+        params: { term: f.query, country: "PH", media: "music", entity: "song", limit: 1 },
         timeout: 4000,
       });
       const top = res.data?.results?.[0];
@@ -492,50 +507,6 @@ export async function seedInitialData() {
       console.warn(`Dynamic slide fetch warning for ${f.id}:`, err?.message);
     }
   }
-
-  // Dynamically Seed Top Artists Cache from live Apple iTunes API (zero hardcoded images)
-  try {
-    const res = await axios.get("https://itunes.apple.com/search", {
-      params: { term: "top hits", media: "music", entity: "song", limit: 40 },
-      timeout: 4000,
-    });
-    const songs = res.data?.results || [];
-    const seenArtists = new Set<string>();
-    const dynamicArtists: Array<{ name: string; image: string; genre: string }> = [];
-
-    for (const s of songs) {
-      if (s.artistName && !seenArtists.has(s.artistName.toLowerCase())) {
-        seenArtists.add(s.artistName.toLowerCase());
-        const image = (s.artworkUrl100 || "")
-          .replace("100x100bb.jpg", "600x600bb.jpg")
-          .replace("100x100bb.png", "600x600bb.png");
-        dynamicArtists.push({
-          name: s.artistName,
-          image,
-          genre: s.primaryGenreName || "Music",
-        });
-        if (dynamicArtists.length >= 10) break;
-      }
-    }
-
-    if (dynamicArtists.length > 0) {
-      await db
-        .insert(topArtistsCache)
-        .values({
-          id: "top_artists",
-          artists: dynamicArtists,
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: topArtistsCache.id,
-          set: { artists: dynamicArtists, updatedAt: new Date() },
-        });
-    }
-  } catch (err: any) {
-    console.warn("Dynamic top artists seed warning:", err?.message);
-  }
-
-  console.log("Default seeds populated successfully.");
 }
 
 if (process.argv[1]?.includes("seed")) {

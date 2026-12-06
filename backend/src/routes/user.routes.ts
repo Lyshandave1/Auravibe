@@ -11,7 +11,7 @@ import {
   userUploads,
   followedArtists,
 } from "../db/schema.js";
-import { eq, and, desc, asc } from "drizzle-orm";
+import { eq, and, desc, asc, inArray } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import multer from "multer";
 import path from "path";
@@ -29,10 +29,18 @@ const ALLOWED_AUDIO_EXTS = new Set([
   ".webm",
 ]);
 
+const ALLOWED_COVER_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, getUploadsPath()),
   filename: (_req, file, cb) => {
     const rawExt = path.extname(file.originalname).toLowerCase();
+    const isCover = file.fieldname === "cover" || file.mimetype.startsWith("image/");
+    if (isCover) {
+      const ext = ALLOWED_COVER_EXTS.has(rawExt) ? rawExt : ".jpg";
+      cb(null, `cover_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
+      return;
+    }
     const ext = ALLOWED_AUDIO_EXTS.has(rawExt) ? rawExt : ".mp3";
     cb(null, `audio_${Date.now()}_${Math.random().toString(36).substring(2)}${ext}`);
   },
@@ -42,6 +50,14 @@ const uploadAudio = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
+    if (file.fieldname === "cover") {
+      const isImageMime = file.mimetype.startsWith("image/");
+      if (!ALLOWED_COVER_EXTS.has(ext) || !isImageMime) {
+        return cb(new Error("Only valid cover images (.jpg, .png, .webp, .gif) are allowed"));
+      }
+      cb(null, true);
+      return;
+    }
     const isAudioMime =
       file.mimetype.startsWith("audio/") ||
       file.mimetype === "video/mp4" ||
@@ -204,12 +220,16 @@ router.post(
         return res.status(400).json({ detail: "Missing artist name" });
       }
 
-      const existing = await db.query.followedArtists.findFirst({
-        where: and(
-          eq(followedArtists.userId, userId),
-          eq(followedArtists.artistName, targetName)
-        ),
+      const normalizeFollowKey = (s: string) =>
+        (s || "").toLowerCase().trim().replace(/[-_.'’`\s]/g, "");
+      const targetKey = normalizeFollowKey(targetName);
+
+      const userFollows = await db.query.followedArtists.findMany({
+        where: eq(followedArtists.userId, userId),
       });
+      const existing = userFollows.find(
+        (a) => normalizeFollowKey(a.artistName) === targetKey
+      );
 
       if (existing) {
         await db
@@ -217,7 +237,7 @@ router.post(
           .where(
             and(
               eq(followedArtists.userId, userId),
-              eq(followedArtists.artistName, targetName)
+              eq(followedArtists.id, existing.id)
             )
           );
         return res.json({ following: false, artistName: targetName });
@@ -573,6 +593,7 @@ router.post("/history", authenticateToken, async (req: AuthenticatedRequest, res
       })
       .returning();
 
+    invalidateUserStatsCache(req.user!.userId);
     return res.status(201).json(entry);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -592,6 +613,7 @@ router.delete(
             eq(listeningHistory.userId, req.user!.userId)
           )
         );
+      invalidateUserStatsCache(req.user!.userId);
       return res.json({ success: true });
     } catch (error: any) {
       return res.status(500).json({ detail: error.message });
@@ -602,6 +624,7 @@ router.delete(
 router.delete("/history", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     await db.delete(listeningHistory).where(eq(listeningHistory.userId, req.user!.userId));
+    invalidateUserStatsCache(req.user!.userId);
     return res.json({ success: true, message: "History cleared" });
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -732,11 +755,19 @@ router.put("/settings", authenticateToken, async (req: AuthenticatedRequest, res
 const uploadMiddleware = (req: any, res: any, next: any) => {
   uploadAudio.any()(req, res, (err) => {
     if (err) return next(err);
-    if (!req.file && Array.isArray(req.files) && req.files.length > 0) {
-      req.file = req.files.find(
-        (f: any) => f.fieldname === "file" || f.fieldname === "audio" || (f.mimetype && f.mimetype.startsWith("audio/"))
-      ) || req.files[0];
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (!req.file && files.length > 0) {
+      req.file =
+        files.find(
+          (f: any) =>
+            f.fieldname === "audio" ||
+            f.fieldname === "file" ||
+            (f.mimetype && f.mimetype.startsWith("audio/"))
+        ) || files.find((f: any) => f.fieldname !== "cover");
     }
+    req.coverFile = files.find(
+      (f: any) => f.fieldname === "cover" || (f.mimetype && f.mimetype.startsWith("image/"))
+    );
     next();
   });
 };
@@ -748,6 +779,7 @@ router.post(
   uploadMiddleware,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const coverFile = (req as any).coverFile;
       if (!req.file) return res.status(400).json({ detail: "Audio file is required" });
 
       // Enforce upload limit for Free tier (max 3 custom tracks)
@@ -758,11 +790,10 @@ router.post(
         });
         if (existingUploads.length >= 3) {
           try {
-            if (req.file.path) {
-              const fs = await import("fs");
-              if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-            }
-          } catch (_) {}
+            const fs = await import("fs");
+            if (req.file.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            if (coverFile?.path && fs.existsSync(coverFile.path)) fs.unlinkSync(coverFile.path);
+          } catch {}
           return res.status(403).json({
             detail: "Free plan is limited to 3 custom uploads. Upgrade to AuraVibe PRO for unlimited cloud storage and uploads!",
             code: "UPGRADE_REQUIRED",
@@ -772,6 +803,11 @@ router.post(
 
       const title = (req.body.title || req.file.originalname.replace(/\.[^/.]+$/, "")).trim();
       const artist = (req.body.artist || req.user!.name || "My Uploads").trim();
+      const album = (req.body.album || "").trim();
+      const genre = (req.body.genre || "").trim();
+      const lyrics = (req.body.lyrics || "").trim();
+      const parsedDuration = Math.max(0, parseInt(String(req.body.duration || "0"), 10) || 0);
+      const coverUrl = coverFile?.filename ? `/api/files/${coverFile.filename}` : "";
       const songId = `upload_${Date.now()}_${Math.random().toString(36).substring(2)}`;
       const streamUrl = `/api/files/${req.file.filename}`;
 
@@ -780,8 +816,12 @@ router.post(
         id: songId,
         title,
         artist,
-        coverUrl: "",
+        album,
+        coverUrl,
         audioUrl: streamUrl,
+        duration: parsedDuration,
+        genre,
+        lyrics,
         source: "upload",
         playbackMode: "direct",
         availability: "direct",
@@ -796,6 +836,8 @@ router.post(
           filename: req.file.filename,
           title,
           artist,
+          album,
+          duration: parsedDuration,
           mimeType: req.file.mimetype || "audio/mpeg",
           storagePath: req.file.path,
         })
@@ -805,7 +847,12 @@ router.post(
         id: songId,
         title,
         artist,
+        album,
+        genre,
+        lyrics,
+        coverUrl,
         audioUrl: streamUrl,
+        duration: parsedDuration,
         source: "upload",
         playbackMode: "direct",
       });
@@ -822,17 +869,39 @@ router.get("/uploads", authenticateToken, async (req: AuthenticatedRequest, res:
       orderBy: [desc(userUploads.createdAt)],
     });
 
-    const formatted = list.map((u) => ({
-      id: u.id,
-      title: u.title,
-      artist: u.artist,
-      audioUrl: `/api/files/${u.filename}`,
-      coverUrl: "",
-      source: "upload",
-      playbackMode: "direct",
-      duration: u.duration,
-      createdAt: u.createdAt,
-    }));
+    const songIds = list.map((u) => u.id);
+    const songMetaMap = new Map<string, { coverUrl: string; album: string; genre: string; lyrics: string }>();
+    if (songIds.length > 0) {
+      const linkedSongs = await db.query.songs.findMany({
+        where: inArray(songs.id, songIds),
+      });
+      for (const s of linkedSongs) {
+        songMetaMap.set(s.id, {
+          coverUrl: s.coverUrl || "",
+          album: s.album || "",
+          genre: s.genre || "",
+          lyrics: s.lyrics || "",
+        });
+      }
+    }
+
+    const formatted = list.map((u) => {
+      const meta = songMetaMap.get(u.id);
+      return {
+        id: u.id,
+        title: u.title,
+        artist: u.artist,
+        album: meta?.album || u.album || "",
+        genre: meta?.genre || "",
+        lyrics: meta?.lyrics || "",
+        audioUrl: `/api/files/${u.filename}`,
+        coverUrl: meta?.coverUrl || "",
+        source: "upload",
+        playbackMode: "direct",
+        duration: u.duration,
+        createdAt: u.createdAt,
+      };
+    });
 
     return res.json(formatted);
   } catch (error: any) {

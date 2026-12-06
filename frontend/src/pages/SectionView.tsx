@@ -18,7 +18,7 @@ import {
   Radio,
   Users,
 } from "lucide-react";
-import { extractSystemTopArtists } from "@/lib/artists";
+import { extractSystemTopArtists, ArtistEntry } from "@/lib/artists";
 import { Song, FeedData, Artist } from "@/types";
 
 interface SectionConfig {
@@ -219,14 +219,90 @@ export default function SectionView() {
     return extractSystemTopArtists(backendArtists, history, favorites, feedData);
   }, [config.isArtistsView, backendArtists, history, favorites, feedData]);
 
+  const [searchedArtists, setSearchedArtists] = useState<ArtistEntry[]>([]);
+  const [searchingArtists, setSearchingArtists] = useState(false);
+
+  useEffect(() => {
+    if (!config.isArtistsView || !filterQuery) {
+      setSearchedArtists([]);
+      setSearchingArtists(false);
+      return;
+    }
+
+    const cacheKey = `top-artists-query-${filterQuery}`;
+    const cachedSearch = sectionMemoryCache.get(cacheKey);
+    if (cachedSearch) {
+      setSearchedArtists(cachedSearch);
+      setSearchingArtists(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchingArtists(true);
+    const timer = setTimeout(() => {
+      api
+        .get("/music/top-artists", {
+          params: { q: filterQuery },
+          signal: controller.signal,
+        })
+        .then((res) => {
+          if (Array.isArray(res.data)) {
+            const formatted = extractSystemTopArtists(res.data, [], [], null);
+            sectionMemoryCache.set(cacheKey, formatted);
+            setSearchedArtists(formatted);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSearchingArtists(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [config.isArtistsView, filterQuery]);
+
   const filteredArtists = useMemo(() => {
     if (!filterQuery) return topArtistsList;
-    return topArtistsList.filter((a) => {
-      const matchName = a.name?.toLowerCase().includes(filterQuery);
-      const matchGenre = a.genre?.toLowerCase().includes(filterQuery);
+    const normFilter = filterQuery.replace(/[-_.'’`]/g, " ").replace(/\s+/g, " ").trim();
+    const compactFilter = normFilter.replace(/\s+/g, "");
+
+    const localMatches = topArtistsList.filter((a) => {
+      const normName = (a.name || "")
+        .toLowerCase()
+        .replace(/[-_.'’`]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const compactName = normName.replace(/\s+/g, "");
+      const matchName =
+        normName.includes(normFilter) ||
+        (compactFilter.length >= 2 && compactName.includes(compactFilter));
+      const matchGenre = a.genre?.toLowerCase().includes(normFilter);
       return matchName || matchGenre;
     });
-  }, [topArtistsList, filterQuery]);
+
+    if (searchedArtists.length === 0) return localMatches;
+
+    const merged: typeof topArtistsList = [...localMatches];
+    const seenKeys = new Set(
+      localMatches.map((a) =>
+        (a.name || "").toLowerCase().replace(/[-_.'’`\s]/g, "")
+      )
+    );
+
+    for (const sa of searchedArtists) {
+      const key = (sa.name || "").toLowerCase().replace(/[-_.'’`\s]/g, "");
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      merged.push(sa);
+    }
+
+    return merged;
+  }, [topArtistsList, filterQuery, searchedArtists]);
 
   const effectiveSongs = songs;
 
@@ -312,10 +388,13 @@ export default function SectionView() {
       </div>
 
       {config.isArtistsView ? (
-        loading && topArtistsList.length === 0 ? (
+        (loading && topArtistsList.length === 0) ||
+        (searchingArtists && filteredArtists.length === 0) ? (
           <div className="flex flex-col items-center justify-center py-28 gap-3">
             <Loader2 className="animate-spin text-primary" size={32} />
-            <p className="text-xs text-muted-foreground font-mono">Loading top artists...</p>
+            <p className="text-xs text-muted-foreground font-mono">
+              {filterQuery ? `Searching artists for "${filterQuery}"...` : "Loading top artists..."}
+            </p>
           </div>
         ) : filteredArtists.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">

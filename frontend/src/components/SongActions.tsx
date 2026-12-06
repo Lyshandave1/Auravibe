@@ -16,8 +16,6 @@ import { Song } from "@/types";
 
 export interface SongActionsProps {
   song: Song;
-  contextList?: Song[] | null;
-  contextIndex?: number | null;
   onRemove?: (() => void) | null;
   removeLabel?: string;
   trigger?: React.ReactNode;
@@ -25,10 +23,17 @@ export interface SongActionsProps {
   onNavigate?: (() => void) | null;
 }
 
+function extractPrimaryArtistForNav(artistStr?: string): string {
+  const raw = (artistStr || "").trim();
+  if (!raw || /ben&ben/i.test(raw)) return raw;
+  const primary = raw
+    .split(/,\s*|;\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b)\s+/i)[0]
+    ?.trim();
+  return primary && primary.length >= 2 ? primary : raw;
+}
+
 export function SongActions({
   song,
-  contextList: _contextList = null,
-  contextIndex: _contextIndex = null,
   onRemove = null,
   removeLabel = "Remove",
   trigger = null,
@@ -105,7 +110,8 @@ export function SongActions({
             data-testid="menu-go-artist"
             onClick={() => {
               onNavigate?.();
-              navigate(`/artist/${encodeURIComponent(song.artist)}`);
+              const targetArtist = extractPrimaryArtistForNav(song.artist);
+              navigate(`/artist/${encodeURIComponent(targetArtist)}`);
             }}
             className="gap-2.5 cursor-pointer rounded-lg"
           >

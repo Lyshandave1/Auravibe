@@ -1,8 +1,8 @@
 import React, { useEffect, ReactNode } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider, useTheme } from "next-themes";
-import { Toaster, toast } from "sonner";
+import { Toaster } from "sonner";
 
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { DataProvider, useData } from "@/context/DataContext";
@@ -12,7 +12,6 @@ import { LanguageProvider } from "@/context/LanguageContext";
 
 import { AppLayout } from "@/components/AppLayout";
 import Login from "@/pages/Login";
-import AuthCallback from "@/pages/AuthCallback";
 import Home from "@/pages/Home";
 import Search from "@/pages/Search";
 import Library from "@/pages/Library";
@@ -162,17 +161,6 @@ function Shell() {
 }
 
 function AppRouter() {
-  const location = useLocation();
-  const searchParams = new URLSearchParams(location.search);
-  const isStripePayment = searchParams.has("payment") || searchParams.has("stripe_session_id");
-  const hasAuthSession =
-    !isStripePayment &&
-    (location.pathname === "/auth/callback" ||
-      location.hash?.includes("session_id=") ||
-      (searchParams.has("session_id") && !location.pathname.startsWith("/settings")));
-
-  if (hasAuthSession) return <AuthCallback />;
-
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -180,7 +168,7 @@ function AppRouter() {
       <Route path="/privacy" element={<Legal initialSection="privacy" />} />
       <Route path="/legal" element={<Legal />} />
       <Route path="/upgrade" element={<Upgrade />} />
-      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/auth/callback" element={<Navigate to="/" replace />} />
       <Route path="/*" element={<Shell />} />
     </Routes>
   );

@@ -13,7 +13,6 @@ import {
   VolumeX,
   ListMusic,
   Star,
-  Loader2,
   MicVocal,
   ChevronDown,
   MoreHorizontal,
@@ -40,7 +39,6 @@ export function MusicPlayer() {
     muted,
     shuffle,
     repeat,
-    loading,
     error,
     needsPlaybackTap,
     togglePlay,
@@ -127,6 +125,58 @@ export function MusicPlayer() {
     return () => document.body.classList.remove("av-now-playing");
   }, [expanded]);
 
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable ||
+          target.closest("[contenteditable='true']"))
+      ) {
+        return;
+      }
+
+      if (e.code === "Space" && !e.shiftKey) {
+        // Ignore if a button/link is actively focused so standard Enter/Space activation works
+        if (target && (target.tagName === "BUTTON" || target.tagName === "A" || target.getAttribute("role") === "button" || target.getAttribute("role") === "slider")) {
+          return;
+        }
+        if (currentSong) {
+          e.preventDefault();
+          togglePlay();
+        }
+      } else if (e.shiftKey && (e.key === "N" || e.key === "n")) {
+        if (currentSong) {
+          e.preventDefault();
+          next();
+        }
+      } else if (e.shiftKey && (e.key === "P" || e.key === "p")) {
+        if (currentSong) {
+          e.preventDefault();
+          prev();
+        }
+      } else if (!e.shiftKey && (e.key === "m" || e.key === "M")) {
+        e.preventDefault();
+        toggleMute();
+      } else if (!e.shiftKey && (e.key === "l" || e.key === "L")) {
+        if (currentSong) {
+          e.preventDefault();
+          setExpanded((prev) => (prev === "lyrics" ? false : "lyrics"));
+        }
+      } else if (!e.shiftKey && (e.key === "q" || e.key === "Q")) {
+        e.preventDefault();
+        toggleQueue();
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalShortcuts);
+    return () => window.removeEventListener("keydown", handleGlobalShortcuts);
+  }, [currentSong, togglePlay, next, prev, toggleMute, toggleQueue]);
+
   const liked = currentSong && isFavorite(currentSong.id);
   const dur =
     duration > 0
@@ -155,14 +205,12 @@ export function MusicPlayer() {
         style={{ bottom: "var(--av-player-bottom)" } as React.CSSProperties}
         data-testid="music-player"
       >
-        <div className="relative w-full max-w-[760px] h-[76px] rounded-[26px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
-
-
-          <div className="h-full flex items-center justify-between gap-3 md:gap-4">
+        <div className="relative w-full max-w-[760px] h-[62px] md:h-[76px] rounded-[22px] md:rounded-[26px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
+          <div className="h-full flex items-center justify-between gap-2.5 sm:gap-3 md:gap-4">
             {/* Left: Song Info / Blank artwork */}
             <div
               onClick={() => currentSong && handleSetExpanded(true)}
-              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:w-[28%] md:flex-initial cursor-pointer select-none"
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:w-[30%] md:flex-initial cursor-pointer select-none"
             >
               {currentSong ? (
                 <>
@@ -186,7 +234,7 @@ export function MusicPlayer() {
                       {currentSong.artist}
                     </p>
                   </div>
-                  <div className="hidden md:flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => toggleFavorite(currentSong)}
                       data-testid="player-like"
@@ -197,19 +245,21 @@ export function MusicPlayer() {
                     >
                       <Star size={18} className={liked ? "fill-[#ff4d70]" : ""} />
                     </button>
-                    <SongActions
-                      song={currentSong}
-                      testid="player-more-desktop"
-                      trigger={
-                        <button
-                          type="button"
-                          className="p-1.5 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation text-muted-foreground hover:text-foreground cursor-pointer"
-                          aria-label="More options"
-                        >
-                          <MoreHorizontal size={16} />
-                        </button>
-                      }
-                    />
+                    <div className="hidden md:block">
+                      <SongActions
+                        song={currentSong}
+                        testid="player-more-desktop"
+                        trigger={
+                          <button
+                            type="button"
+                            className="p-1.5 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation text-muted-foreground hover:text-foreground cursor-pointer"
+                            aria-label="More options"
+                          >
+                            <MoreHorizontal size={16} />
+                          </button>
+                        }
+                      />
+                    </div>
                   </div>
                 </>
               ) : (
@@ -258,15 +308,13 @@ export function MusicPlayer() {
                     togglePlay();
                   }}
                   data-testid="player-playpause"
-                  className="w-10 h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer select-none touch-manipulation shrink-0"
+                  className="w-9 h-9 md:w-10 md:h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer select-none touch-manipulation shrink-0"
                   aria-label={
                     needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                   }
                   title={needsPlaybackTap ? "Tap again to start playback" : undefined}
                 >
-                  {loading && !isPlaying && !needsPlaybackTap ? (
-                    <Loader2 size={18} className="animate-spin" />
-                  ) : isPlaying ? (
+                  {isPlaying ? (
                     <Pause size={18} className="fill-current" />
                   ) : (
                     <Play size={18} className="fill-current ml-0.5" />
@@ -299,9 +347,9 @@ export function MusicPlayer() {
                 </button>
               </div>
 
-              <div className="hidden md:flex items-center gap-1.5 w-full max-w-[260px]">
+              <div className="hidden md:flex items-center gap-2 w-full max-w-[268px]">
                 <span
-                  className="text-[9px] text-muted-foreground tabular-nums w-7 text-right"
+                  className="text-[10px] text-muted-foreground tabular-nums w-8 text-right font-medium"
                   data-testid="player-current-time"
                 >
                   {formatTime(displayProgress)}
@@ -312,11 +360,11 @@ export function MusicPlayer() {
                   step={0.1}
                   onValueChange={handleScrubChange}
                   onValueCommit={handleScrubCommit}
-                  className="cursor-pointer flex-1 [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-1 [&>span:last-child]:w-1"
+                  className="group/slider cursor-pointer flex-1 [&>span:first-child]:h-1.5 [&>span:first-child]:rounded-full [&>span:last-child]:h-2.5 [&>span:last-child]:w-2.5 [&>span:last-child]:opacity-0 hover:[&>span:last-child]:opacity-100 [&>span:last-child]:transition-opacity"
                   data-testid="player-progress"
                 />
                 <span
-                  className="text-[9px] text-muted-foreground tabular-nums w-7 flex items-center gap-1"
+                  className="text-[10px] text-muted-foreground tabular-nums w-8 text-left font-medium"
                   data-testid="player-duration"
                 >
                   {error ? "err" : `-${formatTime(Math.max(0, dur - displayProgress))}`}
@@ -324,25 +372,27 @@ export function MusicPlayer() {
               </div>
             </div>
 
-            {/* Right: Actions (Desktop only) */}
+            {/* Right: Actions (Desktop Lyrics/Queue/Volume) */}
             <div
               ref={volumeRef}
-              className="relative hidden md:flex items-center justify-end w-[28%] pr-0.5 md:pr-1"
+              className="hidden md:flex relative items-center justify-end md:w-[26%] pr-0.5 md:pr-1 shrink-0"
               data-testid="player-volume-wrapper"
             >
               {/* Mic & Queue: smoothly fade out and slide left when volume bar expands */}
               <div
-                className={`flex items-center gap-1.5 md:gap-3 transition-all duration-300 ease-out ${
+                className={`flex items-center gap-1 sm:gap-1.5 md:gap-2.5 transition-all duration-300 ease-out ${
                   showVolume
-                    ? "opacity-0 -translate-x-3 pointer-events-none"
+                    ? "md:opacity-0 md:-translate-x-3 md:pointer-events-none"
                     : "opacity-100 translate-x-0 pointer-events-auto"
                 }`}
               >
                 <button
-                  onClick={() => handleSetExpanded("lyrics")}
+                  onClick={() => handleSetExpanded(expanded ? false : "lyrics")}
                   disabled={!currentSong}
                   data-testid="player-lyrics"
-                  className="p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                  className={`p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation disabled:opacity-30 cursor-pointer ${
+                    expanded ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"
+                  }`}
                   aria-label="Lyrics"
                 >
                   <MicVocal size={16} />
@@ -359,9 +409,9 @@ export function MusicPlayer() {
                 </button>
               </div>
 
-              {/* Apple Music-style Collapsible Volume Bar: expands to the LEFT covering the mic/queue */}
+              {/* Apple Music-style Collapsible Volume Bar (Desktop): expands to the LEFT covering the mic/queue */}
               <div
-                className={`absolute right-9 md:right-10 top-1/2 -translate-y-1/2 flex items-center transition-all duration-300 ease-out origin-right ${
+                className={`hidden md:flex absolute right-9 md:right-10 top-1/2 -translate-y-1/2 items-center transition-all duration-300 ease-out origin-right ${
                   showVolume
                     ? "w-[66px] sm:w-[72px] opacity-100 scale-100 pointer-events-auto pr-1"
                     : "w-0 opacity-0 scale-95 pointer-events-none overflow-hidden"
@@ -375,17 +425,17 @@ export function MusicPlayer() {
                     if (muted) toggleMute();
                     setVolume(v[0]);
                   }}
-                  className="cursor-pointer w-full [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-2 [&>span:last-child]:w-2 [&>span:last-child]:block [&>span:last-child]:rounded-full [&>span:last-child]:bg-foreground [&>span:last-child]:shadow-sm"
+                  className="cursor-pointer w-full [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-2.5 [&>span:last-child]:w-2.5 [&>span:last-child]:block [&>span:last-child]:rounded-full [&>span:last-child]:bg-foreground [&>span:last-child]:shadow-sm"
                   data-testid="player-volume"
                 />
               </div>
 
-              {/* Speaker Toggle Button (Only ONE audio icon) */}
+              {/* Speaker Toggle Button (Desktop) */}
               <button
                 onClick={() => setShowVolume((prev) => !prev)}
                 onDoubleClick={toggleMute}
                 data-testid="player-mute"
-                className={`p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation shrink-0 cursor-pointer ml-1.5 md:ml-2 ${
+                className={`hidden md:inline-flex p-1.5 md:p-2 rounded-full active:scale-90 transition-transform duration-150 select-none touch-manipulation shrink-0 cursor-pointer ml-1.5 md:ml-2 ${
                   showVolume
                     ? "text-[#ff4d70]"
                     : "text-muted-foreground hover:text-foreground"
@@ -422,7 +472,6 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
     isPlaying,
     progress,
     duration,
-    loading,
     needsPlaybackTap,
     togglePlay,
     next,
@@ -435,7 +484,11 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
   } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
   const [mobileTab, setMobileTab] = useState(initialTab === "lyrics" ? "lyrics" : "player");
-  const [palette, setPalette] = useState<[string, string] | null>(null);
+  useEffect(() => {
+    setMobileTab(initialTab === "lyrics" ? "lyrics" : "player");
+  }, [initialTab]);
+  const [showRemainingTime, setShowRemainingTime] = useState(true);
+  const [palette, setPalette] = useState<[string, string, string] | null>(null);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
   const lastLiveSeekRef = useRef<number>(0);
   const scrubCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -498,82 +551,68 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
       className="fixed inset-0 z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto"
       data-testid="now-playing"
     >
-      {/* Apple Music style high-performance animated dynamic liquid aurora background */}
+      {/* Apple Music Living Liquid Mesh Background (GPU-Composited Layers) */}
       <div
-        className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0c0a09]"
+        className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0b0a0a]"
         style={{
           contain: "strict",
           isolation: "isolate",
         }}
       >
-        {/* Base ambient foundation: blurred cover art giving the general warm room mood */}
+        {/* Base Blurred Cover Backdrop */}
         <div
           key={`art-base-${activeSong.id}`}
-          className="absolute inset-0 bg-cover bg-center filter blur-[70px] opacity-40 saturate-[1.6] brightness-[0.75] transition-opacity duration-1000 ease-out pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center blur-[60px] scale-125 opacity-60 saturate-[1.85] brightness-[0.78] transition-opacity duration-700 ease-out pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
         />
 
-        {/* Liquid Orb 1 (Top-Left): Gentle 20s subtle drift with velvety soft blur */}
+        {/* Counter-Rotating Orbiting Blurred Artwork Mesh Layers */}
         <div
-          key={`orb-1-${activeSong.id}`}
-          className="absolute -top-[15%] -left-[10%] w-[70vw] h-[70vw] max-w-[750px] max-h-[750px] rounded-full bg-cover bg-center filter blur-[70px] sm:blur-[80px] opacity-60 saturate-[2.1] brightness-[0.95] animate-warm-liquid-1 pointer-events-none mix-blend-screen"
+          key={`art-orbit-1-${activeSong.id}`}
+          className="absolute -inset-[25%] bg-cover bg-center blur-[72px] opacity-65 saturate-[2.1] animate-am-art-orbit-1 pointer-events-none"
+          style={{
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
+          }}
+        />
+        <div
+          key={`art-orbit-2-${activeSong.id}`}
+          className="hidden sm:block absolute -inset-[20%] bg-cover bg-center blur-[78px] opacity-60 saturate-[2.0] animate-am-art-orbit-2 pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
         />
 
-        {/* Liquid Orb 2 (Bottom-Right): Gentle 24s counter-sway with complementary warm hue */}
+        {/* Three Vibrant Extracted Color Orbs */}
         <div
-          key={`orb-2-${activeSong.id}`}
-          className="absolute -bottom-[20%] -right-[10%] w-[75vw] h-[75vw] max-w-[800px] max-h-[800px] rounded-full bg-cover bg-bottom filter blur-[75px] sm:blur-[85px] opacity-55 saturate-[2.3] hue-rotate-[18deg] brightness-[0.9] animate-warm-liquid-2 pointer-events-none mix-blend-screen"
+          className="absolute -top-[22%] -left-[18%] w-[85vw] h-[85vw] max-w-[880px] max-h-[880px] rounded-full opacity-70 animate-warm-liquid-1 pointer-events-none"
           style={{
-            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
+            background: `radial-gradient(circle, ${
+              palette?.[0] || "rgba(225, 29, 72, 0.55)"
+            } 0%, transparent 68%)`,
+          }}
+        />
+        <div
+          className="absolute -bottom-[24%] -right-[16%] w-[88vw] h-[88vw] max-w-[920px] max-h-[920px] rounded-full opacity-65 animate-warm-liquid-2 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle, ${
+              palette?.[1] || "rgba(147, 51, 234, 0.48)"
+            } 0%, transparent 70%)`,
+          }}
+        />
+        <div
+          className="absolute top-[18%] left-[25%] w-[75vw] h-[75vw] max-w-[780px] max-h-[780px] rounded-full opacity-55 animate-warm-liquid-3 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle, ${
+              palette?.[2] || "rgba(56, 189, 248, 0.42)"
+            } 0%, transparent 68%)`,
           }}
         />
 
-        {/* Liquid Orb 3 (Warm Amber Sunset Glow Layer): Organic golden warmth that moves gently (18s) */}
-        <div
-          key={`orb-warm-${activeSong.id}`}
-          className="absolute top-[15%] left-[20%] w-[60vw] h-[60vw] max-w-[700px] max-h-[700px] rounded-full filter blur-[75px] sm:blur-[85px] opacity-45 animate-warm-liquid-3 pointer-events-none mix-blend-screen"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, rgba(217, 119, 6, 0.12) 45%, transparent 70%)",
-          }}
-        />
-
-        {/* Liquid Orb 4 (Accent Breathing Glow Orb): Soothing 14s expansion and contraction */}
-        <div
-          key={`orb-4-${activeSong.id}`}
-          className="absolute top-[10%] right-[15%] w-[50vw] h-[50vw] max-w-[550px] max-h-[550px] rounded-full bg-cover bg-center filter blur-[60px] sm:blur-[70px] opacity-45 saturate-[2.2] brightness-[1.05] animate-warm-liquid-breathe pointer-events-none mix-blend-screen"
-          style={{
-            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
-          }}
-        />
-
-        {/* Dynamic Extracted Palette Glows: Gentle ambient warmth */}
-        {palette && (
-          <>
-            <div
-              className="absolute -top-[10%] -left-[5%] w-[65vw] h-[65vw] max-w-[700px] max-h-[700px] rounded-full filter blur-[75px] opacity-45 animate-warm-liquid-1 pointer-events-none mix-blend-screen"
-              style={{
-                background: `radial-gradient(circle, ${palette[0]} 0%, transparent 70%)`,
-              }}
-            />
-            <div
-              className="absolute -bottom-[15%] -right-[8%] w-[70vw] h-[70vw] max-w-[750px] max-h-[750px] rounded-full filter blur-[80px] opacity-40 animate-warm-liquid-2 pointer-events-none mix-blend-screen"
-              style={{
-                background: `radial-gradient(circle, ${palette[1]} 0%, transparent 70%)`,
-              }}
-            />
-          </>
-        )}
-
-        {/* Apple Music soft cinematic vignette: ensures perfect readability without killing the moving liquid lights */}
-        <div className="absolute inset-0 bg-black/20 pointer-events-none" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/70 pointer-events-none" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(0,0,0,0.45)_100%)] pointer-events-none" />
+        {/* Balanced Readability Scrim preserving vibrant moving colors */}
+        <div className="absolute inset-0 bg-black/22 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/15 to-black/55 pointer-events-none" />
       </div>
 
       {/* Top Header Actions */}
@@ -604,7 +643,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
         </div>
       </div>
 
-      <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 pb-4 sm:pb-8 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-y-auto lg:overflow-hidden select-none">
+      <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 pb-4 sm:pb-8 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-hidden select-none">
         {/* Left: art + controls */}
         <div
           className={`flex-col items-center lg:items-center xl:items-center justify-center gap-2 sm:gap-5 lg:gap-6 landscape:max-lg:gap-1.5 h-full ${
@@ -666,9 +705,16 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 onValueCommit={handleScrubCommit}
                 className="cursor-pointer flex-1"
               />
-              <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-left">
-                {formatTime(dur)}
-              </span>
+              <button
+                type="button"
+                onClick={() => setShowRemainingTime((r) => !r)}
+                className="text-[10px] sm:text-xs text-white/60 hover:text-white/90 tabular-nums w-9 sm:w-11 text-left cursor-pointer transition-colors"
+                title="Click to toggle remaining / total time"
+              >
+                {showRemainingTime
+                  ? `-${formatTime(Math.max(0, dur - displayProgress))}`
+                  : formatTime(dur)}
+              </button>
             </div>
             <div className="relative z-20 w-full flex items-center justify-between px-1.5 sm:px-3 mt-2 sm:mt-4 landscape:mt-1">
               <button
@@ -706,12 +752,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                   needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                 }
               >
-                {loading && !isPlaying && !needsPlaybackTap ? (
-                  <Loader2
-                    size={22}
-                    className="animate-spin text-black"
-                  />
-                ) : isPlaying ? (
+                {isPlaying ? (
                   <Pause
                     size={22}
                     className="fill-black text-black"

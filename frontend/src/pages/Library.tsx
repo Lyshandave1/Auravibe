@@ -135,15 +135,23 @@ export default function Library() {
     return Array.from(map.values());
   }, [librarySongs, followedArtists, artistCovers]);
 
+  const attemptedArtistCoversRef = React.useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (tab !== "artists" || artists.length === 0) return;
 
     const missing = artists.filter((a) => {
       const key = a.name.toLowerCase().trim();
-      return !artistCovers[key] && !a.coverUrl;
+      return (
+        !artistCovers[key] &&
+        !a.coverUrl &&
+        !attemptedArtistCoversRef.current.has(key)
+      );
     });
 
     if (missing.length === 0) return;
+
+    missing.forEach((a) => attemptedArtistCoversRef.current.add(a.name.toLowerCase().trim()));
 
     let mounted = true;
     Promise.all(
@@ -152,6 +160,20 @@ export default function Library() {
           const res = await api.get("/music/search", {
             params: { q: art.name, limit: 10 },
           });
+          const artistMatches: any[] = res.data?.artists || [];
+          const bestArtistImg =
+            artistMatches[0]?.imageUrl ||
+            artistMatches[0]?.picture ||
+            artistMatches[0]?.image ||
+            artistMatches[0]?.coverUrl ||
+            "";
+          if (bestArtistImg) {
+            return {
+              key: art.name.toLowerCase().trim(),
+              coverUrl: bestArtistImg,
+            };
+          }
+
           const songs: Song[] = res.data?.songs || [];
           const matched =
             songs.find(

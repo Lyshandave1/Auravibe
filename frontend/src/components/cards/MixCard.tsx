@@ -1,4 +1,3 @@
-import React from "react";
 import { Play } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
@@ -26,7 +25,7 @@ export function MixCard({ mix, testid = "mix-card", className = "" }: MixCardPro
       data-testid={testid}
       onClick={() => playCollection(mix.songs, 0, false)}
     >
-      <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated">
+      <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 h-[132px] sm:h-auto sm:aspect-square bg-elevated">
         <img
           src={resolveUrl(coverUrl)}
           alt={mix.title}
@@ -40,8 +39,8 @@ export function MixCard({ mix, testid = "mix-card", className = "" }: MixCardPro
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-        <div className="absolute bottom-0 left-0 p-4">
-          <p className="font-display font-bold text-lg text-white leading-tight">{mix.title}</p>
+        <div className="absolute bottom-0 left-0 p-3 sm:p-4">
+          <p className="font-display font-bold text-base sm:text-lg text-white leading-tight">{mix.title}</p>
         </div>
         <button
           data-testid={`${testid}-play`}

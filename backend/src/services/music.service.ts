@@ -49,13 +49,58 @@ export function normalizeSongTitle(title: string): string {
   const cleaned = title
     .toLowerCase()
     .replace(
-      /\s*[\(\[](?:feat\.|featuring|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|edit|bonus|original|radio|mix|collection|greatest hits|acoustic).*?[\)\]]/gi,
+      /\s*[\(\[](?:feat\.?|featuring|ft\.?|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|ver\.?|edit|bonus|original|ost|soundtrack|from\s+|radio|mix|collection|greatest hits|acoustic|explicit|clean).*?[\)\]]/gi,
       ""
     )
+    .replace(/\s*-\s*(?:single|ep|remastered.*|live.*|acoustic.*|version.*|edit.*)$/gi, "")
     .trim();
   // Strip punctuation and symbols while preserving all Unicode alphanumeric characters (Latin, Japanese, Korean, Tagalog, etc.)
-  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|]/g, "");
+  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|’‘“”]/g, "");
   return alphanumeric || cleaned;
+}
+
+export function normalizeArtistKey(name?: string): string {
+  if (!name) return "";
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[-_.'’`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function compactArtistKey(name?: string): string {
+  const norm = normalizeArtistKey(name);
+  return norm.replace(/\s+/g, "");
+}
+
+function isSingleArtistNameMatch(candidate: string, target: string): boolean {
+  const cNorm = normalizeArtistKey(candidate);
+  const tNorm = normalizeArtistKey(target);
+  if (!cNorm || !tNorm) return false;
+  if (cNorm === tNorm) return true;
+
+  const cCompact = cNorm.replace(/\s+/g, "");
+  const tCompact = tNorm.replace(/\s+/g, "");
+  if (cCompact.length >= 4 && cCompact === tCompact) return true;
+
+  return false;
+}
+
+export function extractPrimaryArtistName(artistField?: string): string {
+  if (!artistField) return "";
+  if (/^\s*ben&ben\b/i.test(artistField)) return "Ben&Ben";
+  const delimiterRegex =
+    /,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i;
+  const parts = artistField.split(delimiterRegex).map((p) => p.trim()).filter(Boolean);
+  return parts[0] || artistField.trim();
+}
+
+export function isPrimaryArtistMatch(artistField?: string, targetName?: string): boolean {
+  if (!artistField || !targetName) return false;
+  const primary = extractPrimaryArtistName(artistField);
+  return isSingleArtistNameMatch(primary, targetName);
 }
 
 export function isStrictArtistMatch(
@@ -64,50 +109,233 @@ export function isStrictArtistMatch(
   trackTitle?: string
 ): boolean {
   if (!artistField || !targetName) return false;
-  const a = artistField.toLowerCase().trim();
-  const t = targetName.toLowerCase().trim();
-  if (a === t) return true;
+  if (isSingleArtistNameMatch(artistField, targetName)) return true;
 
   // Split trackArtist ONLY by legitimate multi-artist delimiters
-  // Delimiters with spaces like ' & ', ' / ', ', ', ' feat. ', ' featuring ', ' ft. ', ' with ', ' x '
+  // Preserve artists like Ben&Ben that have no spaces around '&'
   const delimiterRegex =
     /,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i;
-  const parts = a.split(delimiterRegex).map((p) => p.trim());
-  if (parts.some((p) => p === t)) return true;
+  const parts = artistField
+    .replace(/[\(\[\)\]]/g, " ")
+    .split(delimiterRegex)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.some((p) => isSingleArtistNameMatch(p, targetName))) return true;
 
-  // Check featured credit in title: e.g. 'Song (feat. Eminem)' or '(featuring Akon)'
+  // Check featured credit in title: e.g. 'Song (feat. Flow G)', '[feat. syd hartha]', or 'Song feat. Flow G'
   if (trackTitle) {
-    const featRegex = /\((?:feat\.|featuring|ft\.|with)\s+([^)]+)\)/i;
-    const match = trackTitle.match(featRegex);
-    if (match && match[1]) {
-      const featParts = match[1].toLowerCase().split(delimiterRegex).map((p) => p.trim());
-      if (featParts.some((p) => p === t)) return true;
+    const bracketMatches = trackTitle.matchAll(
+      /[\(\[](?:feat\.?|featuring|ft\.?|with)\s+([^\)\]]+)[\)\]]/gi
+    );
+    for (const match of bracketMatches) {
+      if (match[1]) {
+        const featParts = match[1]
+          .split(delimiterRegex)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (featParts.some((p) => isSingleArtistNameMatch(p, targetName))) return true;
+      }
+    }
+
+    const inlineFeatMatch = trackTitle.match(
+      /\b(?:feat\.?|featuring|ft\.?)\s+([^\(\[\)\]-]+)/i
+    );
+    if (inlineFeatMatch && inlineFeatMatch[1]) {
+      const featParts = inlineFeatMatch[1]
+        .split(delimiterRegex)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (featParts.some((p) => isSingleArtistNameMatch(p, targetName))) return true;
     }
   }
 
   return false;
 }
 
+const SPAM_KEYWORDS_REGEX =
+  /\b(?:karaoke|tribute to|made famous by|originally performed by|in the style of|ringtone|backing track|8-bit|8 bit|lullaby version|music box version|silent track)\b/i;
+
+const COMPILATION_ALBUM_REGEX =
+  /\b(?:soundtrack|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix)\b/i;
+
+function computeTrackReleaseQuality(song: Song): number {
+  let score = 0;
+  if (song.audioUrl) score += 50;
+  if (song.coverUrl && !song.coverUrl.includes("unsplash.com")) score += 30;
+  if (song.duration && song.duration >= 60) score += 20;
+  if (song.source === "itunes") score += 15;
+
+  const album = song.album || "";
+  const title = song.title || "";
+  if (/-\s*single$/i.test(album)) score += 25;
+  if (COMPILATION_ALBUM_REGEX.test(album)) score -= 45;
+  if (COMPILATION_ALBUM_REGEX.test(title)) score -= 35;
+  if (/\b(?:live|remix|karaoke|instrumental|sped up|slowed)\b/i.test(title)) score -= 20;
+
+  return score;
+}
+
+export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[] {
+  if (!Array.isArray(rawSongs) || rawSongs.length === 0) return [];
+  const cleanQuery = (query || "").trim().toLowerCase();
+  const normQueryTitle = normalizeSongTitle(cleanQuery);
+  const normQueryArtist = normalizeArtistKey(cleanQuery);
+  const userAskedForKaraoke = cleanQuery && SPAM_KEYWORDS_REGEX.test(cleanQuery);
+
+  const queryTokens = cleanQuery
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+
+  // 1. Filter out obvious spam/karaoke/tribute dumps and deduplicate by canonical (title + primaryArtist)
+  const canonicalMap = new Map<string, { song: Song; quality: number; firstIndex: number }>();
+
+  rawSongs.forEach((song, idx) => {
+    if (!song || !song.title || !song.artist) return;
+    const combinedMeta = `${song.title} ${song.artist} ${song.album || ""}`;
+    if (!userAskedForKaraoke && SPAM_KEYWORDS_REGEX.test(combinedMeta)) {
+      return;
+    }
+
+    const normTitle = normalizeSongTitle(song.title);
+    if (!normTitle) return;
+    const primaryArtistKey =
+      compactArtistKey(extractPrimaryArtistName(song.artist)) ||
+      compactArtistKey(song.artist);
+    const dedupeKey = `${normTitle}::${primaryArtistKey}`;
+
+    const quality = computeTrackReleaseQuality(song);
+    const existing = canonicalMap.get(dedupeKey);
+    if (!existing) {
+      canonicalMap.set(dedupeKey, { song, quality, firstIndex: idx });
+    } else if (quality > existing.quality) {
+      canonicalMap.set(dedupeKey, { song, quality, firstIndex: existing.firstIndex });
+    }
+  });
+
+  const uniqueEntries = Array.from(canonicalMap.values());
+  if (!cleanQuery) {
+    return uniqueEntries
+      .sort((a, b) => a.firstIndex - b.firstIndex)
+      .map((e) => e.song);
+  }
+
+  // 2. Score each deduplicated song by relevance to the search query
+  const scored = uniqueEntries.map((entry) => {
+    const s = entry.song;
+    const titleLower = s.title.toLowerCase().trim();
+    const artistLower = s.artist.toLowerCase().trim();
+    const normTitle = normalizeSongTitle(s.title);
+    const exactTitle = normQueryTitle && normTitle === normQueryTitle;
+    const exactArtist = isStrictArtistMatch(s.artist, cleanQuery, s.title);
+    const primaryArtistExact = isPrimaryArtistMatch(s.artist, cleanQuery);
+    const titleStartsWith =
+      titleLower.startsWith(cleanQuery) ||
+      (normQueryTitle.length >= 3 && normTitle.startsWith(normQueryTitle));
+    const titleContainsPhrase =
+      titleLower.includes(cleanQuery) ||
+      (normQueryTitle.length >= 4 && normTitle.includes(normQueryTitle));
+    const artistContainsPhrase =
+      artistLower.includes(cleanQuery) ||
+      (normQueryArtist.length >= 3 && normalizeArtistKey(s.artist).includes(normQueryArtist));
+
+    const combinedText = `${normalizeArtistKey(s.title)} ${normalizeArtistKey(s.artist)}`;
+    let matchedTokens = 0;
+    let titleMatchedTokens = 0;
+    const normTitleWords = normalizeArtistKey(s.title);
+    for (const tok of queryTokens) {
+      if (combinedText.includes(tok)) matchedTokens++;
+      if (normTitleWords.includes(tok)) titleMatchedTokens++;
+    }
+    const allTokensMatch = queryTokens.length > 0 && matchedTokens === queryTokens.length;
+    const allTokensInTitle = queryTokens.length > 0 && titleMatchedTokens === queryTokens.length;
+
+    let relevance = 0;
+    if (exactTitle && primaryArtistExact) {
+      relevance = 3500;
+    } else if (exactTitle) {
+      relevance = 2600;
+    } else if (primaryArtistExact) {
+      relevance = 2200;
+    } else if (exactArtist) {
+      relevance = 1800;
+    } else if (titleStartsWith && allTokensInTitle) {
+      relevance = 1600;
+    } else if (titleContainsPhrase || allTokensInTitle) {
+      relevance = 1350;
+    } else if (allTokensMatch) {
+      relevance = 1100;
+    } else if (artistContainsPhrase) {
+      relevance = 900;
+    } else if (queryTokens.length > 1 && matchedTokens > 0) {
+      const ratio = matchedTokens / queryTokens.length;
+      relevance = Math.round(ratio * 450);
+    } else if (matchedTokens > 0) {
+      relevance = 400;
+    }
+
+    // Preserve natural chart/popularity order among equally relevant hits + release quality tie-breaker
+    const positionBonus = Math.max(0, 120 - entry.firstIndex * 2);
+    const totalScore = relevance + positionBonus + Math.max(-30, Math.min(40, entry.quality));
+
+    return {
+      song: s,
+      relevance,
+      matchedTokens,
+      titleMatchedTokens,
+      totalScore,
+      firstIndex: entry.firstIndex,
+    };
+  });
+
+  // 3. Anti-Dump Filtering:
+  // If we have strong matches (relevance >= 1100) for a multi-word query (like "Nahanap Kita"),
+  // strip out unrelated single-word noise dumps (like songs that only contain the common word "Kita" in their title or OST album).
+  const strongMatchCount = scored.filter((x) => x.relevance >= 1100).length;
+  const filtered = scored.filter((x) => {
+    if (strongMatchCount >= 1 && queryTokens.length >= 2) {
+      // Require at least 2 matched tokens, or >= 60% of tokens, or a strong artist/title match
+      const minRequiredTokens = Math.min(2, queryTokens.length);
+      if (x.relevance < 850 && x.matchedTokens < minRequiredTokens) {
+        return false;
+      }
+    }
+    return x.relevance > 0 || strongMatchCount === 0;
+  });
+
+  filtered.sort((a, b) => {
+    if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+    return a.firstIndex - b.firstIndex;
+  });
+
+  return filtered.map((x) => x.song);
+}
+
 export async function resolveArtistImage(artistName: string): Promise<string> {
   const cleanName = (artistName || "").trim();
   if (!cleanName) return "";
-  const cacheKey = `artist_img_${cleanName.toLowerCase()}`;
+  const cacheKey = `artist_img_v2_${compactArtistKey(cleanName) || cleanName.toLowerCase()}`;
   const cached = l1Cache.get<string>(cacheKey);
   if (cached !== undefined) return cached;
 
   try {
-    // 1. Deezer API (returns genuine, high-quality artist portraits)
+    // 1. Deezer API (returns genuine, high-quality artist portraits, prioritized by highest nb_fan match)
     const deezerRes = await axios
       .get("https://api.deezer.com/search/artist", {
-        params: { q: cleanName },
+        params: { q: cleanName, limit: 10 },
         timeout: 3500,
         headers: { "User-Agent": "Mozilla/5.0" },
       })
       .catch(() => null);
 
-    const deezerTop = deezerRes?.data?.data?.[0];
-    if (deezerTop?.picture_big || deezerTop?.picture_medium) {
-      const img = deezerTop.picture_big || deezerTop.picture_medium;
+    const dzList: any[] = deezerRes?.data?.data || [];
+    const exactMatches = dzList.filter((a) => isSingleArtistNameMatch(a.name || "", cleanName));
+    const sortedMatches = (exactMatches.length > 0 ? exactMatches : dzList).sort(
+      (a, b) => (b.nb_fan || 0) - (a.nb_fan || 0)
+    );
+
+    for (const candidate of sortedMatches) {
+      const img = candidate?.picture_xl || candidate?.picture_big || candidate?.picture_medium;
       // Filter out Deezer's empty default silhouette placeholders (e.g. "/artist//250x250...")
       if (img && !img.includes("/artist//") && !/\/artist\/\d+x\d+/.test(img)) {
         l1Cache.set(cacheKey, img, 86400); // 24-hr cache
@@ -115,18 +343,22 @@ export async function resolveArtistImage(artistName: string): Promise<string> {
       }
     }
 
-    // 2. iTunes song search fallback for official artwork
+    // 2. iTunes PH song search fallback for official artwork
     const itunesRes = await axios
       .get("https://itunes.apple.com/search", {
-        params: { term: cleanName, media: "music", entity: "song", limit: 1 },
+        params: { term: cleanName, country: "PH", media: "music", entity: "song", limit: 5 },
         timeout: 3500,
         headers: { "User-Agent": "Music/1.0" },
       })
       .catch(() => null);
 
-    const itunesTop = itunesRes?.data?.results?.[0];
-    if (itunesTop?.artworkUrl100) {
-      const img = itunesTop.artworkUrl100.replace("100x100bb.jpg", "600x600bb.jpg");
+    const results: any[] = itunesRes?.data?.results || [];
+    const matchingTrack =
+      results.find((r) => isStrictArtistMatch(r.artistName, cleanName, r.trackName)) || results[0];
+    if (matchingTrack?.artworkUrl100) {
+      const img = matchingTrack.artworkUrl100
+        .replace("100x100bb.jpg", "600x600bb.jpg")
+        .replace("100x100bb.png", "600x600bb.png");
       l1Cache.set(cacheKey, img, 86400);
       return img;
     }
@@ -139,40 +371,57 @@ export async function resolveArtistImage(artistName: string): Promise<string> {
 }
 
 export async function searchItunes(term: string, limit = 50): Promise<Song[]> {
-  const cacheKey = `search_${term.toLowerCase()}_${limit}`;
+  const cleanTerm = (term || "").trim();
+  if (!cleanTerm) return [];
+  const cacheKey = `search_v4_${cleanTerm.toLowerCase()}_${limit}`;
   const cached = l1Cache.get<Song[]>(cacheKey);
   if (cached) return cached;
 
-  try {
-    const res = await axios.get("https://itunes.apple.com/search", {
-      params: {
-        term,
-        media: "music",
-        entity: "song",
-        limit,
-      },
-      timeout: 6000,
-      headers: { "User-Agent": "iTunes/12.12.5 (Windows; Microsoft Windows 10 x64) AppleWebKit/537.36" },
-    });
+  const rawLimit = Math.min(100, Math.max(60, limit * 2));
 
-    if (res.data?.results && res.data.results.length > 0) {
-      const normalized = res.data.results.map(normalizeItunesTrack);
-      l1Cache.set(cacheKey, normalized, 300); // 5 min cache
-      return normalized;
+  try {
+    // Query iTunes PH (which includes both OPM and global catalog) and Deezer concurrently for zero-delay resilience
+    const [phRes, dzRes] = await Promise.all([
+      axios
+        .get("https://itunes.apple.com/search", {
+          params: {
+            term: cleanTerm,
+            country: "PH",
+            media: "music",
+            entity: "song",
+            limit: rawLimit,
+          },
+          timeout: 4500,
+          headers: {
+            "User-Agent":
+              "iTunes/12.12.5 (Windows; Microsoft Windows 10 x64) AppleWebKit/537.36",
+          },
+        })
+        .catch(() => ({ data: { results: [] } })),
+      axios
+        .get(
+          `https://api.deezer.com/search?q=${encodeURIComponent(cleanTerm)}&limit=${Math.min(
+            100,
+            rawLimit
+          )}`,
+          { timeout: 4500 }
+        )
+        .catch(() => ({ data: { data: [] } })),
+    ]);
+
+    const normalized: Song[] = [];
+    const seenTrackIds = new Set<string>();
+
+    for (const item of phRes.data?.results || []) {
+      const tid = String(item.trackId || "");
+      if (tid && seenTrackIds.has(tid)) continue;
+      if (tid) seenTrackIds.add(tid);
+      normalized.push(normalizeItunesTrack(item));
     }
-  } catch (error) {
-    // If Apple iTunes API responds with 403 / rate-limit, seamlessly fall back to Deezer Search!
-  }
 
-  // Resilient fallback: Query Deezer live track catalog
-  try {
-    const dzRes = await axios.get(
-      `https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=${limit}`,
-      { timeout: 5000 }
-    );
-    const dTracks: any[] = dzRes.data?.data || [];
-    if (dTracks.length > 0) {
-      const normalized: Song[] = dTracks.map((dt) => ({
+    for (const dt of dzRes.data?.data || []) {
+      if (!dt?.id || !dt?.title) continue;
+      normalized.push({
         id: `dz_${dt.id}`,
         title: dt.title,
         artist: dt.artist?.name || "Unknown Artist",
@@ -188,12 +437,21 @@ export async function searchItunes(term: string, limit = 50): Promise<Song[]> {
         license: "",
         sourceUrl: dt.link || "",
         lyrics: "",
-      }));
-      l1Cache.set(cacheKey, normalized, 300);
-      return normalized;
+      });
     }
-  } catch (dzErr) {
-    console.warn("Deezer search fallback warning:", (dzErr as any)?.message);
+
+    if (normalized.length > 0) {
+      const rankedAndDeduplicated = deduplicateAndRankSongs(normalized, cleanTerm).slice(
+        0,
+        limit
+      );
+      if (rankedAndDeduplicated.length > 0) {
+        l1Cache.set(cacheKey, rankedAndDeduplicated, 300); // 5 min cache
+        return rankedAndDeduplicated;
+      }
+    }
+  } catch (err) {
+    console.warn("searchItunes warning:", (err as any)?.message);
   }
 
   return [];
@@ -767,7 +1025,7 @@ export async function getDynamicArtistFans(artistName: string): Promise<number> 
   const cleanName = (artistName || "").toLowerCase().trim();
   if (!cleanName) return 0;
 
-  const cacheKey = `artist_fans_${cleanName}`;
+  const cacheKey = `artist_fans_v2_${compactArtistKey(cleanName) || cleanName}`;
   const cached = l1Cache.get<number>(cacheKey);
   if (typeof cached === "number") return cached;
 
@@ -777,7 +1035,7 @@ export async function getDynamicArtistFans(artistName: string): Promise<number> 
       { timeout: 3500 }
     );
     const list: any[] = res.data?.data || [];
-    const exact = list.filter((a) => (a.name || "").toLowerCase() === cleanName);
+    const exact = list.filter((a) => isSingleArtistNameMatch(a.name || "", cleanName));
     const best = exact.sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))[0] || list[0];
     const fans = best?.nb_fan || 0;
     l1Cache.set(cacheKey, fans, 3600); // 1-hour cache
@@ -833,22 +1091,22 @@ export function computeArtistMonthlyListeners(
 }
 
 export async function getTopArtists(forceRefresh = false): Promise<any[]> {
-  const cached = l1Cache.get<any[]>("top_artists_v7");
+  const cached = l1Cache.get<any[]>("top_artists_v8");
   if (!forceRefresh && cached && cached.length > 0) return cached;
 
   try {
     if (!forceRefresh) {
       const dbTop = await db.query.topArtistsCache.findFirst({
-        where: eq(topArtistsCache.id, "top_artists_v7"),
+        where: eq(topArtistsCache.id, "top_artists_v8"),
       });
       if (dbTop?.artists && Array.isArray(dbTop.artists) && dbTop.artists.length > 0) {
-        l1Cache.set("top_artists_v7", dbTop.artists as any[], 3600);
+        l1Cache.set("top_artists_v8", dbTop.artists as any[], 3600);
         l1Cache.set("top_artists", dbTop.artists as any[], 3600);
         return dbTop.artists as any[];
       }
     }
 
-    // 100% Pure Dynamic Candidate Discovery from 9 Official Charts & Feeds (Zero Hardcoding!)
+    // 100% Pure Dynamic Candidate Discovery from Official PH & Global Charts & Feeds
     const [
       dzOfficialPH,
       dzPH50,
@@ -857,6 +1115,8 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
       applePHAlbums,
       itunesPHHits,
       itunesOPM,
+      itunesPinoyIndie,
+      itunesPinoyRap,
       globalChartArtists,
       globalChartTracks,
     ] = await Promise.all([
@@ -867,6 +1127,8 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
       axios.get("https://itunes.apple.com/ph/rss/topalbums/limit=100/json", { timeout: 4500 }).catch(() => null),
       axios.get("https://itunes.apple.com/search?term=Top+Hits+Philippines&country=PH&entity=song&limit=100", { timeout: 4500 }).catch(() => null),
       axios.get("https://itunes.apple.com/search?term=OPM+Top+Hits&country=PH&entity=song&limit=100", { timeout: 4500 }).catch(() => null),
+      axios.get("https://itunes.apple.com/search?term=OPM+Indie+Band+Hits&country=PH&entity=song&limit=100", { timeout: 4500 }).catch(() => null),
+      axios.get("https://itunes.apple.com/search?term=Pinoy+Hip+Hop+Rap&country=PH&entity=song&limit=100", { timeout: 4500 }).catch(() => null),
       axios.get("https://api.deezer.com/chart/0/artists?limit=100", { timeout: 4500 }).catch(() => null),
       axios.get("https://api.deezer.com/chart/0/tracks?limit=100", { timeout: 4500 }).catch(() => null),
     ]);
@@ -885,9 +1147,9 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
 
     const splitArtists = (str: string): string[] => {
       if (!str) return [];
-      if (/ben&ben/i.test(str)) return [str.trim()];
+      if (/ben&ben/i.test(str)) return ["Ben&Ben"];
       return str
-        .split(/\s+(?:&|feat\.?|ft\.?|with|x)\s+|,\s*/i)
+        .split(/,\s*|;\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b)\s+/i)
         .map((s) => s.trim())
         .filter(Boolean);
     };
@@ -896,7 +1158,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
       if (!rawName) return;
       const names = splitArtists(rawName);
       for (const clean of names) {
-        const key = clean.toLowerCase();
+        const key = compactArtistKey(clean) || clean.toLowerCase();
         if (
           key.length < 2 ||
           /various|soundtrack|karaoke|cast|ensemble|tribute|orchestra|instrumental|session/i.test(key)
@@ -914,6 +1176,10 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
             existing.globalHits++;
           }
           if (!existing.image && image) existing.image = image;
+          // Prefer non-hyphenated display name when both exist (e.g., "Flow G" over "Flow-G")
+          if (existing.name.includes("-") && !clean.includes("-")) {
+            existing.name = clean;
+          }
         } else {
           candidateMap.set(key, {
             name: clean,
@@ -928,7 +1194,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
       }
     };
 
-    // Extract all dynamic candidate artists from the 9 official feeds
+    // Extract all dynamic candidate artists from the 11 official feeds
     dzOfficialPH?.data?.tracks?.data?.forEach((t: any) =>
       addCandidate(t.artist?.name, "OPM", t.album?.cover_medium, true)
     );
@@ -949,6 +1215,12 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
     );
     itunesOPM?.data?.results?.forEach((t: any) =>
       addCandidate(t.artistName, "OPM", t.artworkUrl100, true)
+    );
+    itunesPinoyIndie?.data?.results?.forEach((t: any) =>
+      addCandidate(t.artistName, "OPM", t.artworkUrl100, true)
+    );
+    itunesPinoyRap?.data?.results?.forEach((t: any) =>
+      addCandidate(t.artistName, "Hip-Hop/Rap", t.artworkUrl100, true)
     );
     globalChartArtists?.data?.data?.forEach((a: any) =>
       addCandidate(a.name, "Pop", a.picture_medium, false)
@@ -995,7 +1267,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
         })
       );
       resolvedCandidates.push(...chunkResolved);
-      if (resolvedCandidates.length >= 200) break;
+      if (resolvedCandidates.length >= 250) break;
     }
 
     // Dynamic spam & noise filter:
@@ -1009,7 +1281,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
     // Pure dynamic composite sorting: High PH chart presence + verified fan base
     validArtists.sort((a, b) => b.compositeScore - a.compositeScore);
 
-    // Assign 1-based ranks to ALL verified dynamic candidates (no artificial limit!)
+    // Assign 1-based ranks to ALL verified dynamic candidates
     const allVerifiedArtists = validArtists.map((art, idx) => ({
       ...art,
       rank: idx + 1,
@@ -1020,7 +1292,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
       await db
         .insert(topArtistsCache)
         .values({
-          id: "top_artists_v7",
+          id: "top_artists_v8",
           artists: allVerifiedArtists,
           updatedAt: new Date(),
         })
@@ -1030,7 +1302,7 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
         });
     } catch {}
 
-    l1Cache.set("top_artists_v7", allVerifiedArtists, 3600);
+    l1Cache.set("top_artists_v8", allVerifiedArtists, 3600);
     l1Cache.set("top_artists", allVerifiedArtists, 3600);
     return allVerifiedArtists;
   } catch (err) {
@@ -1039,160 +1311,634 @@ export async function getTopArtists(forceRefresh = false): Promise<any[]> {
   }
 }
 
-export async function getArtistDetails(name: string): Promise<any> {
+export async function searchArtistsCatalog(query: string, limit = 24): Promise<any[]> {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery) return getTopArtists(false);
+
+  const normQuery = normalizeArtistKey(cleanQuery);
+  const compactQuery = compactArtistKey(cleanQuery);
+  const cacheKey = `artist_catalog_search_v2_${compactQuery || normQuery}_${limit}`;
+  const cached = l1Cache.get<any[]>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    // 1. Check existing top artists first AND query Deezer + iTunes PH artists concurrently
+    const [topArtists, dzRes, itunesPHRes] = await Promise.all([
+      getTopArtists(false).catch(() => []),
+      axios
+        .get("https://api.deezer.com/search/artist", {
+          params: { q: cleanQuery, limit: 15 },
+          timeout: 4000,
+        })
+        .catch(() => ({ data: { data: [] } })),
+      axios
+        .get("https://itunes.apple.com/search", {
+          params: { term: cleanQuery, country: "PH", media: "music", entity: "musicArtist", limit: 12 },
+          timeout: 4000,
+        })
+        .catch(() => ({ data: { results: [] } })),
+    ]);
+
+    const isCollabArtistString = (str: string): boolean => {
+      if (!str || /ben&ben/i.test(str)) return false;
+      return /,\s*|\s+(?:&|\bfeat\.?|\bft\.?|\bwith\b|\bx\b)\s+/i.test(str);
+    };
+
+    const mergedMap = new Map<
+      string,
+      {
+        name: string;
+        genre: string;
+        image: string;
+        coverUrl: string;
+        nb_fan: number;
+        rank?: number;
+        relevance: number;
+      }
+    >();
+
+    const scoreCandidateName = (candidateName: string, candidateGenre = ""): number => {
+      const cNorm = normalizeArtistKey(candidateName);
+      const cCompact = compactArtistKey(candidateName);
+      const gLower = (candidateGenre || "").toLowerCase();
+      if (!cNorm) return 0;
+      if (cNorm === normQuery || (compactQuery.length >= 3 && cCompact === compactQuery)) {
+        return 5000;
+      }
+      if (cNorm.startsWith(normQuery) || (compactQuery.length >= 3 && cCompact.startsWith(compactQuery))) {
+        return 3000;
+      }
+      if (cNorm.includes(normQuery) || (compactQuery.length >= 3 && cCompact.includes(compactQuery))) {
+        return 1800;
+      }
+      if (gLower.includes(normQuery)) {
+        return 1000;
+      }
+      return 0;
+    };
+
+    // A. Seed from Top Artists cache
+    for (const art of topArtists) {
+      const rel = scoreCandidateName(art.name, art.genre);
+      if (rel > 0) {
+        const key = compactArtistKey(art.name) || art.name.toLowerCase();
+        mergedMap.set(key, {
+          name: art.name,
+          genre: art.genre || "Pop",
+          image: art.image || art.coverUrl || "",
+          coverUrl: art.coverUrl || art.image || "",
+          nb_fan: art.nb_fan || 0,
+          rank: art.rank,
+          relevance: rel + 500,
+        });
+      }
+    }
+
+    // B. Merge Deezer live artist results (has portrait & nb_fan directly)
+    const dzArtists: any[] = dzRes.data?.data || [];
+    for (const da of dzArtists) {
+      const name = (da.name || "").trim();
+      if (
+        !name ||
+        isCollabArtistString(name) ||
+        /various|soundtrack|karaoke|tribute|instrumental/i.test(name)
+      ) {
+        continue;
+      }
+      const rel = scoreCandidateName(name);
+      if (rel <= 0) continue;
+
+      const key = compactArtistKey(name) || name.toLowerCase();
+      const rawImg = da.picture_xl || da.picture_big || da.picture_medium || "";
+      const validImg =
+        rawImg && !rawImg.includes("/artist//") && !/\/artist\/\d+x\d+/.test(rawImg)
+          ? rawImg
+          : "";
+      const existing = mergedMap.get(key);
+      if (existing) {
+        if ((da.nb_fan || 0) > existing.nb_fan) existing.nb_fan = da.nb_fan || 0;
+        if (!existing.image && validImg) {
+          existing.image = validImg;
+          existing.coverUrl = validImg;
+        }
+        if (rel > existing.relevance) existing.relevance = rel;
+      } else {
+        mergedMap.set(key, {
+          name,
+          genre: "Pop",
+          image: validImg,
+          coverUrl: validImg,
+          nb_fan: da.nb_fan || 0,
+          relevance: rel,
+        });
+      }
+    }
+
+    // C. Merge iTunes PH artist entities (adds genre & OPM/indie artists)
+    const itunesArtists = itunesPHRes.data?.results || [];
+    for (const ia of itunesArtists) {
+      const name = (ia.artistName || "").trim();
+      if (
+        !name ||
+        isCollabArtistString(name) ||
+        /various|soundtrack|karaoke|tribute|instrumental/i.test(name)
+      ) {
+        continue;
+      }
+      const genre = ia.primaryGenreName || "OPM";
+      const rel = scoreCandidateName(name, genre);
+      if (rel <= 0) continue;
+
+      const key = compactArtistKey(name) || name.toLowerCase();
+      const existing = mergedMap.get(key);
+      if (existing) {
+        if (existing.genre === "Pop" && genre) existing.genre = genre;
+        if (rel > existing.relevance) existing.relevance = rel;
+      } else {
+        mergedMap.set(key, {
+          name,
+          genre,
+          image: "",
+          coverUrl: "",
+          nb_fan: 0,
+          relevance: rel,
+        });
+      }
+    }
+
+    // Sort candidates by relevance first, then fan count
+    const candidates = Array.from(mergedMap.values())
+      .sort((a, b) => {
+        if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+        return (b.nb_fan || 0) - (a.nb_fan || 0);
+      })
+      .slice(0, limit);
+
+    // Resolve missing portraits & fan counts in parallel for top results
+    const resolved = await Promise.all(
+      candidates.map(async (c, idx) => {
+        let img = c.image;
+        let fans = c.nb_fan;
+        if (!img || fans <= 0) {
+          const [resolvedImg, resolvedFans] = await Promise.all([
+            img ? Promise.resolve(img) : resolveArtistImage(c.name),
+            fans > 0 ? Promise.resolve(fans) : getDynamicArtistFans(c.name),
+          ]);
+          img = resolvedImg || img;
+          fans = resolvedFans || fans;
+        }
+        const stats = computeArtistMonthlyListeners(c.name, fans, 15);
+        return {
+          name: c.name,
+          genre: c.genre || "Pop",
+          image: img,
+          coverUrl: img,
+          nb_fan: fans,
+          monthlyListeners: stats.monthlyListeners,
+          listenersFormatted: stats.listenersFormatted,
+          listeners: stats.listenersFormatted,
+          rank: c.rank || idx + 1,
+        };
+      })
+    );
+
+    l1Cache.set(cacheKey, resolved, 300);
+    return resolved;
+  } catch (err) {
+    console.warn("searchArtistsCatalog warning:", (err as any)?.message);
+    return [];
+  }
+}
+
+export async function getArtistDetails(rawName: string): Promise<any> {
+  let name = (rawName || "").trim();
+  // If a multi-artist collaboration credit was passed (e.g. "Flow G & Hev Abi" or "PdL, Skusta Clee & Flow-G"),
+  // extract the primary artist unless it's a single band name with '&' (such as Ben&Ben)
+  if (
+    name &&
+    !/ben&ben/i.test(name) &&
+    /,\s*|\s+(?:&|\bfeat\.?|\bft\.?|\bwith\b|\bx\b)\s+/i.test(name)
+  ) {
+    const primary = extractPrimaryArtistName(name);
+    if (primary && primary.length >= 2) {
+      name = primary;
+    }
+  }
   const cleanName = name.toLowerCase().trim();
-  const cacheKey = `artist_details_v2_${cleanName}`;
+  const cacheKey = `artist_details_v5_${compactArtistKey(cleanName) || cleanName}`;
   const cached = l1Cache.get<any>(cacheKey);
   if (cached) return cached;
 
   try {
-    // 1. Search iTunes artist entity across global and PH region (critical for OPM/Pinoy artists)
-    const [globalRes, phRes] = await Promise.all([
+    // 1. Concurrently query Deezer artist profiles, iTunes PH artist entities, and iTunes PH songs
+    // (Using PH store covers both OPM and international catalog while halving iTunes rate-limit usage)
+    const [dzArtistRes, itunesArtistPH, itunesSongsPH] = await Promise.all([
+      axios
+        .get("https://api.deezer.com/search/artist", {
+          params: { q: name, limit: 15 },
+          timeout: 4500,
+        })
+        .catch(() => ({ data: { data: [] } })),
       axios
         .get("https://itunes.apple.com/search", {
-          params: { term: name, media: "music", entity: "musicArtist", limit: 10 },
-          timeout: 5000,
+          params: { term: name, country: "PH", media: "music", entity: "musicArtist", limit: 12 },
+          timeout: 4500,
           headers: { "User-Agent": "Music/1.0" },
         })
         .catch(() => ({ data: { results: [] } })),
       axios
         .get("https://itunes.apple.com/search", {
-          params: { term: name, media: "music", entity: "musicArtist", country: "PH", limit: 10 },
+          params: { term: name, country: "PH", media: "music", entity: "song", limit: 100 },
           timeout: 5000,
           headers: { "User-Agent": "Music/1.0" },
         })
         .catch(() => ({ data: { results: [] } })),
     ]);
 
-    const allCandidates = [
-      ...(phRes.data?.results || []),
-      ...(globalRes.data?.results || []),
-    ];
+    // 2. Identify Verified vs Imposter Deezer Artist Profiles using Fan-Count Thresholding
+    const dzMatches: any[] = (dzArtistRes.data?.data || []).filter((a: any) =>
+      isSingleArtistNameMatch(a.name || "", name)
+    );
+    const maxDzFans = Math.max(0, ...dzMatches.map((a) => a.nb_fan || 0));
 
-    const artistEntity =
-      allCandidates.find((a: any) => a.artistName?.toLowerCase().trim() === cleanName) ||
-      allCandidates.find((a: any) => a.artistName && isStrictArtistMatch(a.artistName, name));
+    // A profile with >= 3% of the primary profile's fans (and >= 20 fans when maxDzFans >= 50) is a verified profile
+    // (e.g., Flow G ID 6818445 with 10,823 fans AND Flow-G ID 49315902 with 5,563 fans are both verified,
+    // while the 1-fan Spanish imposter Flow G ID 129270432 is classified as an imposter!)
+    const verifiedDzProfiles = dzMatches
+      .filter((a) => (maxDzFans < 50 ? true : (a.nb_fan || 0) >= Math.max(20, maxDzFans * 0.03)))
+      .sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))
+      .slice(0, 3);
 
-    let verifiedTracks: Song[] = [];
+    const imposterDzProfiles =
+      maxDzFans >= 50
+        ? dzMatches
+            .filter((a) => (a.nb_fan || 0) < Math.max(20, maxDzFans * 0.02))
+            .slice(0, 3)
+        : [];
 
-    // 2. If official artist ID found, lookup their official song catalog directly
-    if (artistEntity && artistEntity.artistId) {
-      const [lookupGlobal, lookupPH] = await Promise.all([
-        axios
-          .get("https://itunes.apple.com/lookup", {
-            params: { id: artistEntity.artistId, entity: "song", limit: 100 },
-            timeout: 5000,
-            headers: { "User-Agent": "Music/1.0" },
-          })
-          .catch(() => ({ data: { results: [] } })),
-        axios
-          .get("https://itunes.apple.com/lookup", {
-            params: { id: artistEntity.artistId, country: "PH", entity: "song", limit: 100 },
-            timeout: 5000,
-            headers: { "User-Agent": "Music/1.0" },
-          })
-          .catch(() => ({ data: { results: [] } })),
-      ]);
+    // Fetch complete top track catalogs from verified Deezer profiles (and imposter profiles to blacklist their titles)
+    const [verifiedDzTrackLists, imposterDzTrackLists] = await Promise.all([
+      Promise.all(
+        verifiedDzProfiles.map((p) =>
+          axios
+            .get(`https://api.deezer.com/artist/${p.id}/top?limit=100`, { timeout: 4500 })
+            .then((r) => ({ profile: p, tracks: r.data?.data || [] }))
+            .catch(() => ({ profile: p, tracks: [] }))
+        )
+      ),
+      Promise.all(
+        imposterDzProfiles.map((p) =>
+          axios
+            .get(`https://api.deezer.com/artist/${p.id}/top?limit=30`, { timeout: 3500 })
+            .then((r) => r.data?.data || [])
+            .catch(() => [])
+        )
+      ),
+    ]);
 
-      const rawTracks = [
-        ...(lookupPH.data?.results || []),
-        ...(lookupGlobal.data?.results || []),
-      ].filter((r: any) => r.wrapperType === "track");
+    const deezerVerifiedTitles = new Set<string>();
+    const deezerTitleRank = new Map<string, number>();
+    const deezerSongs: Song[] = [];
 
-      const seenTrackIds = new Set<string>();
-      for (const r of rawTracks) {
-        if (!r.trackId || seenTrackIds.has(String(r.trackId))) continue;
-        seenTrackIds.add(String(r.trackId));
-        const normalized = normalizeItunesTrack(r);
-        if (isStrictArtistMatch(normalized.artist, name, normalized.title)) {
-          verifiedTracks.push(normalized);
+    for (const { profile, tracks } of verifiedDzTrackLists) {
+      tracks.forEach((dt: any, idx: number) => {
+        if (!dt?.title) return;
+        const normT = normalizeSongTitle(dt.title);
+        if (!normT) return;
+        deezerVerifiedTitles.add(normT);
+        if (!deezerTitleRank.has(normT)) {
+          deezerTitleRank.set(normT, idx);
         }
-      }
+
+        // Build complete artist attribution from contributors so collabs (e.g. "Skusta Clee, Flow G") match strictly
+        const contribNames: string[] = Array.isArray(dt.contributors)
+          ? dt.contributors.map((c: any) => c?.name).filter(Boolean)
+          : [];
+        let artistDisplay = dt.artist?.name || profile.name || name;
+        if (
+          contribNames.length > 1 &&
+          !isStrictArtistMatch(artistDisplay, name, dt.title)
+        ) {
+          artistDisplay = contribNames.join(", ");
+        } else if (!isStrictArtistMatch(artistDisplay, name, dt.title)) {
+          artistDisplay = `${artistDisplay}, ${profile.name || name}`;
+        }
+
+        deezerSongs.push({
+          id: `dz_${dt.id}`,
+          title: dt.title,
+          artist: artistDisplay,
+          album: dt.album?.title || "",
+          coverUrl: dt.album?.cover_big || dt.album?.cover_medium || "",
+          audioUrl: dt.preview || "",
+          duration: dt.duration || 30,
+          genre: "Pop",
+          source: "deezer",
+          providerId: String(dt.id),
+          playbackMode: "resolver",
+          availability: "full",
+          license: "",
+          sourceUrl: dt.link || "",
+          lyrics: "",
+        });
+      });
     }
 
-    // 3. Fallback: If iTunes returned 0 tracks (or iTunes IP rate-limited), query Deezer artist top tracks!
-    if (verifiedTracks.length === 0) {
+    // 2b. If Deezer /top returned < 25 tracks (common for indie/OPM artists like TONEEJAY or Amiel Sol, especially when iTunes is rate-limited),
+    // expand the artist's official Deezer albums, EPs, and singles so ZERO songs are missing from their profile!
+    if (deezerSongs.length < 25 && verifiedDzProfiles.length > 0) {
       try {
-        const directSearch = await searchItunes(name, 100);
-        verifiedTracks = directSearch.filter((s) => isStrictArtistMatch(s.artist, name, s.title));
-      } catch {}
+        const primaryProfile = verifiedDzProfiles[0];
+        const verifiedDzIdSet = new Set(verifiedDzProfiles.map((p) => Number(p.id)));
+        const albumsRes = await axios
+          .get(`https://api.deezer.com/artist/${primaryProfile.id}/albums?limit=25`, {
+            timeout: 4000,
+          })
+          .catch(() => ({ data: { data: [] } }));
+        const artistAlbums: any[] = (albumsRes.data?.data || []).slice(0, 14);
 
-      if (verifiedTracks.length === 0) {
-        try {
-          const dRes = await axios.get(
-            `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=10`,
-            { timeout: 4000 }
+        if (artistAlbums.length > 0) {
+          const albumTrackLists = await Promise.all(
+            artistAlbums.map((alb) =>
+              axios
+                .get(`https://api.deezer.com/album/${alb.id}/tracks?limit=50`, { timeout: 4000 })
+                .then((r) => ({ album: alb, tracks: r.data?.data || [] }))
+                .catch(() => ({ album: alb, tracks: [] }))
+            )
           );
-          const dList: any[] = dRes.data?.data || [];
-          const exact = dList.filter((a) => (a.name || "").toLowerCase() === cleanName);
-          const candidates = exact.length > 0 ? exact : dList.slice(0, 3);
 
-          for (const cand of candidates) {
-            if (!cand?.id) continue;
-            try {
-              const tracksRes = await axios.get(
-                `https://api.deezer.com/artist/${cand.id}/top?limit=30`,
-                { timeout: 4000 }
-              );
-              const dTracks: any[] = tracksRes.data?.data || [];
-              for (const dt of dTracks) {
-                if (dt.title && isStrictArtistMatch(dt.artist?.name || cand.name, name, dt.title)) {
-                  verifiedTracks.push({
-                    id: `dz_${dt.id}`,
-                    title: dt.title,
-                    artist: dt.artist?.name || cand.name,
-                    album: dt.album?.title || "",
-                    coverUrl: dt.album?.cover_big || dt.album?.cover_medium || "",
-                    audioUrl: dt.preview || "",
-                    duration: dt.duration || 30,
-                    genre: "Pop",
-                    source: "deezer",
-                    providerId: String(dt.id),
-                    playbackMode: "resolver",
-                    availability: "full",
-                    license: "",
-                    sourceUrl: dt.link || "",
-                    lyrics: "",
-                  });
-                }
+          for (const { album, tracks } of albumTrackLists) {
+            for (const at of tracks) {
+              if (!at?.title) continue;
+              // Strictly verify that this specific album track belongs to the artist (prevents multi-artist OST compilations from leaking other artists' songs!)
+              const trackArtistId = Number(at.artist?.id || 0);
+              const belongsToArtist =
+                (trackArtistId > 0 && verifiedDzIdSet.has(trackArtistId)) ||
+                isStrictArtistMatch(at.artist?.name || "", name, at.title);
+              if (!belongsToArtist) continue;
+
+              const normT = normalizeSongTitle(at.title);
+              if (!normT) continue;
+              deezerVerifiedTitles.add(normT);
+              if (!deezerTitleRank.has(normT)) {
+                deezerTitleRank.set(normT, deezerTitleRank.size + 10);
               }
-              if (verifiedTracks.length >= 10) break;
-            } catch {}
+
+              deezerSongs.push({
+                id: `dz_${at.id}`,
+                title: at.title,
+                artist: at.artist?.name || primaryProfile.name || name,
+                album: album.title || "",
+                coverUrl:
+                  album.cover_big ||
+                  album.cover_medium ||
+                  primaryProfile.picture_big ||
+                  "",
+                audioUrl: at.preview || "",
+                duration: at.duration || 30,
+                genre: "OPM",
+                source: "deezer",
+                providerId: String(at.id),
+                playbackMode: "resolver",
+                availability: "full",
+                license: "",
+                sourceUrl: at.link || "",
+                lyrics: "",
+              });
+            }
           }
-        } catch (dzErr) {
-          console.warn("Deezer artist fallback warning:", (dzErr as any)?.message);
+        }
+      } catch {}
+    }
+
+    const imposterTrackTitles = new Set<string>();
+    for (const impTracks of imposterDzTrackLists) {
+      for (const it of impTracks) {
+        const normT = normalizeSongTitle(it?.title || "");
+        if (normT && !deezerVerifiedTitles.has(normT)) {
+          imposterTrackTitles.add(normT);
         }
       }
     }
 
-    // 4. Also include any matching tracks from our database (user uploads or cached catalog)
+    // 3. Collect and Cross-Verify Candidate iTunes Artist IDs
+    const phRawSongs: any[] = itunesSongsPH.data?.results || [];
+    const allArtistEntities = [...(itunesArtistPH.data?.results || [])];
+
+    const candidateArtistIds = new Set<number>();
+    const artistIdGenreMap = new Map<number, string>();
+    const artistIdNameMap = new Map<number, string>();
+
+    for (const a of allArtistEntities) {
+      if (a?.artistId && isSingleArtistNameMatch(a.artistName || "", name)) {
+        candidateArtistIds.add(Number(a.artistId));
+        if (a.primaryGenreName) artistIdGenreMap.set(Number(a.artistId), a.primaryGenreName);
+        if (a.artistName) artistIdNameMap.set(Number(a.artistId), a.artistName);
+      }
+    }
+
+    for (const s of phRawSongs) {
+      if (s?.artistId && isPrimaryArtistMatch(s.artistName || "", name)) {
+        candidateArtistIds.add(Number(s.artistId));
+        if (s.primaryGenreName && !artistIdGenreMap.has(Number(s.artistId))) {
+          artistIdGenreMap.set(Number(s.artistId), s.primaryGenreName);
+        }
+        if (s.artistName && !artistIdNameMap.has(Number(s.artistId))) {
+          artistIdNameMap.set(Number(s.artistId), extractPrimaryArtistName(s.artistName));
+        }
+      }
+    }
+
+    // Lookup song catalogs for the top candidate iTunes artistIds (up to 4 IDs, e.g. Flow-G 1200134411 & Flow G 1458819794)
+    const candidateIdList = Array.from(candidateArtistIds).slice(0, 4);
+    const idLookups = await Promise.all(
+      candidateIdList.map(async (aid) => {
+        const lPH = await axios
+          .get("https://itunes.apple.com/lookup", {
+            params: { id: aid, country: "PH", entity: "song", limit: 200 },
+            timeout: 5000,
+            headers: { "User-Agent": "Music/1.0" },
+          })
+          .catch(() => ({ data: { results: [] } }));
+        const tracks = (lPH.data?.results || []).filter((r: any) => r.wrapperType === "track");
+        return { artistId: aid, tracks };
+      })
+    );
+
+    const verifiedArtistIds = new Set<number>();
+    const blacklistedArtistIds = new Set<number>();
+
+    // Cross-check each iTunes artistId against verified Deezer tracks & PH Song Search dominance
+    for (const { artistId, tracks } of idLookups) {
+      let dzOverlap = 0;
+      let impOverlap = 0;
+      for (const r of tracks) {
+        const normT = normalizeSongTitle(r.trackName || "");
+        if (!normT) continue;
+        if (deezerVerifiedTitles.has(normT)) dzOverlap++;
+        if (imposterTrackTitles.has(normT)) impOverlap++;
+      }
+
+      const phSongHits = phRawSongs
+        .slice(0, 40)
+        .filter((s) => Number(s.artistId) === artistId).length;
+
+      if (deezerVerifiedTitles.size >= 2) {
+        if (dzOverlap >= 1 && impOverlap === 0) {
+          verifiedArtistIds.add(artistId);
+        } else if (dzOverlap === 0 || impOverlap > 0) {
+          // 0 overlap with verified Deezer catalog (e.g. Spanish imposter 1539467656) -> blacklist!
+          blacklistedArtistIds.add(artistId);
+        }
+      } else {
+        if (phSongHits >= 1 || tracks.length >= 3) {
+          verifiedArtistIds.add(artistId);
+        }
+      }
+    }
+
+    // If none matched Deezer (e.g. indie artist only on iTunes), allow non-blacklisted candidate with most PH songs
+    if (verifiedArtistIds.size === 0 && idLookups.length > 0 && deezerVerifiedTitles.size < 2) {
+      verifiedArtistIds.add(idLookups[0].artistId);
+    }
+
+    // 4. Assemble Complete Verified Track Pool with Popularity Scoring
+    interface ScoredTrack {
+      song: Song;
+      popularityScore: number;
+      releaseQuality: number;
+    }
+
+    const trackPool: ScoredTrack[] = [];
+    const seenItunesTrackIds = new Set<string>();
+
+    const addItunesRawTrack = (r: any, baseScore: number, isFromVerifiedLookup: boolean) => {
+      if (!r || !r.trackId) return;
+      const tid = String(r.trackId);
+      const aid = Number(r.artistId || 0);
+      if (aid && blacklistedArtistIds.has(aid)) return;
+
+      const normalized = normalizeItunesTrack(r);
+      const normTitle = normalizeSongTitle(normalized.title);
+      if (!normTitle || imposterTrackTitles.has(normTitle)) return;
+      if (!isStrictArtistMatch(normalized.artist, name, normalized.title)) return;
+
+      // If this track's primary artist matches the target artist name, its artistId MUST not be an unverified namesake
+      if (
+        isPrimaryArtistMatch(normalized.artist, name) &&
+        verifiedArtistIds.size > 0 &&
+        aid &&
+        !verifiedArtistIds.has(aid) &&
+        !deezerVerifiedTitles.has(normTitle)
+      ) {
+        return;
+      }
+
+      // If it's a collaboration from general search (not from verified lookup), ensure it's either confirmed by Deezer or from PH search
+      if (
+        !isFromVerifiedLookup &&
+        !isPrimaryArtistMatch(normalized.artist, name) &&
+        !deezerVerifiedTitles.has(normTitle) &&
+        baseScore < 300
+      ) {
+        return;
+      }
+
+      if (seenItunesTrackIds.has(tid)) return;
+      seenItunesTrackIds.add(tid);
+
+      let score = baseScore;
+      if (isPrimaryArtistMatch(normalized.artist, name)) score += 450;
+      if (deezerVerifiedTitles.has(normTitle)) {
+        const dzRank = deezerTitleRank.get(normTitle) ?? 50;
+        score += Math.max(200, 1200 - dzRank * 15);
+      }
+
+      trackPool.push({
+        song: normalized,
+        popularityScore: score,
+        releaseQuality: computeTrackReleaseQuality(normalized),
+      });
+    };
+
+    // A) Add tracks from iTunes PH Song Search (naturally ordered by PH popularity)
+    phRawSongs.forEach((r, idx) => {
+      addItunesRawTrack(r, Math.max(350, 900 - idx * 8), false);
+    });
+
+    // B) Add all tracks from Verified iTunes Artist ID Catalogs (up to 200 songs per verified ID so nothing is missing!)
+    for (const { artistId, tracks } of idLookups) {
+      if (!verifiedArtistIds.has(artistId)) continue;
+      tracks.forEach((r: any, idx: number) => {
+        addItunesRawTrack(r, Math.max(250, 750 - idx * 4), true);
+      });
+    }
+
+    // C) Add Verified Deezer Top Tracks (ensures 100% completeness even for tracks missing on iTunes)
+    deezerSongs.forEach((ds, idx) => {
+      const normTitle = normalizeSongTitle(ds.title);
+      if (!normTitle || imposterTrackTitles.has(normTitle)) return;
+      if (!isStrictArtistMatch(ds.artist, name, ds.title)) return;
+
+      let score = Math.max(300, 1100 - idx * 14);
+      if (isPrimaryArtistMatch(ds.artist, name)) score += 350;
+
+      trackPool.push({
+        song: ds,
+        popularityScore: score,
+        releaseQuality: computeTrackReleaseQuality(ds),
+      });
+    });
+
+    // E) Also include any matching tracks from our local PostgreSQL database
     try {
       const dbTracks = await db.query.songs.findMany({
         where: sql`LOWER(${songs.artist}) = ${cleanName}`,
         limit: 50,
       });
-      const seenIds = new Set(verifiedTracks.map((t) => t.id));
       for (const dt of dbTracks) {
-        if (!seenIds.has(dt.id)) {
-          verifiedTracks.push(dt as Song);
-          seenIds.add(dt.id);
-        }
+        const s = dt as Song;
+        const normTitle = normalizeSongTitle(s.title);
+        if (!normTitle || imposterTrackTitles.has(normTitle)) continue;
+        trackPool.push({
+          song: s,
+          popularityScore: 600,
+          releaseQuality: computeTrackReleaseQuality(s),
+        });
       }
     } catch {}
 
-    // 5. Intelligent Title Normalization & Deduplication:
-    // Eliminate compilation/remaster duplicate releases so every track on the profile is unique
-    const seenTitles = new Set<string>();
-    const uniqueTracks: Song[] = [];
-    for (const track of verifiedTracks) {
-      const normKey = normalizeSongTitle(track.title);
-      if (!normKey || seenTitles.has(normKey)) continue;
-      seenTitles.add(normKey);
-      uniqueTracks.push(track);
-    }
-    verifiedTracks = uniqueTracks;
+    // 5. Deduplicate by normalized title, keeping the highest-quality release & highest popularity score
+    const dedupedByTitle = new Map<
+      string,
+      { song: Song; popularityScore: number; releaseQuality: number }
+    >();
 
-    // 6. Select official high-res artwork (prefer Deezer high-res portrait, fallback to top track cover)
+    for (const item of trackPool) {
+      const normKey = normalizeSongTitle(item.song.title);
+      if (!normKey) continue;
+      const existing = dedupedByTitle.get(normKey);
+      if (!existing) {
+        dedupedByTitle.set(normKey, item);
+      } else {
+        const bestScore = Math.max(existing.popularityScore, item.popularityScore);
+        // Prefer the release with higher audio/artwork/album quality
+        const bestSong =
+          item.releaseQuality > existing.releaseQuality ? item.song : existing.song;
+        const bestQuality = Math.max(existing.releaseQuality, item.releaseQuality);
+        dedupedByTitle.set(normKey, {
+          song: bestSong,
+          popularityScore: bestScore,
+          releaseQuality: bestQuality,
+        });
+      }
+    }
+
+    const verifiedTracks = Array.from(dedupedByTitle.values())
+      .sort((a, b) => b.popularityScore - a.popularityScore)
+      .map((x) => x.song);
+
+    // 6. Select official high-res artwork (prefer verified Deezer high-res portrait, fallback to top track cover)
     let bestCover = await resolveArtistImage(name);
     if (!bestCover) {
       for (const t of verifiedTracks) {
@@ -1203,11 +1949,22 @@ export async function getArtistDetails(name: string): Promise<any> {
       }
     }
 
-    const officialName = artistEntity?.artistName || verifiedTracks[0]?.artist || name;
+    const firstVerifiedId = Array.from(verifiedArtistIds)[0];
+    const officialName =
+      verifiedDzProfiles[0]?.name ||
+      (firstVerifiedId ? artistIdNameMap.get(firstVerifiedId) : undefined) ||
+      extractPrimaryArtistName(verifiedTracks[0]?.artist) ||
+      name;
+
+    const resolvedGenre =
+      (firstVerifiedId ? artistIdGenreMap.get(firstVerifiedId) : undefined) ||
+      verifiedTracks[0]?.genre ||
+      "Pop";
 
     // 7. Compute realistic and consistent monthly listeners dynamically from live Deezer fans
     const songCount = verifiedTracks.length;
-    const fans = await getDynamicArtistFans(officialName);
+    const fans =
+      verifiedDzProfiles[0]?.nb_fan || (await getDynamicArtistFans(officialName));
     const stats = computeArtistMonthlyListeners(officialName, fans, songCount);
     const monthlyListeners = stats.monthlyListeners;
 
@@ -1223,7 +1980,7 @@ export async function getArtistDetails(name: string): Promise<any> {
       nb_fan: monthlyListeners,
       monthlyListeners,
       listenersFormatted: stats.listenersFormatted,
-      genre: artistEntity?.primaryGenreName || verifiedTracks[0]?.genre || "Pop",
+      genre: resolvedGenre,
     };
 
     l1Cache.set(cacheKey, result, 600); // 10-minute cache

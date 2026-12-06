@@ -2,6 +2,148 @@ import axios from "axios";
 import { db } from "../db/index.js";
 import { youtubeCache } from "../db/schema.js";
 import { eq, sql } from "drizzle-orm";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import NodeCache from "node-cache";
+
+const execFileAsync = promisify(execFile);
+
+// Cache direct googlevideo.com high-bitrate audio URLs for 3 hours (they expire in ~6 hours)
+const streamUrlCache = new NodeCache({ stdTTL: 10800, checkperiod: 600 });
+const inFlightStreamResolvers = new Map<string, Promise<string | null>>();
+
+// Circuit-breaker for cloud hosts where yt-dlp binary is missing or datacenter IP is rate-limited/blocked
+let ytDlpBinaryMissing = false;
+let consecutiveStreamFailures = 0;
+let streamCircuitBrokenUntil = 0;
+
+function isDirectStreamCircuitOpen(): boolean {
+  if (ytDlpBinaryMissing) return true;
+  if (streamCircuitBrokenUntil > Date.now()) return true;
+  return false;
+}
+
+export async function resolveDirectAudioStreamUrl(
+  videoId: string,
+  forceRefresh = false
+): Promise<string | null> {
+  const cleanId = (videoId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null;
+  if (isDirectStreamCircuitOpen()) return null;
+
+  if (!forceRefresh) {
+    const cached = streamUrlCache.get<string>(cleanId);
+    if (cached) return cached;
+    if (inFlightStreamResolvers.has(cleanId)) {
+      return inFlightStreamResolvers.get(cleanId)!;
+    }
+  }
+
+  const promise = (async () => {
+    try {
+      const { stdout } = await execFileAsync(
+        "yt-dlp",
+        [
+          "-f",
+          "bestaudio[ext=m4a]/bestaudio",
+          "-g",
+          "--no-playlist",
+          "--no-warnings",
+          "--no-check-certificates",
+          "--geo-bypass",
+          "--socket-timeout",
+          "6",
+          `https://www.youtube.com/watch?v=${cleanId}`,
+        ],
+        { timeout: 11000 }
+      );
+      const url = (stdout || "")
+        .trim()
+        .split(/\r?\n/)
+        .find((line) => line.startsWith("https://"));
+      if (url) {
+        consecutiveStreamFailures = 0;
+        streamCircuitBrokenUntil = 0;
+        streamUrlCache.set(cleanId, url, 10800);
+        return url;
+      }
+      consecutiveStreamFailures++;
+      if (consecutiveStreamFailures >= 3) {
+        streamCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+        console.warn("[AudioEngine] Opening 10m direct-stream circuit breaker after 3 empty resolutions");
+      }
+    } catch (err: any) {
+      if (err?.code === "ENOENT") {
+        ytDlpBinaryMissing = true;
+        console.warn("[AudioEngine] yt-dlp binary not found on PATH; disabling direct proxy stream");
+      } else {
+        consecutiveStreamFailures++;
+        if (consecutiveStreamFailures >= 3) {
+          streamCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+          console.warn("[AudioEngine] Opening 10m direct-stream circuit breaker after 3 consecutive failures");
+        }
+        console.warn(`[AudioEngine] Direct stream resolve warning for ${cleanId}:`, err?.message);
+      }
+    } finally {
+      inFlightStreamResolvers.delete(cleanId);
+    }
+    return null;
+  })();
+
+  inFlightStreamResolvers.set(cleanId, promise);
+  return promise;
+}
+
+const MAX_BG_PREWARM_CONCURRENCY = 2;
+const prewarmQueue: string[] = [];
+const activePrewarms = new Set<string>();
+
+function pumpPrewarmQueue(): void {
+  if (isDirectStreamCircuitOpen()) {
+    prewarmQueue.length = 0;
+    return;
+  }
+  while (activePrewarms.size < MAX_BG_PREWARM_CONCURRENCY && prewarmQueue.length > 0) {
+    const nextId = prewarmQueue.shift()!;
+    if (
+      streamUrlCache.has(nextId) ||
+      inFlightStreamResolvers.has(nextId) ||
+      activePrewarms.has(nextId)
+    ) {
+      continue;
+    }
+    activePrewarms.add(nextId);
+    resolveDirectAudioStreamUrl(nextId, false)
+      .catch(() => {})
+      .finally(() => {
+        activePrewarms.delete(nextId);
+        pumpPrewarmQueue();
+      });
+  }
+}
+
+export function prewarmDirectAudioStream(videoId?: string): void {
+  if (isDirectStreamCircuitOpen()) return;
+  const cleanId = (videoId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return;
+  if (
+    streamUrlCache.has(cleanId) ||
+    inFlightStreamResolvers.has(cleanId) ||
+    activePrewarms.has(cleanId) ||
+    prewarmQueue.includes(cleanId)
+  ) {
+    return;
+  }
+  prewarmQueue.push(cleanId);
+  pumpPrewarmQueue();
+}
+
+export function prewarmMultipleAudioStreams(videoIds: string[]): void {
+  if (!Array.isArray(videoIds)) return;
+  for (const id of videoIds) {
+    prewarmDirectAudioStream(id);
+  }
+}
 
 function parseDurationText(text = ""): number {
   if (!text) return 0;
@@ -35,6 +177,15 @@ const YT_VERSION_KEYWORDS = [
   "acoustic",
   "unplugged",
   "live",
+  "long pond",
+  "studio session",
+  "studio sessions",
+  "tiny desk",
+  "bbc radio",
+  "live lounge",
+  "piano version",
+  "orchestral",
+  "lullaby",
   "sped up",
   "slowed",
   "instrumental",
@@ -60,6 +211,17 @@ const KARAOKE_CLONE_PATTERNS =
 const canonicalDurationMemory = new Map<string, number>();
 let legacyCachePurged = false;
 
+function stripCollaborators(artist = ""): string {
+  return (
+    artist
+      .replace(
+        /,\s*.*$|;\s*.*$|\s+(?:&|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b)\s+.*$/i,
+        ""
+      )
+      .trim() || artist.trim()
+  );
+}
+
 export async function resolveCanonicalTrackDuration(
   title: string,
   artist: string,
@@ -72,7 +234,7 @@ export async function resolveCanonicalTrackDuration(
   }
 
   const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
-  const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
+  const cleanArtist = stripCollaborators(artist);
   const memKey = `${cleanArtist}|${cleanTitle}`.toLowerCase();
   if (canonicalDurationMemory.has(memKey)) {
     return canonicalDurationMemory.get(memKey)!;
@@ -257,48 +419,78 @@ function scoreCandidate(
   const isOfficialLyric =
     lowerTitle.includes("official lyric video") ||
     lowerTitle.includes("lyric video") ||
+    lowerTitle.includes("[lyric video]") ||
     lowerTitle.includes("(lyrics)") ||
-    lowerTitle.includes("[lyrics]");
+    lowerTitle.includes("[lyrics]") ||
+    lowerTitle.includes("with lyrics");
   const isVerifiedLabel =
-    /universal music|sony music|warner music|viva records|star music|polyeast|o\/c records|ivory music|tarsier|flipmusic|def jam|atlantic records|interscope|republic records|empire/i.test(
-      lowerChannel
+    /universal music|sony music|warner music|viva records|star music|polyeast|o\/c records|ivory music|tarsier|flipmusic|def jam|atlantic records|interscope|republic records|empire|bmg|columbia records|rca records|capitol records|virgin music|island records|epic records/i.test(
+      `${lowerChannel} ${lowerSnippet}`
     );
+  const isVevoOrOfficialMaster =
+    lowerChannel.endsWith("vevo") ||
+    /\b(?:music|lyric|audio)?\s*video by\b.*?\bperforming\b/i.test(lowerSnippet) ||
+    /\([cp]\)\s*\d{4}\s+/i.test(lowerSnippet);
+
+  const hasDurationCheck = expectedDuration > 0 && c.durationSec > 0;
+  const durationDiff = hasDurationCheck ? Math.abs(c.durationSec - expectedDuration) : 0;
+  const isExactStudioDuration = hasDurationCheck && durationDiff <= 2;
+  const hasLikelyIntroOutroBumper = hasDurationCheck && durationDiff >= 5;
 
   if (isProvidedMaster && exactNormTitleMatch && hasArtistMatch) {
-    score += 310; // Guaranteed distributor studio master (0s intro, exact album audio)
+    score += 340; // Guaranteed distributor studio master (0s intro, exact album audio)
   } else if (isTopicChannel && hasArtistMatch) {
-    score += 240;
+    score += 260;
+  } else if (isVevoOrOfficialMaster && (channelMatchesArtist || isVerifiedLabel)) {
+    score += 240; // Official Sony/Universal/VEVO artist master (e.g. Gloc-9 - Upuan Sony Music PH)
   }
 
   if (isOfficialAudio && (channelMatchesArtist || isVerifiedLabel)) {
-    score += 160;
+    score += hasLikelyIntroOutroBumper ? 45 : 170;
   } else if (isOfficialAudio) {
     score += 55;
   }
 
   if (isVerifiedLabel) {
-    score += 75;
-  }
-  if (isOfficialLyric) {
-    // Lyric videos often have 1-3s title cards/outro fades; keep them behind pure studio Topic/Audio masters
-    score -= 35;
+    score += hasLikelyIntroOutroBumper ? 25 : 95;
   }
 
-  // 4. Strict Duration Lock (critical so audio matches LRC timestamps down to the second)
-  if (expectedDuration > 0 && c.durationSec > 0) {
-    const diff = Math.abs(c.durationSec - expectedDuration);
-    if (diff <= 1) {
-      score += isProvidedMaster || isTopicChannel ? 260 : 200; // Exact studio duration!
-    } else if (diff <= 2) {
-      score += isProvidedMaster || isTopicChannel ? 195 : 140;
-    } else if (diff <= 3) {
-      score += 55;
-    } else if (diff <= 5) {
-      score -= 45;
-    } else if (diff <= 12) {
-      score -= 150;
+  // Penalize third-party fan lyric channels when official exact-duration audio exists,
+  // while keeping exact studio-duration clean uploads eligible if label audio has a 5s+ intro bumper
+  const isThirdPartyFanLyric =
+    isOfficialLyric &&
+    !channelMatchesArtist &&
+    !isVerifiedLabel &&
+    !isTopicChannel &&
+    !isVevoOrOfficialMaster;
+
+  if (isThirdPartyFanLyric) {
+    score -= isExactStudioDuration ? 35 : 260;
+  } else if (isOfficialLyric && !channelMatchesArtist && !isVerifiedLabel) {
+    score -= isExactStudioDuration ? 20 : 80;
+  }
+
+  // 4. Strict Duration Lock (prioritize 0.0s intro studio masters over bumper-padded label uploads)
+  const isAuthoritativeMaster =
+    isProvidedMaster ||
+    isTopicChannel ||
+    (isVevoOrOfficialMaster && (channelMatchesArtist || isVerifiedLabel));
+
+  if (hasDurationCheck) {
+    if (durationDiff <= 1) {
+      score += isAuthoritativeMaster ? 280 : 220; // Exact studio duration!
+    } else if (durationDiff <= 2) {
+      score += isAuthoritativeMaster ? 220 : 175;
+    } else if (durationDiff <= 3) {
+      score += isAuthoritativeMaster ? 120 : 70;
+    } else if (durationDiff <= 4) {
+      score += isAuthoritativeMaster ? 40 : -20;
+    } else if (durationDiff <= 7) {
+      score -= 180; // Likely has a 4-7s label intro/outro bumper
+    } else if (durationDiff <= 12) {
+      score -= 320; // Has an 8-12s label intro bumper + outro card (e.g. 323s vs 312s Paraluman)
     } else {
-      score -= Math.min(450, 180 + diff * 14); // Heavy penalty for trimmed uploads or long MV intros
+      score -= Math.min(520, 240 + durationDiff * 16); // Heavy penalty for trimmed uploads or long MV intros
     }
   }
 
@@ -330,12 +522,12 @@ export async function resolveYoutubeVideos(
 ): Promise<string[]> {
   if (!legacyCachePurged) {
     legacyCachePurged = true;
-    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v5:%'`).catch(() => {});
+    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v7:%'`).catch(() => {});
   }
 
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
-  const key = `v5:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const key = `v7:${artist}|${title}|${durBucket}`.toLowerCase().trim();
 
   if (!refresh) {
     try {
@@ -343,7 +535,9 @@ export async function resolveYoutubeVideos(
         where: eq(youtubeCache.key, key),
       });
       if (cached && Array.isArray(cached.videoIds) && cached.videoIds.length > 0) {
-        return cached.videoIds as string[];
+        const ids = cached.videoIds as string[];
+        prewarmDirectAudioStream(ids[0]);
+        return ids;
       }
     } catch {
       // Ignore cache lookup errors and proceed to scrape
@@ -361,7 +555,7 @@ export async function resolveYoutubeVideos(
       .trim()
       .replace(/[.!?,\\"'-]+$/, "") || title;
   const cleanTitle = `${baseCleanTitle}${versionSuffix}`.trim();
-  const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
+  const cleanArtist = stripCollaborators(artist);
   // Query 1 targets YouTube Music's auto-generated distributor studio masters ("Provided to YouTube by ...")
   const queries = [
     `${cleanArtist} ${cleanTitle} "Provided to YouTube"`,
@@ -374,7 +568,11 @@ export async function resolveYoutubeVideos(
   const seen = new Set<string>();
   const candidates: VideoCandidate[] = [];
 
-  for (let qIdx = 0; qIdx < Math.min(3, queries.length); qIdx++) {
+  for (let qIdx = 0; qIdx < queries.length; qIdx++) {
+    if (qIdx >= 3 && candidates.length > 0) {
+      const currentBest = candidates.reduce((max, c) => Math.max(max, c.score), -999);
+      if (currentBest >= 120) break;
+    }
     const q = queries[qIdx];
     try {
       const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
@@ -398,7 +596,9 @@ export async function resolveYoutubeVideos(
           const contents =
             parsed.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
               ?.contents;
-          const items = contents?.[0]?.itemSectionRenderer?.contents || [];
+          const items = Array.isArray(contents)
+            ? contents.flatMap((sec: any) => sec?.itemSectionRenderer?.contents || [])
+            : [];
 
           for (const item of items) {
             const v = item.videoRenderer;
@@ -477,6 +677,8 @@ export async function resolveYoutubeVideos(
   const collectedIds = candidates.map((c) => c.videoId);
 
   if (collectedIds.length > 0) {
+    // Immediately begin pre-warming the top #1 studio master M4A audio stream in background
+    prewarmDirectAudioStream(collectedIds[0]);
     try {
       const expireAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
       await db

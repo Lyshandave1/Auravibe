@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePlayer } from "@/context/PlayerContext";
 import { useUI } from "@/context/UIContext";
@@ -168,7 +168,7 @@ function QueueItem({
         </p>
         <p className="text-xs text-muted-foreground truncate">{song.artist}</p>
       </div>
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         {onUp && (
           <button
             onClick={onUp}

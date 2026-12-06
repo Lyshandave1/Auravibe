@@ -22,44 +22,6 @@ export const SongSchema = z.object({
 
 export type Song = z.infer<typeof SongSchema>;
 
-// ==================== PLAYLIST SCHEMAS ====================
-export const PlaylistCreateSchema = z.object({
-  name: z.string().min(1).max(100),
-  description: z.string().max(500).optional().default(""),
-});
-export type PlaylistCreateDto = z.infer<typeof PlaylistCreateSchema>;
-
-export const PlaylistUpdateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().max(500).optional(),
-});
-export type PlaylistUpdateDto = z.infer<typeof PlaylistUpdateSchema>;
-
-export const ReorderSchema = z.object({
-  order: z.array(z.string()),
-});
-export type ReorderDto = z.infer<typeof ReorderSchema>;
-
-// ==================== USER & SETTINGS SCHEMAS ====================
-export const ProfileUpdateSchema = z.object({
-  name: z.string().optional(),
-  bio: z.string().optional(),
-  picture: z.string().optional(),
-});
-export type ProfileUpdateDto = z.infer<typeof ProfileUpdateSchema>;
-
-export const SettingsUpdateSchema = z.object({
-  theme: z.string().optional(),
-  autoplay: z.boolean().optional(),
-  crossfade: z.boolean().optional(),
-  audioQuality: z.string().optional(),
-  saveHistory: z.boolean().optional(),
-  personalized: z.boolean().optional(),
-  notifications: z.boolean().optional(),
-  language: z.string().optional(),
-});
-export type SettingsUpdateDto = z.infer<typeof SettingsUpdateSchema>;
-
 // ==================== LYRICS RESPONSE ====================
 export interface SyncedLyricWord {
   time: number;

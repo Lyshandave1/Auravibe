@@ -36,7 +36,7 @@ export function AlbumCard({
 
   return (
     <div className={`group w-full select-none ${className}`} data-testid={testid}>
-      <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated">
+      <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 h-[132px] sm:h-auto sm:aspect-square bg-elevated">
         <img
           src={resolveUrl(song.coverUrl) || FALLBACK}
           alt={song.title}
@@ -73,7 +73,7 @@ export function AlbumCard({
           <Star size={19} className={liked ? "fill-primary text-primary" : "text-white"} />
         </button>
       </div>
-      <div className="mt-3 flex items-start justify-between gap-1">
+      <div className="mt-2 sm:mt-3 flex items-start justify-between gap-1">
         <div className="min-w-0">
           <p
             className={`text-sm font-semibold truncate ${isCurrent ? "text-primary" : "text-foreground"}`}
@@ -82,11 +82,9 @@ export function AlbumCard({
           </p>
           <p className="text-xs text-muted-foreground truncate mt-0.5">{song.artist}</p>
         </div>
-        <div className="opacity-0 group-hover:opacity-100 transition-opacity -mr-1">
+        <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity -mr-1">
           <SongActions
             song={song}
-            contextList={list || undefined}
-            contextIndex={index ?? undefined}
             testid={`${testid}-menu`}
           />
         </div>

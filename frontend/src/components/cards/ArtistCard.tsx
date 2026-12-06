@@ -1,4 +1,3 @@
-import React from "react";
 import { resolveUrl } from "@/lib/api";
 import { getArtistAvatarFallback } from "@/lib/artists";
 
@@ -29,7 +28,7 @@ export function ArtistCard({
 
   return (
     <div
-      className={`group w-[168px] shrink-0 select-none cursor-pointer text-center ${className}`}
+      className={`group w-[132px] sm:w-[152px] md:w-[168px] shrink-0 select-none cursor-pointer text-center ${className}`}
       data-testid={testid}
       onClick={onClick}
     >

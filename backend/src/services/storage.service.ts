@@ -66,6 +66,7 @@ export function streamLocalFile(
   // Prevent browser MIME-sniffing or executing uploaded files as scripts
   const securityHeaders = {
     "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "cross-origin",
     "Content-Security-Policy": "default-src 'none'; media-src 'self'; img-src 'self'",
     "Cache-Control": "private, max-age=86400",
   };

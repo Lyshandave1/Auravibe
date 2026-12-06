@@ -1,4 +1,3 @@
-import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { Home, Search, Library, Clock, Star, ListMusic, Plus, LogIn, Music2, Sparkles } from "lucide-react";
 import { useData } from "@/context/DataContext";
@@ -7,8 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
-import { api, resolveUrl } from "@/lib/api";
-import { preloadCheckout } from "@/lib/stripe";
+import { resolveUrl } from "@/lib/api";
 
 export function Sidebar() {
   const { playlists } = useData();

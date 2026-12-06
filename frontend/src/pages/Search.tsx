@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -36,6 +36,30 @@ const loadDiscoveredCategoryArts = (): Record<string, { coverUrl: string; topArt
 
 let discoveredCategoryArts = loadDiscoveredCategoryArts();
 const searchMemoryCache = new Map<string, SearchResults>();
+
+const deduplicateClientSongs = (songs: Song[] = []): Song[] => {
+  const seen = new Set<string>();
+  const unique: Song[] = [];
+  for (const s of songs) {
+    if (!s?.title) continue;
+    const normTitle = s.title
+      .toLowerCase()
+      .replace(
+        /\s*[\(\[](?:feat\.?|featuring|ft\.?|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|ver\.?|edit|bonus|original|ost|soundtrack|from\s+|radio|mix|collection|greatest hits|acoustic|explicit|clean).*?[\)\]]/gi,
+        ""
+      )
+      .replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|’‘“”]/g, "");
+    const primaryArtist = (s.artist || "")
+      .toLowerCase()
+      .split(/,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i)[0]
+      .replace(/[\s\-_.'’`]/g, "");
+    const key = `${normTitle}::${primaryArtist}`;
+    if (!normTitle || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(s);
+  }
+  return unique;
+};
 
 interface SearchResults {
   songs: Song[];
@@ -199,8 +223,12 @@ export default function Search() {
           params: { q: cleanTerm, limit: 60 },
         });
         if (currentSearchTermRef.current === cacheKey) {
-          searchMemoryCache.set(cacheKey, res.data);
-          setResults(res.data);
+          const cleanedData: SearchResults = {
+            ...res.data,
+            songs: deduplicateClientSongs(res.data?.songs || []),
+          };
+          searchMemoryCache.set(cacheKey, cleanedData);
+          setResults(cleanedData);
 
           // Dynamic Sync: Keep category card image synchronized with the #1 search result
           if (res.data?.songs?.length > 0) {

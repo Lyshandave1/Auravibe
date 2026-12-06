@@ -1,4 +1,3 @@
-import React from "react";
 import { useNavigate } from "react-router-dom";
 import { Play, Music2 } from "lucide-react";
 import { resolveUrl } from "@/lib/api";

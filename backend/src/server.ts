@@ -26,10 +26,10 @@ app.set("trust proxy", 1);
 // Apply OWASP Security Headers & Browser File/Folder Exposure Guard
 app.use(securityHeadersAndFileGuard);
 
-// Global API Rate Limiter (300 requests per minute per IP)
+// Global API Rate Limiter (1200 requests per minute per IP — supports HTTP 206 Range audio streaming & pre-warming)
 const apiRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
-  maxRequests: 300,
+  maxRequests: 1200,
   keyPrefix: "api",
 });
 app.use("/api", apiRateLimiter);
@@ -60,7 +60,8 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Session-Id", "Stripe-Signature"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Session-Id", "Stripe-Signature", "Range"],
+    exposedHeaders: ["Content-Length", "Content-Range", "Accept-Ranges"],
   })
 );
 

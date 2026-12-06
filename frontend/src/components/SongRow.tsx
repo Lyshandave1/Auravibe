@@ -1,4 +1,3 @@
-import React from "react";
 import { Play, Pause, Star } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
@@ -147,8 +146,6 @@ export function SongRow({
         </span>
         <SongActions
           song={song}
-          contextList={list}
-          contextIndex={index}
           onRemove={onRemove ? () => onRemove(song) : null}
           removeLabel={removeLabel}
           testid={`${testid}-menu`}

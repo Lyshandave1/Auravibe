@@ -144,39 +144,44 @@ body {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.75) 8%,
-    #000 15%,
-    #000 80%,
-    rgba(0, 0, 0, 0.75) 90%,
+    rgba(0, 0, 0, 0.85) 6%,
+    #000 12%,
+    #000 88%,
+    rgba(0, 0, 0, 0.85) 95%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.75) 8%,
-    #000 15%,
-    #000 80%,
-    rgba(0, 0, 0, 0.75) 90%,
+    rgba(0, 0, 0, 0.85) 6%,
+    #000 12%,
+    #000 88%,
+    rgba(0, 0, 0, 0.85) 95%,
     transparent 100%
   );
 }
 
 .am-lyric-line {
-  transition: opacity 0.28s ease-out;
+  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
 }
 
 .am-word {
   display: inline-block;
   position: relative;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.48);
   background-image: linear-gradient(
     90deg,
-    #ffffff calc(var(--word-fill, -10%) - 6%),
-    rgba(255, 255, 255, 0.35) calc(var(--word-fill, -10%) + 6%)
+    #ffffff calc(var(--word-fill, -10%) - 5%),
+    rgba(255, 255, 255, 0.48) calc(var(--word-fill, -10%) + 5%)
   );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.am-lyric-line-active .am-word {
+  text-shadow: 0 2px 14px rgba(255, 255, 255, 0.14);
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -293,32 +298,77 @@ html.light ::selection,
 }
 
 @keyframes warm-liquid-float-1 {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  0% {
+    transform: translate3d(-14%, -10%, 0) rotate(0deg) scale(1.08);
   }
-  50% {
-    transform: translate3d(35px, -28px, 0) scale(1.06) rotate(5deg);
+  33% {
+    transform: translate3d(16%, 10%, 0) rotate(120deg) scale(1.24);
+  }
+  66% {
+    transform: translate3d(-6%, 16%, 0) rotate(240deg) scale(1.14);
+  }
+  100% {
+    transform: translate3d(-14%, -10%, 0) rotate(360deg) scale(1.08);
   }
 }
 
 @keyframes warm-liquid-float-2 {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1.04) rotate(0deg);
+  0% {
+    transform: translate3d(12%, 12%, 0) rotate(360deg) scale(1.16);
   }
-  50% {
-    transform: translate3d(-35px, 22px, 0) scale(0.97) rotate(-4deg);
+  33% {
+    transform: translate3d(-16%, -8%, 0) rotate(240deg) scale(1.02);
+  }
+  66% {
+    transform: translate3d(-4%, -16%, 0) rotate(120deg) scale(1.26);
+  }
+  100% {
+    transform: translate3d(12%, 12%, 0) rotate(0deg) scale(1.16);
   }
 }
 
 @keyframes warm-liquid-float-3 {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(0.98);
+  0% {
+    transform: translate3d(-10%, 8%, 0) rotate(0deg) scale(1.04);
   }
-  50% {
-    transform: translate3d(24px, 30px, 0) scale(1.05) rotate(3deg);
+  35% {
+    transform: translate3d(14%, -12%, 0) rotate(135deg) scale(1.28);
+  }
+  70% {
+    transform: translate3d(8%, 14%, 0) rotate(260deg) scale(1.02);
+  }
+  100% {
+    transform: translate3d(-10%, 8%, 0) rotate(360deg) scale(1.04);
+  }
+}
+
+@keyframes am-art-orbit-1 {
+  0% {
+    transform: translate3d(-10%, -8%, 0) rotate(0deg) scale(1.38);
+  }
+  33% {
+    transform: translate3d(10%, -4%, 0) rotate(120deg) scale(1.52);
+  }
+  66% {
+    transform: translate3d(-4%, 10%, 0) rotate(240deg) scale(1.42);
+  }
+  100% {
+    transform: translate3d(-10%, -8%, 0) rotate(360deg) scale(1.38);
+  }
+}
+
+@keyframes am-art-orbit-2 {
+  0% {
+    transform: translate3d(10%, 8%, 0) rotate(360deg) scale(1.45);
+  }
+  33% {
+    transform: translate3d(-10%, 4%, 0) rotate(240deg) scale(1.32);
+  }
+  66% {
+    transform: translate3d(6%, -10%, 0) rotate(120deg) scale(1.54);
+  }
+  100% {
+    transform: translate3d(10%, 8%, 0) rotate(0deg) scale(1.45);
   }
 }
 
@@ -335,15 +385,23 @@ html.light ::selection,
 }
 
 .animate-warm-liquid-1 {
-  animation: warm-liquid-float-1 20s ease-in-out infinite;
+  animation: warm-liquid-float-1 14s ease-in-out infinite;
   will-change: transform;
 }
 .animate-warm-liquid-2 {
-  animation: warm-liquid-float-2 24s ease-in-out infinite;
+  animation: warm-liquid-float-2 17s ease-in-out infinite;
   will-change: transform;
 }
 .animate-warm-liquid-3 {
-  animation: warm-liquid-float-3 18s ease-in-out infinite;
+  animation: warm-liquid-float-3 15s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-am-art-orbit-1 {
+  animation: am-art-orbit-1 22s linear infinite;
+  will-change: transform;
+}
+.animate-am-art-orbit-2 {
+  animation: am-art-orbit-2 26s linear infinite;
   will-change: transform;
 }
 .animate-warm-liquid-breathe {
@@ -373,6 +431,11 @@ html.light ::selection,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-warm-liquid-1,
+  .animate-warm-liquid-2,
+  .animate-warm-liquid-3,
+  .animate-am-art-orbit-1,
+  .animate-am-art-orbit-2,
   .animate-aura-1,
   .animate-aura-2,
   .animate-aura-3,

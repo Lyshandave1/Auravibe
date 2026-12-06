@@ -1,4 +1,3 @@
-import React from "react";
 import { SongRow } from "@/components/SongRow";
 import { Music2 } from "lucide-react";
 import { Song } from "@/types/api";

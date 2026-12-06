@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { useData } from "@/context/DataContext";
@@ -7,6 +7,7 @@ import { useUI } from "@/context/UIContext";
 import { SongRow } from "@/components/SongRow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -115,7 +116,7 @@ export default function PlaylistView() {
         .then((r) => {
           if (r.data?.songs) setRecommended(r.data.songs.slice(0, 8));
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => setLoadingRecs(false));
     }
   }, [favorites]);
@@ -186,11 +187,13 @@ export default function PlaylistView() {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }
-    } catch {}
+    } catch { }
   };
 
   const handleAddAllToQueue = () => {
-    localSongs.forEach((song) => addToQueue(song));
+    if (!localSongs.length) return;
+    localSongs.forEach((song) => addToQueue(song, true));
+    toast.success(`Added ${localSongs.length} ${localSongs.length === 1 ? "song" : "songs"} to queue`);
   };
 
   const handleDelete = async () => {
@@ -342,7 +345,7 @@ export default function PlaylistView() {
       {/* Songs in Playlist */}
       {localSongs.length > 0 && (
         <div data-testid="playlist-songs" className="mb-14">
-          <div className="grid grid-cols-[32px_1fr_1fr_auto_auto] gap-4 px-3 py-2 text-xs font-mono uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-2">
+          <div className="grid grid-cols-[32px_1fr_auto] md:grid-cols-[32px_1fr_1fr_auto_auto] gap-3 md:gap-4 px-3 py-2 text-xs font-mono uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-2">
             <span>#</span>
             <span>Title</span>
             <span className="hidden md:inline">Album</span>

@@ -611,7 +611,9 @@ export async function getUserSubscriptionDetails(userId: string) {
 
   return {
     plan: user?.plan || "free",
-    isPro: user?.plan === "premium" && sub?.status === "active",
+    isPro:
+      user?.plan === "premium" &&
+      (!sub || sub.status === "active" || sub.status === "trialing"),
     status: sub?.status || (user?.plan === "premium" ? "active" : "free"),
     currentPeriodEnd: sub?.currentPeriodEnd || null,
     cancelAtPeriodEnd: !!sub?.cancelAtPeriodEnd,

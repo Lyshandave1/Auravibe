@@ -1,4 +1,3 @@
-import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUI } from "@/context/UIContext";
 import { useData } from "@/context/DataContext";

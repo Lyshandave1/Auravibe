@@ -238,11 +238,22 @@ export function parseLrc(lrcText: string, trackTitle = "", artistName = ""): Syn
 function normalizeLyricTitle(str = ""): string {
   return str
     .replace(/\s*[\(\[].*?[\)\]]/g, "")
-    .replace(/\s*(feat\.?|ft\.?).*$/i, "")
+    .replace(/\s+\b(?:feat\b\.?|featuring\b|ft\b\.?)\s+.*$/i, "")
     .toLowerCase()
     .replace(/[^a-z0-9\u00C0-\u024F\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function stripLyricCollaborators(artist = ""): string {
+  return (
+    artist
+      .replace(
+        /,\s*.*$|;\s*.*$|\s+(?:&|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b)\s+.*$/i,
+        ""
+      )
+      .trim() || artist.trim()
+  );
 }
 
 const VERSION_KEYWORDS = [
@@ -370,13 +381,13 @@ async function fetchNetEaseWordSyncedLyrics(
 ): Promise<NetEaseFetchResult> {
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
-    const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
+    const cleanArtist = stripLyricCollaborators(artist);
     const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = cleanArtist.toLowerCase();
     const lowerReqTitle = title.toLowerCase();
 
     const searchRes = await axios.post(
-      "http://music.163.com/api/cloudsearch/pc",
+      "https://music.163.com/api/cloudsearch/pc",
       `s=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`)}&type=1&offset=0&limit=6`,
       {
         headers: {
@@ -385,7 +396,7 @@ async function fetchNetEaseWordSyncedLyrics(
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
-        timeout: 4200,
+        timeout: 2400,
       }
     );
 
@@ -444,7 +455,7 @@ async function fetchNetEaseWordSyncedLyrics(
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         },
-        timeout: 4200,
+        timeout: 2400,
       }
     );
 
@@ -497,7 +508,7 @@ async function fetchQQMusicCandidates(
 ): Promise<any[]> {
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
-    const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x|;).*$/i, "").trim() || artist;
+    const cleanArtist = stripLyricCollaborators(artist);
     const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = normalizeLyricTitle(cleanArtist);
     const lowerReqTitle = title.toLowerCase();
@@ -513,7 +524,7 @@ async function fetchQQMusicCandidates(
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
       },
-      timeout: 4500,
+      timeout: 2400,
     });
 
     const list: any[] = searchRes?.data?.data?.song?.list || [];
@@ -579,7 +590,7 @@ async function fetchQQMusicCandidates(
                 "User-Agent":
                   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
               },
-              timeout: 4200,
+              timeout: 2400,
             }
           );
 
@@ -620,18 +631,18 @@ const LRCLIB_HEADERS = {
   Accept: "application/json",
 };
 
-async function lrclibGetWithRetry(url: string, params: Record<string, any>, timeoutMs = 6500): Promise<any> {
+async function lrclibGetWithRetry(url: string, params: Record<string, any>, timeoutMs = 2800): Promise<any> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return await axios.get(url, {
         params,
         headers: LRCLIB_HEADERS,
-        timeout: timeoutMs,
+        timeout: attempt === 0 ? timeoutMs : Math.min(2000, timeoutMs),
       });
     } catch (err: any) {
       if (err?.response?.status === 404) return null;
       if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 150));
       }
     }
   }
@@ -648,7 +659,7 @@ export async function fetchLyrics(
 ): Promise<LyricsResponse> {
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
-  const key = `v5:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const key = `v6:${artist}|${title}|${durBucket}`.toLowerCase().trim();
 
   if (!refresh && inFlightLyricsRequests.has(key)) {
     return inFlightLyricsRequests.get(key)!;
@@ -699,17 +710,43 @@ async function fetchLyricsInternal(
 
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
-    const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
+    const cleanArtist = stripLyricCollaborators(artist);
     const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = cleanArtist.toLowerCase();
     const lowerRequestedTitle = title.toLowerCase();
 
-    // Query LRCLIB, NetEase (YRC + LRC), and QQ Music Synced LRC in parallel
-    const [searchRes, netEaseRes, qqCandidates] = await Promise.all([
-      lrclibGetWithRetry("https://lrclib.net/api/search", { q: `${cleanArtist} ${cleanTitle}` }),
-      fetchNetEaseWordSyncedLyrics(title, artist, duration),
-      fetchQQMusicCandidates(title, artist, duration),
+    // Query LRCLIB, NetEase (YRC + LRC), and QQ Music Synced LRC in parallel with Early-Exit Racing:
+    // As soon as NetEase YRC word-sync OR LRCLIB synced lyrics resolve, give slower providers at most
+    // a 350-400ms grace window instead of blocking on a multi-second timeout.
+    const lrclibPromise = lrclibGetWithRetry("https://lrclib.net/api/search", {
+      q: `${cleanArtist} ${cleanTitle}`,
+    });
+    const netEasePromise = fetchNetEaseWordSyncedLyrics(title, artist, duration);
+    const qqPromise = fetchQQMusicCandidates(title, artist, duration);
+
+    const graceWait = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+      Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+
+    await Promise.race([
+      netEasePromise.then((ne) =>
+        ne?.yrcCandidate && ne.yrcCandidate.synced.length >= 4
+          ? true
+          : new Promise<never>(() => {})
+      ),
+      lrclibPromise.then((lr) =>
+        Array.isArray(lr?.data) && lr.data.some((d: any) => d?.syncedLyrics)
+          ? true
+          : new Promise<never>(() => {})
+      ),
+      Promise.all([lrclibPromise, netEasePromise, qqPromise]).then(() => true),
     ]);
+
+    const [searchRes, netEaseRes, qqCandidates] = await Promise.all([
+      graceWait<any>(lrclibPromise, 400, null),
+      graceWait<NetEaseFetchResult>(netEasePromise, 400, { yrcCandidate: null, lrcCandidate: null }),
+      graceWait<any[]>(qqPromise, 350, []),
+    ]);
+
     const exactRes =
       !searchRes?.data || (Array.isArray(searchRes.data) && searchRes.data.length === 0)
         ? await lrclibGetWithRetry("https://lrclib.net/api/get", {
@@ -794,7 +831,7 @@ async function fetchLyricsInternal(
       const altSearch = await axios
         .get("https://lrclib.net/api/search", {
           params: { q: `${artist} ${cleanTitle}` },
-          timeout: 6500,
+          timeout: 2500,
         })
         .catch(() => null);
       if (altSearch?.data && Array.isArray(altSearch.data)) {

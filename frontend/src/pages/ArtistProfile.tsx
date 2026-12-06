@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
@@ -36,13 +36,36 @@ const normalizeSongTitle = (title: string): string => {
   const cleaned = title
     .toLowerCase()
     .replace(
-      /\s*[\(\[](?:feat\.|featuring|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|edit|bonus|original|radio|mix|collection|greatest hits|acoustic).*?[\)\]]/gi,
+      /\s*[\(\[](?:feat\.?|featuring|ft\.?|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|ver\.?|edit|bonus|original|ost|soundtrack|from\s+|radio|mix|collection|greatest hits|acoustic|explicit|clean).*?[\)\]]/gi,
       ""
     )
+    .replace(/\s*-\s*(?:single|ep|remastered.*|live.*|acoustic.*|version.*|edit.*)$/gi, "")
     .trim();
   // Strip punctuation and symbols while preserving all Unicode alphanumeric characters (Latin, Japanese, Korean, Tagalog, etc.)
-  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|]/g, "");
+  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|’‘“”]/g, "");
   return alphanumeric || cleaned;
+};
+
+const normalizeArtistKey = (name?: string): string => {
+  if (!name) return "";
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[-_.'’`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+};
+
+const isSingleArtistNameMatch = (candidate: string, target: string): boolean => {
+  const cNorm = normalizeArtistKey(candidate);
+  const tNorm = normalizeArtistKey(target);
+  if (!cNorm || !tNorm) return false;
+  if (cNorm === tNorm) return true;
+  const cCompact = cNorm.replace(/\s+/g, "");
+  const tCompact = tNorm.replace(/\s+/g, "");
+  if (cCompact.length >= 4 && cCompact === tCompact) return true;
+  return false;
 };
 
 const isStrictArtistMatch = (
@@ -51,21 +74,40 @@ const isStrictArtistMatch = (
   trackTitle?: string
 ): boolean => {
   if (!trackArtist || !targetArtist) return false;
-  const a = trackArtist.toLowerCase().trim();
-  const t = targetArtist.toLowerCase().trim();
-  if (a === t) return true;
+  if (isSingleArtistNameMatch(trackArtist, targetArtist)) return true;
 
   const delimiterRegex =
     /,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i;
-  const parts = a.split(delimiterRegex).map((p) => p.trim());
-  if (parts.some((p) => p === t)) return true;
+  const parts = trackArtist
+    .replace(/[\(\[\)\]]/g, " ")
+    .split(delimiterRegex)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
 
   if (trackTitle) {
-    const featRegex = /\((?:feat\.|featuring|ft\.|with)\s+([^)]+)\)/i;
-    const match = trackTitle.match(featRegex);
-    if (match && match[1]) {
-      const featParts = match[1].toLowerCase().split(delimiterRegex).map((p) => p.trim());
-      if (featParts.some((p) => p === t)) return true;
+    const bracketMatches = Array.from(
+      trackTitle.matchAll(/[\(\[](?:feat\.?|featuring|ft\.?|with)\s+([^\)\]]+)[\)\]]/gi)
+    );
+    for (const match of bracketMatches) {
+      if (match[1]) {
+        const featParts = match[1]
+          .split(delimiterRegex)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (featParts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
+      }
+    }
+
+    const inlineFeatMatch = trackTitle.match(
+      /\b(?:feat\.?|featuring|ft\.?)\s+([^\(\[\)\]-]+)/i
+    );
+    if (inlineFeatMatch && inlineFeatMatch[1]) {
+      const featParts = inlineFeatMatch[1]
+        .split(delimiterRegex)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (featParts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
     }
   }
 

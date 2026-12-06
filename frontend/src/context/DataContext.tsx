@@ -1,4 +1,4 @@
-import React, {
+import {
   createContext,
   useContext,
   useState,
@@ -238,12 +238,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [currentUserId, refreshAll]);
 
+  const normalizeArtistFollowKey = (s?: string) =>
+    (s || "").toLowerCase().trim().replace(/[-_.'’`\s]/g, "");
+
   const isFollowingArtist = useCallback(
     (name: string) => {
-      const target = (name || "").toLowerCase().trim();
+      const target = normalizeArtistFollowKey(name);
       if (!target) return false;
       return followedArtists.some(
-        (a) => (a?.name || "").toLowerCase().trim() === target
+        (a) => normalizeArtistFollowKey(a?.name) === target
       );
     },
     [followedArtists]
@@ -252,7 +255,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const toggleFollowArtist = useCallback(
     async (artistName: string, coverUrl = ""): Promise<boolean> => {
       const cleanName = (artistName || "").trim();
-      if (!cleanName) return false;
+      const targetKey = normalizeArtistFollowKey(cleanName);
+      if (!cleanName || !targetKey) return false;
 
       if (!user) {
         promptSignIn();
@@ -268,11 +272,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ? [
               { name: cleanName, coverUrl },
               ...prev.filter(
-                (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+                (a) => normalizeArtistFollowKey(a?.name) !== targetKey
               ),
             ]
           : prev.filter(
-              (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+              (a) => normalizeArtistFollowKey(a?.name) !== targetKey
             );
 
         setUserScopedCache(currentUserId, "followed_artists", next);
@@ -293,11 +297,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
             ? [
                 { name: cleanName, coverUrl },
                 ...prev.filter(
-                  (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+                  (a) => normalizeArtistFollowKey(a?.name) !== targetKey
                 ),
               ]
             : prev.filter(
-                (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+                (a) => normalizeArtistFollowKey(a?.name) !== targetKey
               );
 
           setUserScopedCache(currentUserId, "followed_artists", reverted);

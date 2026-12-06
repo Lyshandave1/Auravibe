@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import { useState, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ export function UploadModal() {
   const [album, setAlbum] = useState("");
   const [genre, setGenre] = useState("");
   const [lyrics, setLyrics] = useState("");
+  const [duration, setDuration] = useState(0);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<"idle" | "uploading" | "success" | "error">("idle");
   const audioInput = useRef<HTMLInputElement | null>(null);
@@ -30,12 +31,20 @@ export function UploadModal() {
   const reset = () => {
     setAudio(null);
     setCover(null);
-    setCoverPreview("");
+    setCoverPreview((prev) => {
+      if (prev && prev.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {}
+      }
+      return "";
+    });
     setTitle("");
     setArtist("");
     setAlbum("");
     setGenre("");
     setLyrics("");
+    setDuration(0);
     setProgress(0);
     setStatus("idle");
   };
@@ -55,7 +64,30 @@ export function UploadModal() {
       return;
     }
     setAudio(f);
+    setDuration(0);
     if (!title) setTitle(f.name.replace(/\.[^.]+$/, ""));
+
+    // Probe audio track duration via temporary Audio object so uploads display accurate length instead of 0:00
+    try {
+      const probeUrl = URL.createObjectURL(f);
+      const probeAudio = new Audio();
+      probeAudio.preload = "metadata";
+      const cleanup = () => {
+        probeAudio.onloadedmetadata = null;
+        probeAudio.onerror = null;
+        try {
+          URL.revokeObjectURL(probeUrl);
+        } catch {}
+      };
+      probeAudio.onloadedmetadata = () => {
+        if (Number.isFinite(probeAudio.duration) && probeAudio.duration > 0) {
+          setDuration(Math.round(probeAudio.duration));
+        }
+        cleanup();
+      };
+      probeAudio.onerror = cleanup;
+      probeAudio.src = probeUrl;
+    } catch {}
   };
 
   const onCover = (f?: File) => {
@@ -65,7 +97,15 @@ export function UploadModal() {
       return;
     }
     setCover(f);
-    setCoverPreview(URL.createObjectURL(f));
+    const nextUrl = URL.createObjectURL(f);
+    setCoverPreview((prev) => {
+      if (prev && prev.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {}
+      }
+      return nextUrl;
+    });
   };
 
   const submit = async () => {
@@ -86,7 +126,6 @@ export function UploadModal() {
 
     setStatus("uploading");
     const fd = new FormData();
-    fd.append("file", audio);
     fd.append("audio", audio);
     if (cover) fd.append("cover", cover);
     fd.append("title", title.trim());
@@ -94,6 +133,7 @@ export function UploadModal() {
     fd.append("album", album.trim());
     fd.append("genre", genre.trim());
     fd.append("lyrics", lyrics.trim());
+    fd.append("duration", String(duration || 0));
     try {
       const res = await api.post("/upload", fd, {
         headers: { "Content-Type": "multipart/form-data" },

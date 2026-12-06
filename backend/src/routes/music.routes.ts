@@ -1,18 +1,26 @@
 import { Router } from "express";
+import https from "https";
 import {
   getHomeFeed,
   searchItunes,
   searchCatalog,
   getTopArtists,
+  searchArtistsCatalog,
   getArtistDetails,
 } from "../services/music.service.js";
-import { resolveYoutubeVideos } from "../services/youtube.service.js";
+import {
+  resolveYoutubeVideos,
+  resolveDirectAudioStreamUrl,
+  prewarmMultipleAudioStreams,
+} from "../services/youtube.service.js";
+import { fetchLyrics } from "../services/lyrics.service.js";
 import { db } from "../db/index.js";
 import { genres, categories, featuredSlides } from "../db/schema.js";
 import { eq, asc } from "drizzle-orm";
 import axios from "axios";
 
 const router = Router();
+const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
 
 // 1. Home Feed (supports /music/feed, /content/feed, and /feed)
 router.get(["/music/feed", "/content/feed", "/feed"], async (req, res) => {
@@ -116,9 +124,14 @@ router.get("/music/featured", getFeaturedHandler);
 router.get("/featured", getFeaturedHandler);
 router.get("/content/featured-slides", getFeaturedHandler);
 
-// 7. Top Artists
+// 7. Top Artists (supports optional ?q= query for live on-demand artist discovery)
 router.get("/music/top-artists", async (req, res) => {
   try {
+    const q = ((req.query.q as string) || (req.query.query as string) || "").trim();
+    if (q) {
+      const searchedArtists = await searchArtistsCatalog(q, 24);
+      return res.json(searchedArtists);
+    }
     const forceRefresh = req.query.refresh === "true";
     const artists = await getTopArtists(forceRefresh);
     return res.json(artists);
@@ -160,10 +173,109 @@ router.get("/music/youtube", async (req, res) => {
       return res.status(400).json({ detail: "title and artist are required" });
     }
 
+    // Fire-and-forget background lyrics warm-up so PostgreSQL caches lyrics alongside YouTube resolution
+    fetchLyrics(title, artist, duration, false).catch(() => {});
+
     const ids = await resolveYoutubeVideos(title, artist, duration, refresh);
     return res.json({ ids, videoId: ids[0] || null });
   } catch (error: any) {
     return res.status(500).json({ detail: error.message, ids: [], videoId: null });
+  }
+});
+
+// 10a. Pre-warm direct audio stream URLs for upcoming/previous queue tracks
+const prewarmStreamsHandler = (req: any, res: any) => {
+  const rawBodyIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const rawQueryIds =
+    typeof req.query?.ids === "string"
+      ? req.query.ids.split(",").map((s: string) => s.trim())
+      : [];
+  const combined = [...rawBodyIds, ...rawQueryIds]
+    .map((id) => String(id || "").trim())
+    .filter((id) => /^[a-zA-Z0-9_-]{11}$/.test(id));
+  const uniqueIds = Array.from(new Set(combined));
+  if (uniqueIds.length > 0) {
+    prewarmMultipleAudioStreams(uniqueIds);
+  }
+  return res.json({ ok: true, queued: uniqueIds.length });
+};
+router.post("/music/prewarm", prewarmStreamsHandler);
+router.get("/music/prewarm", prewarmStreamsHandler);
+
+// 10b. Direct High-Bitrate Studio Master Audio Stream Proxy (supports HTTP 206 Range scrubbing & Web Audio API DSP)
+router.get("/music/stream/:videoId", async (req, res) => {
+  try {
+    const videoId = String(req.params.videoId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return res.status(400).json({ detail: "Invalid videoId" });
+    }
+
+    const forceRefresh = req.query.refresh === "true";
+    let streamUrl = await resolveDirectAudioStreamUrl(videoId, forceRefresh);
+    if (!streamUrl) {
+      return res.status(404).json({ detail: "Direct master stream unavailable" });
+    }
+
+    const rangeHeader = req.headers.range;
+    const fetchStream = async (url: string) =>
+      axios.get(url, {
+        responseType: "stream",
+        httpsAgent: streamHttpsAgent,
+        timeout: 10000,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+        validateStatus: (status) => (status >= 200 && status < 300) || status === 206,
+      });
+
+    let upstream;
+    try {
+      upstream = await fetchStream(streamUrl);
+    } catch {
+      // If cached googlevideo URL expired or returned 403, refresh once and retry
+      streamUrl = await resolveDirectAudioStreamUrl(videoId, true);
+      if (!streamUrl) {
+        return res.status(404).json({ detail: "Direct master stream unavailable" });
+      }
+      upstream = await fetchStream(streamUrl);
+    }
+
+    res.status(upstream.status);
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+    res.setHeader("Content-Type", String(upstream.headers["content-type"] || "audio/mp4"));
+    res.setHeader("Accept-Ranges", String(upstream.headers["accept-ranges"] || "bytes"));
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    if (upstream.headers["content-length"]) {
+      res.setHeader("Content-Length", String(upstream.headers["content-length"]));
+    }
+    if (upstream.headers["content-range"]) {
+      res.setHeader("Content-Range", String(upstream.headers["content-range"]));
+    }
+
+    req.on("close", () => {
+      try {
+        upstream.data?.destroy?.();
+      } catch {}
+    });
+
+    upstream.data.on("error", () => {
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else {
+        res.end();
+      }
+    });
+
+    upstream.data.pipe(res);
+  } catch (error: any) {
+    if (!res.headersSent) {
+      return res.status(502).json({ detail: error.message || "Audio stream proxy failed" });
+    }
   }
 });
 
@@ -224,29 +336,73 @@ router.get("/music/navidrome/:cover_id/cover", (_req, res) => {
   return res.status(501).json({ detail: "Navidrome instance not configured" });
 });
 
-// 13. Geo Location via Client IP
+// 13. Geo Location via Client IP (fast-paths local/private IPs & caches public IP lookups)
+const geoIpCache = new Map<
+  string,
+  { data: { country: string; country_code: string; city: string }; expiresAt: number }
+>();
+const DEFAULT_GEO = { country: "Philippines", country_code: "PH", city: "Manila" };
+
 router.get("/geo/location", async (req, res) => {
   try {
+    const edgeCountry = String(
+      req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || ""
+    )
+      .trim()
+      .toUpperCase();
+    if (/^[A-Z]{2}$/.test(edgeCountry) && edgeCountry !== "XX" && edgeCountry !== "T1") {
+      if (edgeCountry === "PH") return res.json(DEFAULT_GEO);
+      let countryName = edgeCountry;
+      try {
+        countryName =
+          new Intl.DisplayNames(["en"], { type: "region" }).of(edgeCountry) || edgeCountry;
+      } catch {}
+      return res.json({ country: countryName, country_code: edgeCountry, city: "" });
+    }
+
     const rawForwarded = req.headers["x-forwarded-for"];
     const rawIp =
       typeof rawForwarded === "string"
         ? rawForwarded.split(",")[0].trim()
         : req.socket.remoteAddress || "";
     const safeIp = /^[0-9a-fA-F.:]{3,45}$/.test(rawIp) ? rawIp : "";
+
+    const isPrivateOrLoopback =
+      !safeIp ||
+      safeIp === "::1" ||
+      safeIp === "127.0.0.1" ||
+      safeIp.startsWith("::ffff:127.") ||
+      safeIp.startsWith("10.") ||
+      safeIp.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(safeIp);
+
+    if (isPrivateOrLoopback) {
+      return res.json(DEFAULT_GEO);
+    }
+
+    const now = Date.now();
+    const cached = geoIpCache.get(safeIp);
+    if (cached && cached.expiresAt > now) {
+      return res.json(cached.data);
+    }
+
     const geo = await axios
-      .get(`http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`, {
-        timeout: 3000,
-      })
+      .get(
+        `http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`,
+        { timeout: 2500 }
+      )
       .catch(() => null);
     if (geo?.data?.country) {
-      return res.json({
+      const payload = {
         country: geo.data.country,
-        country_code: geo.data.countryCode,
-        city: geo.data.city,
-      });
+        country_code: geo.data.countryCode || "",
+        city: geo.data.city || "",
+      };
+      geoIpCache.set(safeIp, { data: payload, expiresAt: now + 60 * 60 * 1000 });
+      return res.json(payload);
     }
-  } catch { }
-  return res.json({ country: "Philippines", country_code: "PH", city: "Manila" });
+  } catch {}
+  return res.json(DEFAULT_GEO);
 });
 
 export default router;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { useData } from "@/context/DataContext";
@@ -29,7 +29,7 @@ interface HeroSlide {
 let memoryFeed: FeedData | null = null;
 
 export default function Home() {
-  const { history, favorites, settings } = useData();
+  const { history, favorites } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -90,19 +90,6 @@ export default function Home() {
 
   const safeHistory = useMemo(() => (Array.isArray(history) ? history : []), [history]);
   const safeFavorites = useMemo(() => (Array.isArray(favorites) ? favorites : []), [favorites]);
-
-  const recentSongs = useMemo<Song[]>(() => {
-    const list: Song[] = [];
-    const seen = new Set<string>();
-    for (const h of safeHistory) {
-      if (h?.song?.id && !seen.has(h.song.id)) {
-        seen.add(h.song.id);
-        list.push(h.song);
-      }
-      if (list.length >= 12) break;
-    }
-    return list;
-  }, [safeHistory]);
 
   const mostPlayedSongs = useMemo<Song[]>(() => {
     if (safeHistory.length > 0) {
@@ -202,7 +189,7 @@ export default function Home() {
           {/* Featured Hero Banner */}
           {currentHero && (
             <div
-              className="relative w-full rounded-3xl overflow-hidden border border-border/60 shadow-xl bg-card transition-all duration-500 min-h-[360px] md:min-h-[420px] flex flex-col justify-end"
+              className="relative w-full rounded-2xl md:rounded-3xl overflow-hidden border border-border/60 shadow-xl bg-card transition-all duration-500 min-h-[250px] sm:min-h-[310px] md:min-h-[420px] flex flex-col justify-end"
               onMouseEnter={() => setIsHovered(true)}
               onMouseLeave={() => setIsHovered(false)}
               data-testid="home-hero-banner"
@@ -236,29 +223,29 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="relative z-10 h-full flex flex-col justify-between p-6 md:p-10 max-w-2xl">
+              <div className="relative z-10 h-full flex flex-col justify-between p-4 sm:p-6 md:p-10 max-w-2xl">
                 <div>
                   <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-primary">
                     {currentHero.tag || "FEATURED"}
                   </span>
-                  <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground mt-2 max-w-lg leading-[1.1]">
+                  <h1 className="font-display text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground mt-1 sm:mt-2 max-w-lg leading-[1.1]">
                     {currentHero.title}
                   </h1>
                   {currentHero.artistCallout && (
-                    <p className="text-primary/90 font-mono text-xs font-semibold mt-2 tracking-wide">
+                    <p className="text-primary/90 font-mono text-xs font-semibold mt-1 sm:mt-2 tracking-wide">
                       {currentHero.artistCallout}
                     </p>
                   )}
-                  <p className="text-muted-foreground mt-2 text-sm md:text-base max-w-md line-clamp-2">
+                  <p className="text-muted-foreground mt-1 sm:mt-2 text-xs sm:text-sm md:text-base max-w-md line-clamp-2">
                     {currentHero.description}
                   </p>
                 </div>
 
-                <div className="pt-6 space-y-4">
-                  <div className="flex flex-wrap items-center gap-3">
+                <div className="pt-3.5 sm:pt-6 space-y-2.5 sm:space-y-4">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     <button
                       onClick={() => handleHeroPlay(currentHero)}
-                      className="flex items-center gap-2.5 bg-primary text-primary-foreground font-semibold text-sm px-6 py-3 rounded-full shadow-none hover:-translate-y-[1px] active:scale-[0.98] transition-all cursor-pointer"
+                      className="flex items-center gap-2 sm:gap-2.5 bg-primary text-primary-foreground font-semibold text-xs sm:text-sm px-4 sm:px-6 py-2 sm:py-3 rounded-full shadow-none hover:-translate-y-[1px] active:scale-[0.98] transition-all cursor-pointer"
                       data-testid="home-featured-play"
                     >
                       <Play size={16} className="fill-current" /> {t("play_now", "Play Now")}
@@ -274,7 +261,7 @@ export default function Home() {
                               : "/search"
                         )
                       }
-                      className="flex items-center gap-2 text-foreground font-medium text-sm px-5 py-3 rounded-full border border-border/80 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 hover:border-border transition-all cursor-pointer"
+                      className="flex items-center gap-2 text-foreground font-medium text-xs sm:text-sm px-4 sm:px-5 py-2 sm:py-3 rounded-full border border-border/80 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 hover:border-border transition-all cursor-pointer"
                     >
                       {currentHero.isPersonal
                         ? t("view_all_recent", "View Library")

@@ -250,10 +250,47 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
 }
 
 const lyricsMemoryCache = new Map<string, LyricsResponse>();
+const inFlightLyricsFrontend = new Map<string, Promise<LyricsResponse | null>>();
 
 function getLyricsCacheKey(song?: Song | null): string {
   if (!song) return "";
   return `v5::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
+}
+
+export function prefetchLyricsForSong(song?: Song | null): Promise<LyricsResponse | null> {
+  if (!song || !song.title || !song.artist) return Promise.resolve(null);
+  const cacheKey = getLyricsCacheKey(song);
+  if (!cacheKey) return Promise.resolve(null);
+  if (lyricsMemoryCache.has(cacheKey)) {
+    return Promise.resolve(lyricsMemoryCache.get(cacheKey)!);
+  }
+  if (inFlightLyricsFrontend.has(cacheKey)) {
+    return inFlightLyricsFrontend.get(cacheKey)!;
+  }
+  const initDur = Math.round(song.duration || 0);
+  const promise = api
+    .get<LyricsResponse>("/lyrics", {
+      params: {
+        title: song.title,
+        artist: song.artist,
+        duration: initDur,
+        source: song.source || "",
+        source_id: song.providerId || song.id || "",
+      },
+    })
+    .then((r) => {
+      if (r.data?.found && ((r.data.synced && r.data.synced.length > 0) || r.data.plain)) {
+        lyricsMemoryCache.set(cacheKey, r.data);
+      }
+      return r.data || null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightLyricsFrontend.delete(cacheKey);
+    });
+
+  inFlightLyricsFrontend.set(cacheKey, promise);
+  return promise;
 }
 
 interface LyricLineItemProps {
@@ -261,6 +298,7 @@ interface LyricLineItemProps {
   index: number;
   isActive: boolean;
   isPast: boolean;
+  isJustPassed: boolean;
   isUserScrolling: boolean;
   onLineClick: (time: number, idx: number) => void;
   showInterludeAfter: boolean;
@@ -274,6 +312,7 @@ const LyricLineItem = React.memo(function LyricLineItem({
   index,
   isActive,
   isPast,
+  isJustPassed,
   isUserScrolling,
   onLineClick,
   showInterludeAfter,
@@ -284,15 +323,18 @@ const LyricLineItem = React.memo(function LyricLineItem({
   let opacity = 1;
 
   if (isUserScrolling) {
-    opacity = isActive ? 1 : 0.65;
+    opacity = isActive ? 1 : 0.85;
   } else if (isActive) {
     opacity = 1;
+  } else if (isJustPassed) {
+    // Keep the immediately finished line softly visible in dim gray above the active line (never bright white!)
+    opacity = 0.52;
   } else if (isPast) {
-    // Fade out finished lines completely so they never hang or get cut in half at the top
+    // Older finished lines fade cleanly out at the top
     opacity = 0;
   } else {
-    // Upcoming lines
-    opacity = 0.35;
+    // Upcoming lines: keep parent opacity at 0.96 so .am-word's 0.48 alpha renders crisp & readable
+    opacity = 0.96;
   }
 
   return (
@@ -302,10 +344,10 @@ const LyricLineItem = React.memo(function LyricLineItem({
         onClick={() => onLineClick(line.startTime, index)}
         style={{
           opacity,
-          pointerEvents: isPast && !isUserScrolling ? "none" : "auto",
+          pointerEvents: isPast && !isJustPassed && !isUserScrolling ? "none" : "auto",
         }}
-        className={`am-lyric-line origin-left cursor-pointer rounded-2xl py-2 -mx-2 px-2 hover:opacity-100 font-apple-lyrics text-[1.75rem] xs:text-[2rem] sm:text-[2.45rem] lg:text-[2.85rem] font-black tracking-[-0.03em] leading-[1.24] sm:leading-[1.28] ${
-          isActive ? "text-white" : ""
+        className={`am-lyric-line origin-left cursor-pointer rounded-2xl py-2 -mx-2 px-2 hover:opacity-100 font-apple-lyrics text-[1.65rem] xs:text-[1.9rem] sm:text-[2.35rem] lg:text-[2.75rem] font-black tracking-[-0.028em] leading-[1.24] sm:leading-[1.28] ${
+          isActive ? "text-white am-lyric-line-active" : ""
         }`}
       >
         {line.words.map((w, wIdx) => (
@@ -313,8 +355,8 @@ const LyricLineItem = React.memo(function LyricLineItem({
             <span
               className="am-word"
               style={
-                isPast
-                  ? ({ "--word-fill": "110%" } as React.CSSProperties)
+                !isActive
+                  ? ({ "--word-fill": "-10%" } as React.CSSProperties)
                   : undefined
               }
             >
@@ -325,15 +367,15 @@ const LyricLineItem = React.memo(function LyricLineItem({
         ))}
       </div>
 
-      {/* Mid-Song 3-Dot Instrumental Interlude */}
+      {/* Mid-Song 3-Dot Instrumental Interlude (overlay without shifting line offsets below!) */}
       {line.hasInterludeAfter && (
         <div
           ref={(el) => registerInterludeRef(index, el)}
           onClick={() => onInterludeClick(Math.max(0, line.nextLineTime - 0.3), index + 1)}
-          className={`flex items-center gap-3 origin-left cursor-pointer transition-opacity duration-300 ${
+          className={`flex items-center gap-3 origin-left cursor-pointer transition-opacity duration-300 h-2 overflow-visible ${
             showInterludeAfter
-              ? "opacity-100 h-9 py-1"
-              : "opacity-0 h-0 overflow-hidden py-0 pointer-events-none"
+              ? "opacity-100"
+              : "opacity-0 pointer-events-none"
           }`}
           title="Skip instrumental break"
         >
@@ -426,24 +468,11 @@ export function Lyrics({ song }: LyricsProps) {
     setData(null);
     let alive = true;
 
-    api
-      .get<LyricsResponse>("/lyrics", {
-        params: {
-          title: song.title,
-          artist: song.artist,
-          duration: initDur,
-          source: song.source || "",
-          source_id: song.providerId || song.id || "",
-        },
-      })
-      .then((r) => {
-        if (cacheKey && r.data?.found && r.data.synced && r.data.synced.length > 0) {
-          lyricsMemoryCache.set(cacheKey, r.data);
+    prefetchLyricsForSong(song)
+      .then((resData) => {
+        if (alive) {
+          setData(resData || { found: false, synced: [], plain: "", source: "none" });
         }
-        if (alive) setData(r.data);
-      })
-      .catch(() => {
-        if (alive) setData({ found: false, synced: [], plain: "", source: "error" });
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -464,24 +493,7 @@ export function Lyrics({ song }: LyricsProps) {
         const nextIdx = (currentIndex + offset + queue.length) % queue.length;
         const candidate = queue[nextIdx];
         if (!candidate || candidate.id === song?.id) return;
-        const key = getLyricsCacheKey(candidate);
-        if (!key || lyricsMemoryCache.has(key)) return;
-        api
-          .get<LyricsResponse>("/lyrics", {
-            params: {
-              title: candidate.title,
-              artist: candidate.artist,
-              duration: Math.round(candidate.duration || 0),
-              source: candidate.source || "",
-              source_id: candidate.providerId || candidate.id || "",
-            },
-          })
-          .then((r) => {
-            if (r.data?.found && r.data.synced && r.data.synced.length > 0) {
-              lyricsMemoryCache.set(key, r.data);
-            }
-          })
-          .catch(() => {});
+        prefetchLyricsForSong(candidate).catch(() => {});
       }, 250 + i * 400);
       timers.push(t);
     });
@@ -490,19 +502,25 @@ export function Lyrics({ song }: LyricsProps) {
     };
   }, [currentIndex, queue, song?.id]);
 
-  // If the actual playing audio duration differs by >= 3s from initial metadata duration or matched LRC duration
-  // (e.g. an extended cut, radio edit, or MV mismatch), re-query /lyrics with actualDuration
+  // If the actual playing audio duration differs significantly (>= 8s) from initial metadata duration
+  // AND we do not already have a well-matched synced LRC track, re-query /lyrics with actualDuration.
+  // Never re-fetch mid-playback for 2-5s YouTube outro differences, which would reset scroll position!
   useEffect(() => {
     if (!song || !actualDuration || actualDuration <= 0) return;
     const roundedActual = Math.round(actualDuration);
     const lrcDur = Number(data?.lrcDuration || 0);
+    // If we already have valid synced lyrics within 8 seconds of actual audio duration, keep them untouched!
+    if (
+      data?.found &&
+      data.synced &&
+      data.synced.length > 0 &&
+      (lrcDur <= 0 || Math.abs(roundedActual - lrcDur) < 8)
+    ) {
+      return;
+    }
     const diffFromFetched =
       lastFetchedDurRef.current > 0 ? Math.abs(roundedActual - lastFetchedDurRef.current) : 0;
-    const diffFromLrc =
-      lrcDur > 0 && Math.abs(roundedActual - lastFetchedDurRef.current) >= 2
-        ? Math.abs(roundedActual - lrcDur)
-        : 0;
-    if (diffFromFetched >= 3 || diffFromLrc >= 3) {
+    if (diffFromFetched >= 8) {
       lastFetchedDurRef.current = roundedActual;
       let alive = true;
       const cacheKey = getLyricsCacheKey(song);
@@ -527,7 +545,7 @@ export function Lyrics({ song }: LyricsProps) {
         alive = false;
       };
     }
-  }, [song, actualDuration, data?.lrcDuration]);
+  }, [song, actualDuration, data?.found, data?.synced, data?.lrcDuration]);
 
   const synced = useMemo(() => data?.synced || [], [data?.synced]);
   const enrichedLines = useMemo(
@@ -561,10 +579,21 @@ export function Lyrics({ song }: LyricsProps) {
     };
   }, [enrichedLines, measureLayout]); // eslint-disable-line
 
-  // Studio Master Zero-Offset Lock:
-  // Audio and LRC are both matched to the official studio master (0.0s intro offset).
-  // Trailing outro silence on YouTube (1.5s–6s) happens at the END of the track, never at 0:00.
-  const effectiveSyncOffset = 0;
+  // Studio Master Zero-Offset Lock + Record-Label Intro-Bumper Compensation:
+  // When audio duration matches studio LRC duration within 3.5s, offset is 0.0s (1:1 studio master lock).
+  // If the only available YouTube audio is 3.5s–18s longer than the studio LRC (e.g. a 323s label upload
+  // with a ~5.8s intro logo bumper + ~5s end card playing against a 312s studio LRC), delay lyrics
+  // proportionally so lyrics never run ahead of the singer's voice.
+  const effectiveSyncOffset = useMemo(() => {
+    const lrcDur = Number(data?.lrcDuration || song?.duration || 0);
+    if (actualDuration > 45 && lrcDur > 45) {
+      const extraSec = actualDuration - lrcDur;
+      if (extraSec >= 3.5 && extraSec <= 18) {
+        return -Math.min(7.5, Math.round(extraSec * 0.53 * 100) / 100);
+      }
+    }
+    return 0;
+  }, [actualDuration, data?.lrcDuration, song?.duration]);
 
   // Helper to paint 3-dot instrumental countdown
   const updateDotsElement = useCallback((el: HTMLDivElement | null, ratio: number) => {
@@ -582,38 +611,42 @@ export function Lyrics({ song }: LyricsProps) {
     });
   }, []);
 
-  // Helper to set all words on a line to completed (past) or un-sung (future) without DOM remounting
-  const setLineWordsState = useCallback((lineIdx: number, mode: "past" | "future") => {
+  // Helper to reset all words on a non-active line to un-sung dim state (--word-fill: -10%)
+  const setLineWordsState = useCallback((lineIdx: number, _mode: "past" | "future") => {
     const lineEl = lineRefs.current[lineIdx];
     if (!lineEl) return;
     const wordEls = lineEl.querySelectorAll<HTMLSpanElement>(".am-word");
-    const fill = mode === "past" ? "110%" : "-10%";
     wordEls.forEach((wEl) => {
-      wEl.style.setProperty("--word-fill", fill);
+      wEl.style.setProperty("--word-fill", "-10%");
     });
   }, []);
 
-  // Recompute target scroll position with focal anchor at ~20% from the top
+  // Recompute target scroll position using cached layout offsets (zero synchronous DOM reflow inside rAF!)
   const computeTargetScrollTop = useCallback((targetLineIdx: number) => {
-    const ch = containerHeightRef.current || (containerRef.current?.clientHeight ?? 600);
+    const ch = containerHeightRef.current || containerRef.current?.clientHeight || 600;
     if (targetLineIdx < 0) {
-      const introEl = introDotsRef.current;
-      const off = introEl ? introEl.offsetTop : (lineOffsetsRef.current[0] || 0);
-      return Math.max(0, Math.round(off - ch * 0.2));
+      const off = lineOffsetsRef.current[0] || introDotsRef.current?.offsetTop || 0;
+      return Math.max(0, off - ch * 0.24);
     }
-    const lineEl = lineRefs.current[targetLineIdx];
-    const off = lineEl ? lineEl.offsetTop : (lineOffsetsRef.current[targetLineIdx] ?? 0);
-    return Math.max(0, Math.round(off - ch * 0.2));
+    const cachedOff = lineOffsetsRef.current[targetLineIdx];
+    const off =
+      cachedOff && cachedOff > 0
+        ? cachedOff
+        : lineRefs.current[targetLineIdx]?.offsetTop ?? 0;
+    if (off > 0) lineOffsetsRef.current[targetLineIdx] = off;
+    return Math.max(0, off - ch * 0.24);
   }, []);
 
-  // Start a finite 380ms cubic ease-out scroll tween (works even when OS animations are disabled, with zero tail jitter)
+  // Start a C1-continuous cubic ease-in-out scroll glide (zero Frame-1 snap, zero mid-curve kink, zero tail jump)
   const startSmoothScrollTo = useCallback((targetTop: number) => {
     const container = containerRef.current;
     if (!container) return;
-    scrollStartTopRef.current = container.scrollTop;
+    const cur = container.scrollTop;
+    currentScrollTopRef.current = cur;
+    scrollStartTopRef.current = cur;
     targetScrollTopRef.current = targetTop;
     scrollStartTimeRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
-    isAutoScrollingRef.current = Math.abs(targetTop - scrollStartTopRef.current) > 1;
+    isAutoScrollingRef.current = Math.abs(targetTop - cur) > 0.5;
     if (!isAutoScrollingRef.current) {
       container.scrollTop = targetTop;
       currentScrollTopRef.current = targetTop;
@@ -740,7 +773,8 @@ export function Lyrics({ song }: LyricsProps) {
         scrollInitializedRef.current = true;
       }
 
-      // Advance finite cubic ease-out scroll tween when active (240ms snappy scroll for fast rap bars, 360ms for melodic lines)
+      // Advance C1-continuous cubic S-curve (easeInOutCubic) scroll glide:
+      // Smoothly accelerates from 0 velocity and smoothly decelerates to 0 velocity with zero discontinuity
       const container = containerRef.current;
       if (container && !isUserScrollingRef.current && isAutoScrollingRef.current) {
         const nowPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -748,18 +782,23 @@ export function Lyrics({ song }: LyricsProps) {
           nextActive >= 0 && enrichedLines[nextActive]
             ? enrichedLines[nextActive].nextLineTime - enrichedLines[nextActive].startTime
             : 3.5;
-        const tweenMs = curLineGap < 2.1 ? 240 : 360;
-        const t = Math.min(1, Math.max(0, (nowPerf - scrollStartTimeRef.current) / tweenMs));
-        const ease = 1 - Math.pow(1 - t, 3);
+        const durationMs = curLineGap < 2.0 ? 320 : 450;
+        const t = Math.min(1, Math.max(0, (nowPerf - scrollStartTimeRef.current) / durationMs));
+        const ease =
+          t < 0.35
+            ? (1 / 0.35) * t * t
+            : 1 - Math.pow(1 - t, 3) / Math.pow(0.65, 2);
+        const clampedEase = Math.min(1, Math.max(0, ease));
         const nextScrollTop =
-          scrollStartTopRef.current + (targetScrollTopRef.current - scrollStartTopRef.current) * ease;
+          scrollStartTopRef.current +
+          (targetScrollTopRef.current - scrollStartTopRef.current) * clampedEase;
         if (t >= 1) {
           container.scrollTop = targetScrollTopRef.current;
           currentScrollTopRef.current = targetScrollTopRef.current;
           isAutoScrollingRef.current = false;
         } else {
-          container.scrollTop = Math.round(nextScrollTop);
           currentScrollTopRef.current = nextScrollTop;
+          container.scrollTop = nextScrollTop;
         }
       }
 
@@ -951,7 +990,7 @@ export function Lyrics({ song }: LyricsProps) {
         ref={containerRef}
         onWheel={handleUserScrollInteraction}
         onTouchMove={handleUserScrollInteraction}
-        className="h-full w-full overflow-y-auto scrollbar-hide px-6 sm:px-10 lg:px-14 pt-[20vh] pb-[62vh]"
+        className="h-full w-full overflow-y-auto scrollbar-hide touch-pan-y overscroll-contain px-5 sm:px-10 lg:px-14 pt-[18vh] pb-[58vh]"
       >
         <div className="flex flex-col gap-4 sm:gap-5 lg:gap-6 w-full max-w-3xl">
           {/* Musical Intro 3-Dot Countdown (constant height to prevent layout shift when Line 0 starts) */}
@@ -985,6 +1024,7 @@ export function Lyrics({ song }: LyricsProps) {
           {enrichedLines.map((line, idx) => {
             const isActive = idx === activeIndex;
             const isPast = activeIndex > idx;
+            const isJustPassed = activeIndex >= 0 && idx === activeIndex - 1;
             const showInterludeAfter = line.hasInterludeAfter && interludeIndex === idx;
 
             return (
@@ -994,6 +1034,7 @@ export function Lyrics({ song }: LyricsProps) {
                 index={idx}
                 isActive={isActive}
                 isPast={isPast}
+                isJustPassed={isJustPassed}
                 isUserScrolling={isUserScrolling}
                 onLineClick={handleLineClick}
                 showInterludeAfter={showInterludeAfter}
