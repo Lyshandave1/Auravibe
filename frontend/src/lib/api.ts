@@ -27,13 +27,12 @@ function getBackendUrl(): string {
       return envUrl;
     }
 
-    if (protocol === "https:") {
-      return origin;
-    }
+    // Default to production Railway backend for any web deployment
+    return "https://auravibe-production-3bb1.up.railway.app";
   }
 
   const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
-  return envUrl || "http://localhost:5000";
+  return envUrl || "https://auravibe-production-3bb1.up.railway.app";
 }
 
 export const BACKEND_URL = getBackendUrl();

@@ -7,13 +7,27 @@ import { LogoIcon } from "@/components/Logo";
 
 export function SignInDialog() {
   const { signInOpen, setSignInOpen } = useUI();
-  const { loginWithPopup } = useAuth();
+  const { loginWithPopup, loginAsGuest } = useAuth();
   const [loggingIn, setLoggingIn] = useState(false);
 
   const handleLogin = async () => {
     try {
       setLoggingIn(true);
       const success = await loginWithPopup();
+      if (success) {
+        setSignInOpen(false);
+      }
+    } catch {
+      // Error handled in flow
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    try {
+      setLoggingIn(true);
+      const success = await loginAsGuest();
       if (success) {
         setSignInOpen(false);
       }
@@ -67,6 +81,14 @@ export function SignInDialog() {
               </svg>
             )}
             {loggingIn ? "Signing in..." : "Continue with Google"}
+          </button>
+          <button
+            type="button"
+            onClick={handleGuestLogin}
+            disabled={loggingIn}
+            className="mt-3 text-xs text-muted-foreground hover:text-white transition-colors cursor-pointer py-1 underline-offset-4 hover:underline disabled:opacity-50"
+          >
+            Or continue as Guest / Demo Listener
           </button>
         </div>
       </DialogContent>

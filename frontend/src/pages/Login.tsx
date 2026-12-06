@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
 export default function Login() {
-  const { loginWithPopup } = useAuth();
+  const { loginWithPopup, loginAsGuest } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
 
@@ -13,6 +13,20 @@ export default function Login() {
     try {
       setLoading(true);
       const success = await loginWithPopup();
+      if (success) {
+        navigate("/");
+      }
+    } catch {
+      // Handled
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    try {
+      setLoading(true);
+      const success = await loginAsGuest();
       if (success) {
         navigate("/");
       }
@@ -85,6 +99,15 @@ export default function Login() {
               </svg>
             )}
             Continue with Google
+          </button>
+
+          <button
+            type="button"
+            onClick={handleGuestLogin}
+            disabled={loading}
+            className="mt-3.5 w-full text-center text-xs text-muted-foreground hover:text-white transition-colors cursor-pointer py-1.5 underline-offset-4 hover:underline disabled:opacity-50"
+          >
+            Or continue as Guest / Demo Listener
           </button>
 
           <p className="text-xs text-muted-foreground mt-6 text-center">

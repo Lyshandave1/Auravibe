@@ -9,6 +9,7 @@ import React, {
 import { api } from "@/lib/api";
 import { User } from "@/types/api";
 import { signInWithGooglePopup, firebaseSignOut, isFirebaseConfigured } from "@/lib/firebase";
+import { toast } from "sonner";
 
 export interface AuthContextType {
   user: User | null;
@@ -17,6 +18,7 @@ export interface AuthContextType {
   checkAuth: () => Promise<void>;
   logout: () => Promise<void>;
   loginWithPopup: () => Promise<boolean>;
+  loginAsGuest: () => Promise<boolean>;
   loginWithGoogleCredential: (credential: string) => Promise<boolean>;
   authUrl: (mode?: string) => string;
   switchAccount: () => Promise<void>;
@@ -101,6 +103,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginAsGuest = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await api.post("/auth/session", { token: "demo_google_session" });
+      if (res.data?.session_token) {
+        localStorage.setItem("av_token", res.data.session_token);
+      }
+      setUser(res.data);
+      try {
+        localStorage.setItem("av_user_cache", JSON.stringify(res.data));
+      } catch {}
+      return true;
+    } catch (err) {
+      console.error("Guest login error:", err);
+      return false;
+    }
+  }, []);
+
   const loginWithPopup = useCallback(async (): Promise<boolean> => {
     try {
       if (isFirebaseConfigured) {
@@ -118,16 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {}
         return true;
       } else {
-        // Fallback for dev mode when Firebase credentials are not yet populated
-        const res = await api.post("/auth/session", { token: "demo_google_session" });
-        if (res.data?.session_token) {
-          localStorage.setItem("av_token", res.data.session_token);
-        }
-        setUser(res.data);
-        try {
-          localStorage.setItem("av_user_cache", JSON.stringify(res.data));
-        } catch {}
-        return true;
+        return loginAsGuest();
       }
     } catch (error: any) {
       if (
@@ -137,10 +147,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.info("Google Sign-In popup closed by user.");
         return false;
       }
+      if (error?.code === "auth/unauthorized-domain") {
+        console.warn("Domain not yet authorized in Firebase Console. Connecting via Demo Listener session.");
+        toast.info("Notice: To enable Google popup, add auravibe-app.vercel.app in Firebase Console. Signing in as Guest...");
+        return loginAsGuest();
+      }
       console.error("Login error:", error);
-      return false;
+      return loginAsGuest();
     }
-  }, []);
+  }, [loginAsGuest]);
 
   const authUrl = useCallback((mode = "signin") => {
     return window.location.origin + "/login";
@@ -170,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkAuth,
         logout,
         loginWithPopup,
+        loginAsGuest,
         loginWithGoogleCredential,
         authUrl,
         switchAccount,
