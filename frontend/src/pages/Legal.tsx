@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { useLocation, Link } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { Logo } from "@/components/Logo";
 
 interface LegalProps {
@@ -61,9 +61,9 @@ export default function Legal({ initialSection }: LegalProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans antialiased transition-colors flex flex-col justify-between">
-      {/* Top Header: Logo on the far left, Quick Jump Anchors on right */}
+      {/* Top Header: Logo on the far left */}
       <header className="border-b border-border/70 bg-card/60 backdrop-blur-md sticky top-0 z-40">
-        <div className="w-full max-w-[1600px] mx-auto px-6 sm:px-10 h-16 flex items-center justify-between">
+        <div className="w-full max-w-6xl mx-auto px-6 sm:px-10 h-16 flex items-center">
           <a
             href="/"
             onClick={handleReturnToApp}
@@ -72,24 +72,6 @@ export default function Legal({ initialSection }: LegalProps) {
           >
             <Logo size="md" showTagline={false} />
           </a>
-
-          <nav className="flex items-center gap-3 sm:gap-6 text-xs text-muted-foreground">
-            <button
-              type="button"
-              onClick={() => scrollToSection("terms")}
-              className="hover:text-foreground transition-colors cursor-pointer font-medium"
-            >
-              Terms of Service
-            </button>
-            <span className="text-border">/</span>
-            <button
-              type="button"
-              onClick={() => scrollToSection("privacy")}
-              className="hover:text-foreground transition-colors cursor-pointer font-medium"
-            >
-              Privacy Policy
-            </button>
-          </nav>
         </div>
       </header>
 
@@ -359,12 +341,12 @@ export default function Legal({ initialSection }: LegalProps) {
         </article>
       </main>
 
-      {/* Claude-Style Multi-Column Footer */}
+      {/* Footer */}
       <footer className="mt-24 border-t border-border/70 bg-card/30 pt-16 pb-12 px-6 sm:px-10">
-        <div className="w-full max-w-[1600px] mx-auto">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-10 pb-16 border-b border-border/60">
+        <div className="w-full max-w-4xl mx-auto">
+          <div className="flex flex-col md:flex-row justify-between items-start gap-10 pb-16 border-b border-border/60">
             {/* Left Brand Column */}
-            <div className="col-span-2 md:col-span-1 space-y-3">
+            <div className="space-y-3 max-w-xs">
               <a
                 href="/"
                 onClick={handleReturnToApp}
@@ -378,90 +360,55 @@ export default function Legal({ initialSection }: LegalProps) {
               </p>
             </div>
 
-            {/* Column 1: Sound & Player */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
-                Sound & Player
-              </h4>
-              <ul className="space-y-2 text-xs text-muted-foreground">
-                <li className="hover:text-foreground transition-colors cursor-default">Full-Length Playback</li>
-                <li className="hover:text-foreground transition-colors cursor-default">Lossless 320kbps Audio</li>
-                <li className="hover:text-foreground transition-colors cursor-default">Synchronized Lyrics</li>
-                <li className="hover:text-foreground transition-colors cursor-default">Custom Song Uploads</li>
-                <li>
-                  <Link to="/upgrade" className="hover:text-foreground transition-colors">
-                    Auravibe PRO
-                  </Link>
-                </li>
-              </ul>
-            </div>
+            {/* Right Grouped Columns */}
+            <div className="flex flex-col sm:flex-row gap-10 sm:gap-16">
+              {/* Column: Terms & Policies */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
+                  Terms & Policies
+                </h4>
+                <ul className="space-y-2 text-xs text-muted-foreground">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection("terms")}
+                      className="hover:text-foreground transition-colors text-left cursor-pointer"
+                    >
+                      Terms of Service
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection("privacy")}
+                      className="hover:text-foreground transition-colors text-left cursor-pointer"
+                    >
+                      Privacy Policy
+                    </button>
+                  </li>
+                </ul>
+              </div>
 
-            {/* Column 2: Discover */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
-                Discover
-              </h4>
-              <ul className="space-y-2 text-xs text-muted-foreground">
-                <li><Link to="/" className="hover:text-foreground transition-colors">Featured Feed</Link></li>
-                <li><Link to="/section/top-artists" className="hover:text-foreground transition-colors">Top Artists</Link></li>
-                <li><Link to="/search" className="hover:text-foreground transition-colors">Genres & Categories</Link></li>
-                <li><Link to="/section/popular" className="hover:text-foreground transition-colors">Trending Hits</Link></li>
-                <li><Link to="/library" className="hover:text-foreground transition-colors">Personal Library</Link></li>
-              </ul>
-            </div>
-
-            {/* Column 3: Terms & Policies */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
-                Terms & Policies
-              </h4>
-              <ul className="space-y-2 text-xs text-muted-foreground">
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection("terms")}
-                    className="hover:text-foreground transition-colors text-left cursor-pointer"
-                  >
-                    Terms of Service
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection("privacy")}
-                    className="hover:text-foreground transition-colors text-left cursor-pointer"
-                  >
-                    Privacy Policy
-                  </button>
-                </li>
-                <li className="hover:text-foreground transition-colors cursor-default">Zero Data Selling Guarantee</li>
-                <li className="hover:text-foreground transition-colors cursor-default">DMCA Copyright Policy</li>
-                <li className="hover:text-foreground transition-colors cursor-default">Philippine DPA (RA 10173)</li>
-              </ul>
-            </div>
-
-            {/* Column 4: Support & Inquiries */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
-                Support & Contact
-              </h4>
-              <ul className="space-y-2 text-xs text-muted-foreground">
-                <li>
-                  <a
-                    href="mailto:support.auravibe@gmail.com"
-                    className="hover:text-foreground font-mono transition-colors"
-                  >
-                    support.auravibe@gmail.com
-                  </a>
-                </li>
-                <li className="hover:text-foreground transition-colors cursor-default">DMCA Agent Contact</li>
-                <li className="hover:text-foreground transition-colors cursor-default">Account Deletion Inquiries</li>
-                <li><Link to="/settings" className="hover:text-foreground transition-colors">App Preferences</Link></li>
-              </ul>
+              {/* Column: Support & Contact */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-semibold text-foreground tracking-wider uppercase font-mono">
+                  Support & Contact
+                </h4>
+                <ul className="space-y-2 text-xs text-muted-foreground">
+                  <li>
+                    <a
+                      href="mailto:support.auravibe@gmail.com?subject=Auravibe%20Support%20Inquiry"
+                      className="hover:text-foreground font-mono transition-colors"
+                    >
+                      support.auravibe@gmail.com
+                    </a>
+                  </li>
+                </ul>
+              </div>
             </div>
           </div>
 
-          {/* Bottom Copyright Bar */}
+          {/* Bottom Copyright Bar - Centered */}
           <div className="pt-8 text-xs text-muted-foreground text-center">
             <p>© 2026 Auravibe. All rights reserved.</p>
           </div>

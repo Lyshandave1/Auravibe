@@ -1,4 +1,4 @@
-# 🎵 Music — Your Sound. Your Space.
+# 🎵 Auravibe — Your Sound. Your Space.
 
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?style=flat&logo=react)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
@@ -9,38 +9,40 @@
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?style=flat&logo=tailwind-css)](https://tailwindcss.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A modern full-stack music streaming web application built with **React 19**, **Node.js**, **Drizzle ORM**, and **PostgreSQL**. Designed with a sleek dark-mode interface, real-time synchronized lyrics, full-track playback, custom uploads, and multi-language support.
+**Auravibe** is a modern full-stack music streaming web platform engineered with **React 19**, **Node.js**, **Express**, **Drizzle ORM**, and **PostgreSQL 16**. Designed with studio-grade audio streaming, dynamic feed curation, live synchronized karaoke lyrics, custom audio uploads, Pro subscriptions, comprehensive legal & data privacy compliance, and a responsive mobile-first UI.
 
 ---
 
-## 🌟 What's Inside
+## 🌟 Key Features
 
-- 🎧 **Smart Audio Playback**: Instant audio streaming with automated YouTube playback fallback so you can listen to full songs from start to finish.
-- 📜 **Real-time Synced Lyrics**: Karaoke-style synchronized lyrics that automatically scroll along with the music (powered by lrclib.net), plus manual lyric search.
-- 🎨 **Dynamic Home Feed**: Personalized hero banner cycling through trending genres (*Pop, R&B, Rock, Hip-Hop, Dance, K-Pop, Jazz*) and featured tracks.
-- 📁 **Personal Library**: Create and curate custom playlists, save favorite tracks, view recent listening history, and upload your own `.mp3` / `.wav` / `.m4a` files with custom album art.
-- 💳 **Stripe Subscriptions**: Seamless Stripe Checkout flow and Customer Portal integration for upgrading accounts to Premium (HD audio, unlimited uploads, and Gold PRO badge).
-- 🌐 **Multi-Language Support**: Switch on the fly between English (`en`), Filipino / Tagalog (`fil`), Spanish (`es`), and French (`fr`).
-- 🔒 **User Accounts**: Clean authentication with persistent sessions, demo accounts, and personalized data isolation for each listener.
+- 🎧 **Dual Hybrid Audio Engine**: Seamless audio streaming with HTML5 audio, Web Audio API limiter gain stage (+2.25x volume boost), and automatic YouTube Embedded Player API fallback for full-track streaming.
+- 📜 **Real-Time Synced Lyrics**: Live karaoke-style synchronized lyrics powered by LRCLIB with high-performance PostgreSQL caching, plus plain lyric and manual search support.
+- 🎨 **Dynamic Home Feed**: Personalized hero banner cycling through trending genres (*Pop, R&B, Rock, Hip-Hop, Dance, K-Pop, Jazz*), top artists, and curated category rails.
+- 📁 **Personal Library & Custom Uploads**: Create and manage custom playlists, save favorite tracks, view listening history, and upload private `.mp3` / `.wav` / `.m4a` files with custom cover art.
+- 💳 **Auravibe PRO Subscriptions**: Integrated Stripe Checkout and Customer Billing Portal for upgrading accounts to Pro (unlocking lossless 320kbps audio, unlimited uploads, and Gold PRO badges).
+- 🌐 **Multi-Language Localization**: Seamless on-the-fly language switching between English (`en`), Filipino / Tagalog (`fil`), Spanish (`es`), and French (`fr`).
+- ⚖️ **Legal & Privacy Compliance**: Clean, dedicated, and mobile-optimized Legal documentation (`/terms`, `/privacy`, `/legal`) compliant with the Digital Millennium Copyright Act (DMCA), Philippine Data Privacy Act of 2012 (RA 10173), and GDPR.
+- 🔒 **User Accounts & Persistence**: Secure Firebase Google OAuth and guest demo listener sessions with PostgreSQL session persistence and strict data isolation.
 
 ---
 
-## 🛠️ Built With
+## 🛠️ Tech Stack
 
 ### Frontend (`/frontend`)
-- **React 19** with strict TypeScript
-- **TailwindCSS** + **Radix UI** primitives for accessible, responsive components
-- **React Router 7** for smooth client-side routing
-- **Context API** for clean state management (Auth, Player, Data, Language, UI)
-- **Lucide Icons** for modern iconography
+- **React 19** with 100% strict TypeScript
+- **TailwindCSS** + **Radix UI** primitives for accessible and responsive components
+- **React Router 7** for declarative client-side routing
+- **React Context API** for robust global state (`AuthContext`, `PlayerContext`, `DataContext`, `UIContext`, `LanguageContext`)
+- **Lucide React** for crisp, scalable UI iconography
+- **Sonner** for smooth, theme-aware toast notifications
 
 ### Backend (`/backend`)
 - **Node.js (v20+)** & **Express** with TypeScript
-- **PostgreSQL 16** managed through **Drizzle ORM**
-- **Docker Compose** running PostgreSQL and pgAdmin 4
-- **Stripe API** for handling payments and subscriptions
-- **lrclib.net & iTunes API** for music metadata and lyrics caching
-- **Multer** for handling local audio and cover art uploads
+- **PostgreSQL 16** orchestrated through **Drizzle ORM**
+- **Docker Compose** managing PostgreSQL and pgAdmin 4 instances
+- **Stripe API** for secure subscription billing
+- **lrclib.net & iTunes APIs** for metadata, cover art, and synchronized lyrics
+- **Multer** for private audio file and cover image uploads
 
 ---
 
@@ -49,7 +51,7 @@ A modern full-stack music streaming web application built with **React 19**, **N
 ### Prerequisites
 Make sure you have the following installed on your machine:
 - [Node.js](https://nodejs.org/) (v20 or higher recommended)
-- [Docker Desktop](https://www.docker.com/) (running, for PostgreSQL and pgAdmin)
+- [Docker Desktop](https://www.docker.com/) (running, for PostgreSQL and pgAdmin 4)
 - Git
 
 ---
@@ -66,7 +68,7 @@ What this does:
 2. Launches the **Express API** backend at [http://localhost:5000](http://localhost:5000).
 3. Opens the **React** frontend at [http://localhost:3000](http://localhost:3000).
 
-To stop everything, simply press `Ctrl + C` in the terminal.
+To stop all services, simply press `Ctrl + C` in the terminal.
 
 ---
 
@@ -84,7 +86,7 @@ npm run db:up
 cd backend
 npm install
 npx drizzle-kit push
-npm run seed       # Populates initial genres, categories, and a demo account
+npm run seed       # Populates initial genres, categories, and demo account
 npm run dev        # Runs backend on http://localhost:5000
 ```
 
@@ -115,39 +117,50 @@ A pre-configured pgAdmin 4 instance is included in the Docker setup:
 ## 📂 Project Structure
 
 ```
-Music/
+Auravibe/
 ├── backend/
 │   ├── src/
-│   │   ├── db/            # Connection, Drizzle relational schema, and seed script
+│   │   ├── db/            # Drizzle schemas, connection, and seed scripts
 │   │   ├── middleware/    # Auth token & session verification
-│   │   ├── routes/        # Express route handlers (auth, music, lyrics, user, subscription)
+│   │   ├── routes/        # Express handlers (auth, music, lyrics, user, settings, uploads)
 │   │   ├── services/      # Business logic (Stripe, YouTube resolver, lyrics, storage)
 │   │   ├── types.ts       # Backend types and interfaces
-│   │   └── server.ts      # Express app configuration
+│   │   └── server.ts      # Express server entry point
 │   ├── drizzle.config.ts  # Drizzle kit configuration
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
 │   ├── src/
-│   │   ├── components/    # Reusable UI elements, player bar, modals, and song rows
+│   │   ├── components/    # Reusable UI elements, player bar, modals, and navigation
 │   │   ├── context/       # React Contexts (Auth, Player, Data, UI, Language)
-│   │   ├── lib/           # Axios client, helpers, and formatters
-│   │   ├── pages/         # Views: Home, Search, Library, Profile, Settings, etc.
-│   │   ├── types/         # Shared TypeScript interfaces
-│   │   ├── App.tsx        # App layout and route definitions
+│   │   ├── lib/           # Axios client, utils, formatters, and Stripe helpers
+│   │   ├── pages/         # Views (Home, Search, Library, Profile, Settings, Legal, Upgrade)
+│   │   ├── types/         # TypeScript interfaces and API schemas
+│   │   ├── App.tsx        # Route definitions and application shell
 │   │   └── index.tsx      # React root entry point
 │   ├── package.json
 │   └── tsconfig.json
-├── docker-compose.yml     # PostgreSQL 16 & pgAdmin 4 containers
-└── package.json           # Root scripts to orchestrate the entire app
+├── docker-compose.yml     # PostgreSQL 16 & pgAdmin 4 container definitions
+└── package.json           # Root orchestration scripts
 ```
 
 ---
 
-## 🤝 Contributing
-Contributions, issues, and feature ideas are welcome! Feel free to check the [issues page](https://github.com/Lyshandave/Music/issues) if you'd like to contribute.
+## 📜 Legal & Compliance
+
+Auravibe operates as an aggregator and music interface. Full-length audio streaming is delivered via official YouTube Embedded Player APIs, and metadata is retrieved from publicly available APIs. Auravibe does not store or distribute copyrighted audio files. 
+
+For full details, review our in-app documentation:
+- **Terms of Service**: `/terms`
+- **Privacy Policy**: `/privacy`
+- **Contact & DMCA Agent**: `support.auravibe@gmail.com`
 
 ---
 
-## 📜 License
+## 🤝 Contributing
+Contributions, issues, and feature ideas are welcome! Feel free to check the [issues page](https://github.com/Lyshandave/Auravibe/issues) if you'd like to contribute.
+
+---
+
+## 📄 License
 This project is open-source under the [MIT License](LICENSE).
