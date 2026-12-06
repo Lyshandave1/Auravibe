@@ -22,9 +22,53 @@ import { db } from "../db/index.js";
 import { genres, categories, featuredSlides } from "../db/schema.js";
 import { eq, asc } from "drizzle-orm";
 import axios from "axios";
+import { sanitizeErrorDetail } from "../middleware/security.js";
 
 const router = Router();
 const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
+
+function setPublicCatalogCacheHeaders(res: any, refresh: boolean) {
+  res.setHeader("Vary", "Accept-Encoding, X-Client-Timezone, CF-IPCountry, X-Vercel-IP-Country");
+  if (refresh) {
+    res.setHeader("Cache-Control", "no-store");
+  } else {
+    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+  }
+}
+
+function serveBufferWithRange(
+  req: any,
+  res: any,
+  buf: Buffer,
+  contentType: string
+) {
+  const total = buf.length;
+  const rangeHeader = req.headers.range;
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+  res.setHeader("Content-Type", contentType || "audio/mp4");
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+
+  if (rangeHeader) {
+    const parts = String(rangeHeader).replace(/bytes=/, "").split("-");
+    const start = Math.max(0, parseInt(parts[0], 10) || 0);
+    const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+    if (isNaN(start) || isNaN(end) || start > end || start >= total) {
+      return res.status(416).end();
+    }
+    const chunk = buf.subarray(start, end + 1);
+    res.status(206);
+    res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+    res.setHeader("Content-Length", String(chunk.length));
+    return res.end(chunk);
+  }
+
+  res.status(200);
+  res.setHeader("Content-Length", String(total));
+  return res.end(buf);
+}
 
 // Dynamic Geo-IP & Timezone Region Resolver (1-hour cache + in-flight deduplication per IP)
 type ResolvedRegionPayload = RegionInfo & { country: string; country_code: string };
@@ -159,9 +203,10 @@ router.get(["/music/feed", "/content/feed", "/feed"], async (req, res) => {
     const refresh = req.query.refresh === "true";
     const region = await resolveRequestRegion(req);
     const feed = await getHomeFeed(refresh, region);
+    setPublicCatalogCacheHeaders(res, refresh);
     return res.json(feed);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -210,9 +255,10 @@ const getGenresHandler = async (req: any, res: any) => {
           }
         : g
     );
+    setPublicCatalogCacheHeaders(res, false);
     return res.json(localized);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 };
 router.get("/music/genres", getGenresHandler);
@@ -225,9 +271,10 @@ const getCategoriesHandler = async (req: any, res: any) => {
     const refresh = req.query.refresh === "true";
     const region = await resolveRequestRegion(req);
     const list = await getLocalizedCategories(region, refresh);
+    setPublicCatalogCacheHeaders(res, refresh);
     return res.json(list);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 };
 router.get("/music/categories", getCategoriesHandler);
@@ -291,9 +338,10 @@ const getFeaturedHandler = async (req: any, res: any) => {
         active: s.active,
       };
     });
+    setPublicCatalogCacheHeaders(res, false);
     return res.json(mapped);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 };
 router.get("/music/featured", getFeaturedHandler);
@@ -311,9 +359,10 @@ router.get("/music/top-artists", async (req, res) => {
     }
     const forceRefresh = req.query.refresh === "true";
     const artists = await getTopArtists(forceRefresh, region);
+    setPublicCatalogCacheHeaders(res, forceRefresh);
     return res.json(artists);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -422,32 +471,7 @@ router.get("/music/stream/:videoId", async (req, res) => {
 
     // Case A: Assembled fMP4 AAC Buffer (SoundCloud 160kbps CloudFront CDN) -> serve exact HTTP 206 byte ranges from RAM
     if (resolved.kind === "buffer" && resolved.buffer) {
-      const buf = resolved.buffer;
-      const total = buf.length;
-      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
-      res.setHeader("Content-Type", resolved.contentType || "audio/mp4");
-      res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Cache-Control", "public, max-age=3600");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-
-      if (rangeHeader) {
-        const parts = String(rangeHeader).replace(/bytes=/, "").split("-");
-        const start = Math.max(0, parseInt(parts[0], 10) || 0);
-        const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
-        if (isNaN(start) || isNaN(end) || start > end || start >= total) {
-          return res.status(416).end();
-        }
-        const chunk = buf.subarray(start, end + 1);
-        res.status(206);
-        res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
-        res.setHeader("Content-Length", String(chunk.length));
-        return res.end(chunk);
-      }
-
-      res.status(200);
-      res.setHeader("Content-Length", String(total));
-      return res.end(buf);
+      return serveBufferWithRange(req, res, resolved.buffer, resolved.contentType || "audio/mp4");
     }
 
     // Case B: Direct Upstream Stream URL (YouTube ITAG 140 or NetEase 320kbps MP3)
@@ -474,12 +498,7 @@ router.get("/music/stream/:videoId", async (req, res) => {
         return res.status(404).json({ detail: "Direct master stream unavailable" });
       }
       if (resolved.kind === "buffer" && resolved.buffer) {
-        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-        res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
-        res.setHeader("Content-Type", resolved.contentType || "audio/mp4");
-        res.setHeader("Accept-Ranges", "bytes");
-        res.setHeader("Content-Length", String(resolved.buffer.length));
-        return res.status(200).end(resolved.buffer);
+        return serveBufferWithRange(req, res, resolved.buffer, resolved.contentType || "audio/mp4");
       }
       upstream = await fetchStream(resolved.url!);
     }

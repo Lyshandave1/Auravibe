@@ -354,7 +354,7 @@ export async function seedInitialData() {
     db.execute(sql`DELETE FROM artist_cache WHERE name_key NOT LIKE 'artist_v10:%'`).catch(() => {}),
     db
       .execute(
-        sql`DELETE FROM feed_cache WHERE id NOT LIKE 'home_feed_full_v17:%' AND id NOT LIKE 'dynamic_categories_v8:%' AND id NOT LIKE 'meta:%'`
+        sql`DELETE FROM feed_cache WHERE id NOT LIKE 'home_feed_full_v18:%' AND id NOT LIKE 'dynamic_categories_v8:%' AND id NOT LIKE 'meta:%'`
       )
       .catch(() => {}),
     db.execute(sql`DELETE FROM top_artists_cache WHERE id NOT LIKE 'top_artists_v12:%'`).catch(() => {}),

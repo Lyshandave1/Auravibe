@@ -292,7 +292,7 @@ const SPAM_KEYWORDS_REGEX =
   /\b(?:karaoke|tribute to|tribute band|made famous by|originally performed by|in the style of|soundalike|re-recorded|ringtone|backing track|minus one|8-bit|8 bit|chiptune|ukulele boys|piano bar|soundwaves|party tyme|sing king|zoom karaoke|charttraxx|amazing karaoke|vitamin string|rockabye baby|lullaby version|music box version|commentary|silent track|tiktok mashup|techno remix|dj remix|songs for kids|nursery rhymes|relaxing guitar|white noise|sleep music|deep version|boost version|upbeat version|chill version|bass boosted|ultra slowed|8d audio|8d version|parody|fan made|ai cover|ai version|bootleg|sound effect)\b/i;
 
 const COMPILATION_ALBUM_REGEX =
-  /\b(?:soundtrack|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
+  /\b(?:soundtrack|original score|film score|game score|video game|original game soundtrack|from\s+gta\s*v?i?|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
 
 const VARIANT_VERSION_REGEX =
   /\b(?:acoustic|stripped|demo|a cappella|acappella|live|remix|karaoke|instrumental|sped up|slowed|reverb|nightcore|8d audio|8d|deep version|boost version|upbeat version|chill version|piano version|dance version|club version|bass boosted|ultra slowed|reimagined|secret verse|parody|fan made|ai cover|voice memo|commentary|cover|female cover|male cover|piano cover|guitar cover)\b|\([\w\s]+\bver\.?\)/i;
@@ -1752,7 +1752,7 @@ function curateCleanTrackList(
     if (
       SPAM_KEYWORDS_REGEX.test(meta) ||
       VARIANT_VERSION_REGEX.test(song.title) ||
-      COMPILATION_ALBUM_REGEX.test(song.album || "")
+      COMPILATION_ALBUM_REGEX.test(`${song.title} ${song.album || ""}`)
     ) {
       continue;
     }
@@ -2299,7 +2299,7 @@ const HOLIDAY_CAROL_REGEX =
 
 async function buildFreshHomeFeed(region: RegionInfo): Promise<any> {
   const cc = region.countryCode;
-  const cacheId = `home_feed_full_v17:${cc}`;
+  const cacheId = `home_feed_full_v18:${cc}`;
 
   const [chartBundle, taxonomy, activeGenres] = await Promise.all([
     fetchCountryStreamingCharts(region),
@@ -2548,7 +2548,7 @@ export async function getHomeFeed(
   regionInput?: Partial<RegionInfo> | string
 ): Promise<any> {
   const region = normalizeRegion(regionInput);
-  const cacheId = `home_feed_full_v17:${region.countryCode}`;
+  const cacheId = `home_feed_full_v18:${region.countryCode}`;
 
   if (!refresh) {
     const cachedL1 = l1Cache.get<any>(cacheId);

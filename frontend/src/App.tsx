@@ -1,4 +1,4 @@
-import React, { useEffect, ReactNode } from "react";
+import React, { useEffect, ReactNode, lazy, Suspense } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider, useTheme } from "next-themes";
@@ -11,18 +11,19 @@ import { UIProvider } from "@/context/UIContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 
 import { AppLayout } from "@/components/AppLayout";
-import Login from "@/pages/Login";
 import Home from "@/pages/Home";
-import Search from "@/pages/Search";
-import Library from "@/pages/Library";
-import PlaylistView from "@/pages/PlaylistView";
-import Profile from "@/pages/Profile";
-import Settings from "@/pages/Settings";
-import ArtistProfile from "@/pages/ArtistProfile";
-import SectionView from "@/pages/SectionView";
-import Legal from "@/pages/Legal";
-import Upgrade from "@/pages/Upgrade";
 import { LogoIcon } from "@/components/Logo";
+
+const Login = lazy(() => import("@/pages/Login"));
+const Search = lazy(() => import("@/pages/Search"));
+const Library = lazy(() => import("@/pages/Library"));
+const PlaylistView = lazy(() => import("@/pages/PlaylistView"));
+const Profile = lazy(() => import("@/pages/Profile"));
+const Settings = lazy(() => import("@/pages/Settings"));
+const ArtistProfile = lazy(() => import("@/pages/ArtistProfile"));
+const SectionView = lazy(() => import("@/pages/SectionView"));
+const Legal = lazy(() => import("@/pages/Legal"));
+const Upgrade = lazy(() => import("@/pages/Upgrade"));
 
 class AppErrorBoundary extends React.Component<
   { children: ReactNode },
@@ -162,15 +163,17 @@ function Shell() {
 
 function AppRouter() {
   return (
-    <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route path="/terms" element={<Legal initialSection="terms" />} />
-      <Route path="/privacy" element={<Legal initialSection="privacy" />} />
-      <Route path="/legal" element={<Legal />} />
-      <Route path="/upgrade" element={<Upgrade />} />
-      <Route path="/auth/callback" element={<Navigate to="/" replace />} />
-      <Route path="/*" element={<Shell />} />
-    </Routes>
+    <Suspense fallback={<LoadingScreen />}>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/terms" element={<Legal initialSection="terms" />} />
+        <Route path="/privacy" element={<Legal initialSection="privacy" />} />
+        <Route path="/legal" element={<Legal />} />
+        <Route path="/upgrade" element={<Upgrade />} />
+        <Route path="/auth/callback" element={<Navigate to="/" replace />} />
+        <Route path="/*" element={<Shell />} />
+      </Routes>
+    </Suspense>
   );
 }
 

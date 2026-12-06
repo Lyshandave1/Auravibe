@@ -55,7 +55,8 @@ export default function Home() {
       localStorage.removeItem(`av_home_feed_v14_${initialRegion}`);
       localStorage.removeItem(`av_home_feed_v15_${initialRegion}`);
       localStorage.removeItem(`av_home_feed_v16_${initialRegion}`);
-      const stored = localStorage.getItem(`av_home_feed_v17_${initialRegion}`);
+      localStorage.removeItem(`av_home_feed_v17_${initialRegion}`);
+      const stored = localStorage.getItem(`av_home_feed_v18_${initialRegion}`);
       if (!stored) return null;
       const parsed = JSON.parse(stored);
       if (parsed?.popular && Array.isArray(parsed.popular) && parsed.popular.length >= 35) {
@@ -88,7 +89,7 @@ export default function Home() {
           seedManyArtistPreviews(feedData.top_artists);
         }
         try {
-          localStorage.setItem(`av_home_feed_v17_${resolvedCc}`, JSON.stringify(feedData));
+          localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
         } catch {}
       })
       .catch(() => {})

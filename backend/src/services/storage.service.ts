@@ -87,20 +87,20 @@ export function streamLocalFile(
       ...securityHeaders,
       "Content-Range": `bytes ${start}-${end}/${fileSize}`,
       "Accept-Ranges": "bytes",
-      "Content-Length": chunksize,
+      "Content-Length": String(chunksize),
       "Content-Type": mimeType,
     };
 
-    res.writeHead(206, head);
+    res.status(206).set(head);
     file.pipe(res);
   } else {
     const head = {
       ...securityHeaders,
-      "Content-Length": fileSize,
+      "Content-Length": String(fileSize),
       "Content-Type": mimeType,
       "Accept-Ranges": "bytes",
     };
-    res.writeHead(200, head);
+    res.status(200).set(head);
     fs.createReadStream(fullPath).pipe(res);
   }
 }

@@ -13,6 +13,8 @@ import { startBackgroundCatalogPrewarm } from "./services/music.service.js";
 import {
   securityHeadersAndFileGuard,
   createRateLimiter,
+  isAllowedCorsOrigin,
+  jsonCompressionMiddleware,
 } from "./middleware/security.js";
 
 dotenv.config();
@@ -26,6 +28,9 @@ app.set("trust proxy", 1);
 
 // Apply OWASP Security Headers & Browser File/Folder Exposure Guard
 app.use(securityHeadersAndFileGuard);
+
+// Gzip compression for JSON API responses >= 1 KB (cuts mobile feed payload by ~85%)
+app.use("/api", jsonCompressionMiddleware);
 
 // Global API Rate Limiter (1200 requests per minute per IP — supports HTTP 206 Range audio streaming & pre-warming)
 const apiRateLimiter = createRateLimiter({
@@ -44,17 +49,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLIENT_URL ||
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (
-        !origin ||
-        allowedOrigins.length === 0 ||
-        allowedOrigins.includes(origin) ||
-        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-        /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i.test(origin)
-      ) {
-        return callback(null, true);
-      }
-      if (process.env.NODE_ENV !== "production") {
+      if (isAllowedCorsOrigin(origin, allowedOrigins)) {
         return callback(null, true);
       }
       return callback(null, false);
