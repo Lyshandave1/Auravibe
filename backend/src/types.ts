@@ -61,15 +61,23 @@ export const SettingsUpdateSchema = z.object({
 export type SettingsUpdateDto = z.infer<typeof SettingsUpdateSchema>;
 
 // ==================== LYRICS RESPONSE ====================
+export interface SyncedLyricWord {
+  time: number;
+  endTime?: number;
+  text: string;
+}
+
 export interface SyncedLyricLine {
   time: number;
   text: string;
+  words?: SyncedLyricWord[];
 }
 
 export interface LyricsResponse {
   found: boolean;
   synced: SyncedLyricLine[];
   plain: string;
+  lrcDuration?: number;
   source?: string;
   cached?: boolean;
 }

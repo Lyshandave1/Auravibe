@@ -75,15 +75,24 @@ export interface UserSettings {
   language?: string;
 }
 
+export interface SyncedLyricWord {
+  time: number;
+  endTime?: number;
+  text: string;
+}
+
 export interface SyncedLyricLine {
   time: number;
+  t?: number;
   text: string;
+  words?: SyncedLyricWord[];
 }
 
 export interface LyricsResponse {
   found: boolean;
   synced: SyncedLyricLine[];
   plain: string;
+  lrcDuration?: number;
   source?: string;
   cached?: boolean;
 }

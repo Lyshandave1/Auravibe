@@ -56,7 +56,39 @@ export function MusicPlayer() {
   const { toggleQueue, queueOpen } = useUI();
   const [expanded, setExpanded] = useState<boolean | string>(false);
   const [showVolume, setShowVolume] = useState(false);
+  const [scrubProgress, setScrubProgress] = useState<number | null>(null);
+  const lastLiveSeekRef = useRef<number>(0);
+  const scrubCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volumeRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setScrubProgress(null);
+    if (scrubCommitTimerRef.current) {
+      clearTimeout(scrubCommitTimerRef.current);
+      scrubCommitTimerRef.current = null;
+    }
+  }, [currentSong?.id]);
+
+  const handleScrubChange = (v: number[]) => {
+    const val = v[0];
+    setScrubProgress(val);
+    const now = performance.now();
+    if (now - lastLiveSeekRef.current >= 80) {
+      lastLiveSeekRef.current = now;
+      seek(val);
+    }
+  };
+
+  const handleScrubCommit = (v: number[]) => {
+    const val = v[0];
+    seek(val);
+    if (scrubCommitTimerRef.current) clearTimeout(scrubCommitTimerRef.current);
+    scrubCommitTimerRef.current = setTimeout(() => {
+      setScrubProgress(null);
+    }, 120);
+  };
+
+  const displayProgress = scrubProgress !== null ? scrubProgress : progress;
 
   const handleSetExpanded = (val: boolean | string) => {
     setExpanded(val);
@@ -263,13 +295,14 @@ export function MusicPlayer() {
                   className="text-[9px] text-muted-foreground tabular-nums w-7 text-right"
                   data-testid="player-current-time"
                 >
-                  {formatTime(progress)}
+                  {formatTime(displayProgress)}
                 </span>
                 <Slider
-                  value={[progress]}
+                  value={[displayProgress]}
                   max={dur}
                   step={0.1}
-                  onValueChange={(v) => seek(v[0])}
+                  onValueChange={handleScrubChange}
+                  onValueCommit={handleScrubCommit}
                   className="cursor-pointer flex-1 [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-1 [&>span:last-child]:w-1"
                   data-testid="player-progress"
                 />
@@ -277,7 +310,7 @@ export function MusicPlayer() {
                   className="text-[9px] text-muted-foreground tabular-nums w-7 flex items-center gap-1"
                   data-testid="player-duration"
                 >
-                  {error ? "err" : `-${formatTime(Math.max(0, dur - progress))}`}
+                  {error ? "err" : `-${formatTime(Math.max(0, dur - displayProgress))}`}
                 </span>
               </div>
             </div>
@@ -398,9 +431,41 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
   const { isFavorite, toggleFavorite } = useData();
   const [mobileTab, setMobileTab] = useState(initialTab === "lyrics" ? "lyrics" : "player");
   const [palette, setPalette] = useState<[string, string] | null>(null);
+  const [scrubProgress, setScrubProgress] = useState<number | null>(null);
+  const lastLiveSeekRef = useRef<number>(0);
+  const scrubCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeSong = currentSong || song;
   const liked = activeSong && isFavorite(activeSong.id);
+
+  useEffect(() => {
+    setScrubProgress(null);
+    if (scrubCommitTimerRef.current) {
+      clearTimeout(scrubCommitTimerRef.current);
+      scrubCommitTimerRef.current = null;
+    }
+  }, [activeSong?.id]);
+
+  const handleScrubChange = (v: number[]) => {
+    const val = v[0];
+    setScrubProgress(val);
+    const now = performance.now();
+    if (now - lastLiveSeekRef.current >= 80) {
+      lastLiveSeekRef.current = now;
+      seek(val);
+    }
+  };
+
+  const handleScrubCommit = (v: number[]) => {
+    const val = v[0];
+    seek(val);
+    if (scrubCommitTimerRef.current) clearTimeout(scrubCommitTimerRef.current);
+    scrubCommitTimerRef.current = setTimeout(() => {
+      setScrubProgress(null);
+    }, 120);
+  };
+
+  const displayProgress = scrubProgress !== null ? scrubProgress : progress;
 
   // Dynamically extract dominant colors from the album cover for the Apple Music liquid aurora mesh
   useEffect(() => {
@@ -587,13 +652,14 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
             </div>
             <div className="w-full flex items-center gap-2 mt-1.5 sm:mt-4 landscape:mt-1">
               <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-right">
-                {formatTime(progress)}
+                {formatTime(displayProgress)}
               </span>
               <Slider
-                value={[progress]}
+                value={[displayProgress]}
                 max={dur}
                 step={0.1}
-                onValueChange={(v) => seek(v[0])}
+                onValueChange={handleScrubChange}
+                onValueCommit={handleScrubCommit}
                 className="cursor-pointer flex-1"
               />
               <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-left">

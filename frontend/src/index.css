@@ -139,6 +139,52 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.am-lyrics-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.75) 8%,
+    #000 15%,
+    #000 80%,
+    rgba(0, 0, 0, 0.75) 90%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.75) 8%,
+    #000 15%,
+    #000 80%,
+    rgba(0, 0, 0, 0.75) 90%,
+    transparent 100%
+  );
+}
+
+.am-lyric-line {
+  transition:
+    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity, filter;
+}
+
+.am-word {
+  display: inline-block;
+  position: relative;
+  color: rgba(255, 255, 255, 0.38);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 1) calc(var(--word-fill, -10%) - 7%),
+    rgba(255, 255, 255, 0.38) calc(var(--word-fill, -10%) + 7%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transform: translate3d(0, var(--word-lift, 0px), 0) scale(var(--word-scale, 1));
+  filter: drop-shadow(0 2px 14px rgba(255, 255, 255, var(--word-glow, 0)));
+  will-change: transform, background-image, filter;
+}
+
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
