@@ -1,0 +1,185 @@
+import { useMemo, useState, useEffect } from "react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { useData } from "@/context/DataContext";
+import { usePlayer } from "@/context/PlayerContext";
+import { SongList } from "@/components/SongList";
+import { PlaylistCard } from "@/components/cards/PlaylistCard";
+import { AlbumCard } from "@/components/cards/AlbumCard";
+import { ArtistCard } from "@/components/cards/ArtistCard";
+import { useUI } from "@/context/UIContext";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Plus, Upload, Play, Shuffle, Trash2, Music2 } from "lucide-react";
+import { resolveUrl } from "@/lib/api";
+
+const TABS = [
+  { id: "recent", label: "Recently Played" },
+  { id: "songs", label: "Songs" },
+  { id: "albums", label: "Albums" },
+  { id: "artists", label: "Artists" },
+  { id: "playlists", label: "Playlists" },
+  { id: "favorites", label: "Favorites" },
+];
+
+export default function Library() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") || "recent";
+  const { favorites, playlists, uploads, history, deleteUpload, toggleFavorite } = useData();
+  const { playCollection } = usePlayer();
+  const { openCreatePlaylist, openUpload } = useUI();
+  const [sort, setSort] = useState("added");
+  const navigate = useNavigate();
+
+  useEffect(() => { setSort("added"); }, [tab]);
+
+  const setTab = (t) => setParams({ tab: t });
+
+  const librarySongs = useMemo(() => {
+    const map = new Map();
+    uploads.forEach((s) => map.set(s.id, s));
+    favorites.forEach((s) => { if (!map.has(s.id)) map.set(s.id, s); });
+    return Array.from(map.values());
+  }, [uploads, favorites]);
+
+  const recentSongs = useMemo(() => {
+    const seen = new Set(); const out = [];
+    for (const h of history) { if (!seen.has(h.song.id)) { seen.add(h.song.id); out.push(h.song); } }
+    return out;
+  }, [history]);
+
+  const sortSongs = (songs) => {
+    const arr = [...songs];
+    if (sort === "title") arr.sort((a, b) => a.title.localeCompare(b.title));
+    else if (sort === "artist") arr.sort((a, b) => a.artist.localeCompare(b.artist));
+    return arr;
+  };
+
+  const albums = useMemo(() => {
+    const map = new Map();
+    librarySongs.forEach((s) => {
+      if (s.album && !map.has(s.album)) map.set(s.album, { name: s.album, artist: s.artist, coverUrl: s.coverUrl, songs: [] });
+      if (s.album) map.get(s.album).songs.push(s);
+    });
+    return Array.from(map.values());
+  }, [librarySongs]);
+
+  const artists = useMemo(() => {
+    const map = new Map();
+    librarySongs.forEach((s) => {
+      if (s.artist && !map.has(s.artist)) map.set(s.artist, { name: s.artist, coverUrl: s.coverUrl });
+    });
+    return Array.from(map.values());
+  }, [librarySongs]);
+
+  return (
+    <div data-testid="library-page" className="w-full">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">Your Library</h1>
+        <div className="flex gap-2">
+          <Button onClick={openUpload} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-upload"><Upload size={16} /> Upload</Button>
+          <Button onClick={openCreatePlaylist} className="rounded-full gap-2 bg-primary hover:bg-primary/90" data-testid="library-create-playlist"><Plus size={16} /> New Playlist</Button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-6 border-b border-border mb-6 overflow-x-auto scrollbar-hide">
+        {TABS.map((t) => (
+          <button key={t.id} onClick={() => setTab(t.id)} data-testid={`library-tab-${t.id}`}
+            className={`whitespace-nowrap py-3 text-sm font-medium border-b-2 transition-colors ${
+              tab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Sort control for song views */}
+      {["recent", "songs", "favorites"].includes(tab) && (
+        (() => {
+          const source = tab === "recent" ? recentSongs : tab === "favorites" ? favorites : librarySongs;
+          const list = tab === "recent" ? source : sortSongs(source);
+          return (
+            <div className="animate-fade-in">
+              {list.length > 0 && (
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex gap-2">
+                    <Button onClick={() => playCollection(list, 0, false)} className="rounded-full gap-2 bg-primary hover:bg-primary/90" data-testid="library-play-all"><Play size={16} className="fill-current" /> Play</Button>
+                    <Button onClick={() => playCollection(list, 0, true)} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-shuffle"><Shuffle size={16} /> Shuffle</Button>
+                  </div>
+                  {tab !== "recent" && (
+                    <Select value={sort} onValueChange={setSort}>
+                      <SelectTrigger className="w-40 rounded-full border-border" data-testid="library-sort"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="added">Recently Added</SelectItem>
+                        <SelectItem value="title">Title</SelectItem>
+                        <SelectItem value="artist">Artist</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              )}
+              <SongList
+                songs={list}
+                numbered
+                emptyText={tab === "favorites" ? "Songs you like will appear here" : tab === "recent" ? "Songs you play will appear here" : "Your songs will appear here"}
+                onRemove={tab === "songs" ? (s) => (s.source === "upload" ? deleteUpload(s.id) : toggleFavorite(s)) : tab === "favorites" ? (s) => toggleFavorite(s) : null}
+                removeLabel={tab === "favorites" ? "Remove from favorites" : "Remove"}
+                testid="library-songs"
+              />
+            </div>
+          );
+        })()
+      )}
+
+      {tab === "playlists" && (
+        <div className="animate-fade-in">
+          {playlists.length === 0 ? (
+            <EmptyState icon={Music2} text="No playlists yet" action="Create Playlist" onAction={openCreatePlaylist} />
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+              {playlists.map((pl) => <PlaylistCard key={pl.id} playlist={pl} testid={`library-playlist-${pl.id}`} />)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "albums" && (
+        <div className="animate-fade-in">
+          {albums.length === 0 ? <EmptyState icon={Music2} text="No albums in your library yet" /> : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+              {albums.map((al, i) => (
+                <div key={al.name} className="group w-full cursor-pointer" onClick={() => playCollection(al.songs, 0, false)} data-testid={`library-album-${i}`}>
+                  <div className="relative rounded-xl overflow-hidden aspect-square shadow-lg">
+                    <img src={resolveUrl(al.coverUrl)} alt={al.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  </div>
+                  <p className="mt-2 text-sm font-semibold truncate">{al.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">{al.artist}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "artists" && (
+        <div className="animate-fade-in">
+          {artists.length === 0 ? <EmptyState icon={Music2} text="No artists in your library yet" /> : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+              {artists.map((a, i) => <ArtistCard key={a.name} artist={a} testid={`library-artist-${i}`} onClick={() => navigate(`/search?q=${encodeURIComponent(a.name)}`)} />)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ icon: Icon, text, action, onAction }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-center">
+      <Icon size={44} className="text-muted-foreground mb-3" />
+      <p className="text-muted-foreground mb-4">{text}</p>
+      {action && <Button onClick={onAction} className="rounded-full bg-primary hover:bg-primary/90 gap-2"><Plus size={16} /> {action}</Button>}
+    </div>
+  );
+}

@@ -1,0 +1,103 @@
+import { useEffect } from "react";
+import "@/App.css";
+import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { ThemeProvider } from "next-themes";
+import { Toaster } from "sonner";
+
+import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { DataProvider, useData } from "@/context/DataContext";
+import { PlayerProvider, usePlayer } from "@/context/PlayerContext";
+import { UIProvider } from "@/context/UIContext";
+
+import { AppLayout } from "@/components/AppLayout";
+import Login from "@/pages/Login";
+import AuthCallback from "@/pages/AuthCallback";
+import Home from "@/pages/Home";
+import Search from "@/pages/Search";
+import Library from "@/pages/Library";
+import PlaylistView from "@/pages/PlaylistView";
+import Profile from "@/pages/Profile";
+import History from "@/pages/History";
+import Settings from "@/pages/Settings";
+import { AudioLines } from "lucide-react";
+
+function SettingsSync() {
+  const { settings } = useData();
+  const { setAutoplay } = usePlayer();
+  useEffect(() => {
+    if (settings) setAutoplay(settings.autoplay ?? true);
+  }, [settings, setAutoplay]);
+  return null;
+}
+
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+      <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center animate-pulse">
+        <AudioLines size={26} className="text-white" />
+      </div>
+    </div>
+  );
+}
+
+function RequireAuth({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <Navigate to="/" replace />;
+  return children;
+}
+
+function Shell() {
+  const { loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  return (
+    <UIProvider>
+      <DataProvider>
+        <PlayerProvider>
+          <SettingsSync />
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<Search />} />
+              <Route path="/library" element={<RequireAuth><Library /></RequireAuth>} />
+              <Route path="/playlist/:id" element={<RequireAuth><PlaylistView /></RequireAuth>} />
+              <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+              <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </PlayerProvider>
+      </DataProvider>
+    </UIProvider>
+  );
+}
+
+function AppRouter() {
+  const location = useLocation();
+  const hasSessionId = location.hash?.includes("session_id=") || new URLSearchParams(location.search).has("session_id");
+  if (hasSessionId) return <AuthCallback />;
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/*" element={<Shell />} />
+    </Routes>
+  );
+}
+
+function App() {
+  return (
+    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem storageKey="av_theme">
+      <div className="App">
+        <BrowserRouter>
+          <AuthProvider>
+            <AppRouter />
+          </AuthProvider>
+        </BrowserRouter>
+        <Toaster theme="dark" position="bottom-center" toastOptions={{ style: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", color: "hsl(var(--foreground))" } }} />
+      </div>
+    </ThemeProvider>
+  );
+}
+
+export default App;

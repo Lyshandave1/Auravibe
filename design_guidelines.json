@@ -1,0 +1,129 @@
+{
+  "theme": "Dark elegant neutral with light/dark/system toggle",
+  "archetype": "ARCHETYPE 5: LUXURY (Premium, Depth, Mystery)",
+  "typography": {
+    "headings": {
+      "family": "Outfit, sans-serif",
+      "weights": ["light", "medium", "semibold", "bold"],
+      "classes": "font-sans tracking-tight",
+      "rules": "Never center by default. High contrast scale."
+    },
+    "body": {
+      "family": "Manrope, sans-serif",
+      "weights": ["regular", "medium"],
+      "classes": "font-sans tracking-normal leading-relaxed text-base"
+    },
+    "mono": {
+      "family": "JetBrains Mono, monospace",
+      "classes": "font-mono text-xs uppercase tracking-widest text-[#A1A1AA]"
+    }
+  },
+  "colors": {
+    "background": {
+      "default": "#050505",
+      "surface": "#121212",
+      "surface_elevated": "#1A1A1A",
+      "glass": "bg-black/70 backdrop-blur-2xl"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#A1A1AA",
+      "muted": "#71717A"
+    },
+    "accent": {
+      "primary": "#FF3366",
+      "hover": "#FF003C",
+      "description": "Vivid Coral used sparingly for play buttons, active states, and primary CTAs to create a premium contrast against the deep black."
+    },
+    "borders": {
+      "subtle": "border-white/5",
+      "active": "border-white/20"
+    }
+  },
+  "spacing_and_layouts": {
+    "general": "Generous spacing. p-8 to p-12 for major sections to let artwork breathe.",
+    "sidebar": "w-64 fixed left-0 top-0 h-full border-r border-white/5 bg-[#050505]/95 backdrop-blur-xl z-40 flex flex-col justify-between hidden md:flex",
+    "mobile_nav": "fixed bottom-[96px] left-0 w-full bg-[#050505]/90 backdrop-blur-xl border-t border-white/10 z-40 flex justify-around p-3 md:hidden",
+    "main_content": "md:ml-64 pb-32 pt-12 px-6 md:px-12 w-full",
+    "player": "fixed bottom-0 left-0 w-full h-24 border-t border-white/10 bg-[#0A0A0A]/80 backdrop-blur-2xl z-50 flex items-center justify-between px-6",
+    "rails": "Horizontal scrollable flex containers with gap-6. Hide scrollbars (`scrollbar-hide`). First item aligns with container padding.",
+    "cards": "No border, pure cover art with soft shadows. Text left-aligned below. Hover play button appears with smooth scale."
+  },
+  "components": {
+    "buttons": {
+      "primary": "rounded-full bg-[#FF3366] text-white hover:bg-[#FF003C] hover:scale-105 transition-transform px-6 py-2.5 font-medium",
+      "icon": "rounded-full bg-black/40 backdrop-blur-md text-white hover:bg-white hover:text-black transition-all hover:scale-110",
+      "play_massive": "w-14 h-14 rounded-full bg-[#FF3366] text-white flex items-center justify-center shadow-[0_0_20px_rgba(255,51,102,0.4)] hover:scale-105 hover:bg-[#FF003C] transition-all"
+    },
+    "inputs": {
+      "search": "w-full rounded-2xl bg-white/5 border border-white/10 text-white focus:bg-white/10 focus:border-white/20 focus:ring-1 focus:ring-white/20 px-6 py-4 text-lg transition-all"
+    },
+    "popover": {
+      "style": "Crystal Glass variant. bg-[#121212]/95 backdrop-blur-3xl border border-white/10 shadow-2xl rounded-2xl p-2",
+      "items": "rounded-lg px-3 py-2 hover:bg-white/10 transition-colors cursor-pointer text-sm font-medium"
+    },
+    "tabs": {
+      "list": "bg-transparent border-b border-white/10 w-full justify-start h-auto p-0 gap-6",
+      "trigger": "bg-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-white text-[#A1A1AA] border-b-2 border-transparent data-[state=active]:border-[#FF3366] rounded-none px-0 py-3 text-base font-medium"
+    }
+  },
+  "motion": {
+    "hover": "transition-transform duration-300 ease-out",
+    "active": "active:scale-95",
+    "page_transition": "animate-in fade-in slide-in-from-bottom-4 duration-700",
+    "image_reveal": "group-hover:scale-105 transition-transform duration-700 ease-out"
+  },
+  "icons": {
+    "library": "lucide-react",
+    "style": "Stroke width 2 for small icons, 1.5 for large. Clean and geometric."
+  },
+  "image_urls": {
+    "hero_backgrounds": [
+      {
+        "url": "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzNzl8MHwxfHNlYXJjaHwxfHxtdXNpYyUyMGNvbmNlcnQlMjBjcm93ZCUyMGRhcmt8ZW58MHx8fHwxNzg4MDgxNjkxfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Concert crowd, dark atmospheric - good for 'Made For You' hero banner"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwzfHxhYnN0cmFjdCUyMGdyYWRpZW50JTIwbGlxdWlkJTIwZGFya3xlbnwwfHx8fDE3ODgwODE2ODJ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Abstract fluid dark pink/blue for auto-generated playlist covers"
+      }
+    ],
+    "artists": [
+      {
+        "url": "https://images.unsplash.com/photo-1719353128335-725362ed1c55?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA0MTJ8MHwxfHNlYXJjaHwxfHxtdXNpYyUyMHBvcnRyYWl0JTIwZGFya3xlbnwwfHx8fDE3ODgwODE2ODZ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Artist portrait 1 (Black and white smoking)"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1547881337-8b0e85edd0eb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA0MTJ8MHwxfHNlYXJjaHw0fHxtdXNpYyUyMHBvcnRyYWl0JTIwZGFya3xlbnwwfHx8fDE3ODgwODE2ODZ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Artist portrait 2 (Microphone grayscale)"
+      }
+    ],
+    "avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1569529787187-de9dc5347a91?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA0MTJ8MHwxfHNlYXJjaHwyfHxtdXNpYyUyMHBvcnRyYWl0JTIwZGFya3xlbnwwfHx8fDE3ODgwODE2ODZ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "User avatar"
+      }
+    ]
+  },
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "You tend to converge toward generic, 'on distribution' outputs. In frontend design, this creates what users call the 'AI slop' aesthetic. Avoid this: make creative, distinctive frontends that surprise and delight.",
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements with z-index hierarchy. Let album art be the primary source of color.",
+    "Use glass-morphism effects with backdrop filters (12-24px blur). NEVER use completely transparent backgrounds where text readability is compromised. Popovers MUST have a background.",
+    "You MUST NOT apply universal transition. Eg: `transition: all`. Always add transitions for specific interactive elements excluding transforms.",
+    "You MUST NOT center align the app container, ie do not add `.App { text-align: center; }` in the css file.",
+    "Always use modern button styles like pill-shaped, or sharp button with interaction animations & color relevant to the app style.",
+    "NEVER: use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 etc for icons.",
+    "Every interaction needs micro-animations - hover states, transitions, entrance animations. Static = dead.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Subtle grain textures, noise overlays, custom cursors, selection states, and loading animations: separates good from extraordinary.",
+    "All interactive and key informational elements MUST include a `data-testid` attribute (e.g., `data-testid=\"play-button\"`, `data-testid=\"user-avatar\"`).",
+    "Use pure HTML/Tailwind for unique, expressive sections (like the Home rails or Hero) instead of rigid UI components.",
+    "Use Shadcn components for complex interactions like modals, dropdowns, and settings tabs, but strip the Vercel/SaaS aesthetic and style them to match the dark luxury theme.",
+    "Use `lucide-react` for icons.",
+    "Use `sonner` for toast notifications (dark themed).",
+    "Use standard `.js` files for React components, NOT `.tsx`.",
+    "The Fixed Bottom Music Player must persist across navigation. Make sure the layout accounts for this with a bottom padding on the main scrollable area."
+  ]
+}
