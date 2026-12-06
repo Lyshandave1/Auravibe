@@ -20,6 +20,8 @@ import PlaylistView from "@/pages/PlaylistView";
 import Profile from "@/pages/Profile";
 import History from "@/pages/History";
 import Settings from "@/pages/Settings";
+import ArtistProfile from "@/pages/ArtistProfile";
+import SectionView from "@/pages/SectionView";
 import { AudioLines } from "lucide-react";
 
 function SettingsSync() {
@@ -60,15 +62,17 @@ function Shell() {
             <Routes>
               <Route element={<AppLayout />}>
                 <Route path="/" element={<Home />} />
-              <Route path="/search" element={<Search />} />
-              <Route path="/library" element={<RequireAuth><Library /></RequireAuth>} />
-              <Route path="/playlist/:id" element={<RequireAuth><PlaylistView /></RequireAuth>} />
-              <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
-              <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+                <Route path="/search" element={<Search />} />
+                <Route path="/artist/:name" element={<ArtistProfile />} />
+                <Route path="/section/:type" element={<SectionView />} />
+                <Route path="/library" element={<RequireAuth><Library /></RequireAuth>} />
+                <Route path="/playlist/:id" element={<RequireAuth><PlaylistView /></RequireAuth>} />
+                <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+                <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
         </PlayerProvider>
       </DataProvider>
     </UIProvider>

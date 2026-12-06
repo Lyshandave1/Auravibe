@@ -7,7 +7,7 @@ const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w
 export function MixCard({ mix, testid = "mix-card" }) {
   const { playCollection } = usePlayer();
   return (
-    <div className="group w-[200px] shrink-0 select-none cursor-pointer" data-testid={testid}
+    <div className="group w-full select-none cursor-pointer" data-testid={testid}
       onClick={() => playCollection(mix.songs, 0, false)}>
       <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated">
         <img

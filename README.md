@@ -41,19 +41,31 @@
 
 ## 🚀 Quick Start
 
-### 1. Prerequisites
+### ⚡ One-Command Start (Windows)
+Run all 3 services (MongoDB, Backend, and Frontend) with a single command:
+```powershell
+cd c:\Users\Dave\Documents\Projects\AuraVibe
+.\start.bat
+```
+*Or simply double-click **`start.bat`** in Windows Explorer.*
+
+---
+
+### 🛠️ Manual Setup
+
+#### 1. Prerequisites
 - **Node.js**: v18+ and `npm`
 - **Python**: 3.10+
-- **MongoDB**: Running locally at `mongodb://localhost:27017`
+- **MongoDB**: Running locally at `mongodb://localhost:27017` (or `docker start auravibe-mongo`)
 
-### 2. Backend Setup
+#### 2. Backend Setup
 ```bash
 cd backend
 python -m pip install -r requirements.txt
 python -m uvicorn server:app --host 0.0.0.0 --port 5000 --reload
 ```
 
-### 3. Frontend Setup
+#### 3. Frontend Setup
 ```bash
 cd frontend
 npm install
@@ -100,3 +112,5 @@ AuraVibe/
 
 ## 📜 License
 This project is licensed under the MIT License.
+
+

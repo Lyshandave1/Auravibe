@@ -11,7 +11,7 @@ import { useUI } from "@/context/UIContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Plus, Upload, Play, Shuffle, Trash2, Music2 } from "lucide-react";
-import { resolveUrl } from "@/lib/api";
+import { api, resolveUrl } from "@/lib/api";
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
@@ -22,6 +22,15 @@ export default function Library() {
   const { t } = useLanguage();
   const [sort, setSort] = useState("added");
   const navigate = useNavigate();
+
+  // Cache for real artist covers
+  const [artistCovers, setArtistCovers] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("av_artist_covers_cache") || "{}");
+    } catch {
+      return {};
+    }
+  });
 
   const TABS = [
     { id: "recent", label: t("library_recently_played", "Recently Played") },
@@ -67,11 +76,82 @@ export default function Library() {
 
   const artists = useMemo(() => {
     const map = new Map();
+    // 1. Artists from library songs (uploads + favorites)
     librarySongs.forEach((s) => {
-      if (s.artist && !map.has(s.artist)) map.set(s.artist, { name: s.artist, coverUrl: s.coverUrl });
+      const key = s.artist?.toLowerCase().trim();
+      if (key && !map.has(key)) {
+        map.set(key, { name: s.artist, coverUrl: s.coverUrl });
+      }
     });
+
+    // 2. Explicitly Followed Artists (with dynamic cached covers)
+    try {
+      const followed = JSON.parse(localStorage.getItem("av_followed_artists") || "[]");
+      followed.forEach((artName) => {
+        const key = artName?.toLowerCase().trim();
+        if (key && !map.has(key)) {
+          const cover = artistCovers[key] || "";
+          map.set(key, {
+            name: artName,
+            coverUrl: cover || `https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80`,
+          });
+        }
+      });
+    } catch {}
     return Array.from(map.values());
-  }, [librarySongs]);
+  }, [librarySongs, artistCovers]);
+
+  // Dynamically resolve and cache real artist photos/covers
+  useEffect(() => {
+    if (tab !== "artists" || artists.length === 0) return;
+
+    const missing = artists.filter((a) => {
+      const key = a.name.toLowerCase().trim();
+      const currentCover = a.coverUrl || "";
+      return !artistCovers[key] && currentCover.includes("unsplash.com/photo-1511671782779");
+    });
+
+    if (missing.length === 0) return;
+
+    let mounted = true;
+    Promise.all(
+      missing.map(async (art) => {
+        try {
+          const res = await api.get("/music/search", { params: { q: art.name, limit: 10 } });
+          const songs = res.data?.songs || [];
+          const matched = songs.find(
+            (s) => s.artist?.toLowerCase().includes(art.name.toLowerCase()) || art.name.toLowerCase().includes(s.artist?.toLowerCase())
+          ) || songs[0];
+
+          if (matched && matched.coverUrl) {
+            return { key: art.name.toLowerCase().trim(), coverUrl: matched.coverUrl };
+          }
+        } catch {}
+        return null;
+      })
+    ).then((results) => {
+      if (!mounted) return;
+      const updates = {};
+      results.forEach((r) => {
+        if (r && r.key && r.coverUrl) {
+          updates[r.key] = r.coverUrl;
+        }
+      });
+      if (Object.keys(updates).length > 0) {
+        setArtistCovers((prev) => {
+          const next = { ...prev, ...updates };
+          try {
+            localStorage.setItem("av_artist_covers_cache", JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [tab, artists, artistCovers]);
 
   return (
     <div data-testid="library-page" className="w-full">
@@ -174,7 +254,7 @@ export default function Library() {
         <div className="animate-fade-in">
           {artists.length === 0 ? <EmptyState icon={Music2} text="No artists in your library yet" /> : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-              {artists.map((a, i) => <ArtistCard key={a.name} artist={a} testid={`library-artist-${i}`} onClick={() => navigate(`/search?q=${encodeURIComponent(a.name)}`)} />)}
+              {artists.map((a, i) => <ArtistCard key={a.name} artist={a} testid={`library-artist-${i}`} onClick={() => navigate(`/artist/${encodeURIComponent(a.name)}`)} />)}
             </div>
           )}
         </div>

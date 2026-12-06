@@ -246,83 +246,117 @@ def normalize_track(t: dict) -> Optional[dict]:
     }
 
 
-async def itunes_search(term: str, limit: int = 25, entity: str = "song"):
-    params = {"term": term, "media": "music", "entity": entity, "limit": limit}
+import unicodedata
+
+def clean_search_term(s: str) -> str:
+    if not s:
+        return ""
+    # Normalize unicode accents (e.g. DENȲ -> DENY)
+    norm = unicodedata.normalize("NFD", s)
+    stripped = "".join(c for c in norm if unicodedata.category(c) != "Mn")
+    return stripped.strip()
+
+_search_cache = {}
+
+def normalize_deezer_track(t: dict) -> Optional[dict]:
+    if not t.get("preview") or not t.get("title"):
+        return None
+    cover = t.get("album", {}).get("cover_xl") or t.get("album", {}).get("cover_big") or t.get("album", {}).get("cover_medium") or ""
+    return {
+        "id": f"dz_{t.get('id')}",
+        "title": t.get("title_short") or t.get("title"),
+        "artist": t.get("artist", {}).get("name", "Unknown"),
+        "album": t.get("album", {}).get("title", ""),
+        "coverUrl": cover,
+        "audioUrl": t.get("preview"),
+        "duration": t.get("duration", 0),
+        "genre": "Pop",
+        "source": "deezer",
+    }
+
+
+async def deezer_search(term: str, limit: int = 50) -> List[dict]:
     try:
-        async with httpx.AsyncClient(timeout=15) as ac:
-            r = await ac.get("https://itunes.apple.com/search", params=params)
-        if r.status_code != 200:
-            return []
-        results = r.json().get("results", [])
-        songs = [normalize_track(t) for t in results]
-        return [s for s in songs if s]
+        async with httpx.AsyncClient(timeout=10) as ac:
+            r = await ac.get("https://api.deezer.com/search", params={"q": term, "limit": limit})
+            if r.status_code == 200:
+                data = r.json().get("data", [])
+                tracks = [normalize_deezer_track(t) for t in data]
+                return [t for t in tracks if t is not None]
+    except Exception as e:
+        logger.warning(f"Deezer search error for '{term}': {e}")
+    return []
+
+
+async def itunes_search(term: str, limit: int = 50, entity: str = "song"):
+    clean_term = clean_search_term(term) or term
+    try:
+        async with httpx.AsyncClient(timeout=8, headers={"User-Agent": "AuraVibe/1.0"}) as ac:
+            r = await ac.get(
+                "https://itunes.apple.com/search",
+                params={"term": clean_term, "country": "PH", "media": "music", "entity": entity, "limit": limit},
+            )
+            if r.status_code == 200:
+                results = r.json().get("results", [])
+                tracks = [normalize_track(t) for t in results]
+                valid = [t for t in tracks if t is not None]
+                if valid:
+                    return valid[:limit]
     except Exception as e:
         logger.warning(f"iTunes search failed for '{term}': {e}")
-        return []
+
+    # Fallback to Deezer when iTunes is unavailable / rate-limited
+    return await deezer_search(term, limit)
 
 
 @api_router.get("/music/search")
 async def music_search(q: str = Query(...), limit: int = 50):
-    if not q.strip():
+    clean_q = q.strip()
+    if not clean_q:
         return {"songs": [], "artists": [], "albums": []}
-    
-    # Run parallel searches: songs and direct music artists
-    songs_task = itunes_search(q, limit=limit, entity="song")
-    
-    async def fetch_itunes_artists(term: str):
-        try:
-            async with httpx.AsyncClient(timeout=15) as ac:
-                r = await ac.get("https://itunes.apple.com/search", params={"term": term, "media": "music", "entity": "musicArtist", "limit": 25})
-            if r.status_code == 200:
-                return r.json().get("results", [])
-        except Exception:
-            pass
-        return []
 
-    songs, direct_artists = await asyncio.gather(songs_task, fetch_itunes_artists(q))
+    cache_key = clean_q.lower()
+    if cache_key in _search_cache:
+        return _search_cache[cache_key]
+
+    # Fetch songs (iTunes with Deezer fallback)
+    songs = await itunes_search(clean_q, limit=limit, entity="song")
     
     seen_artists, artists = set(), []
     seen_albums, albums = set(), []
 
-    # 1. First populate from direct artist search matches
-    for da in direct_artists:
-        aname = da.get("artistName")
-        if aname and aname not in seen_artists:
-            seen_artists.add(aname)
-            artists.append({
-                "name": aname,
-                "coverUrl": f"https://ui-avatars.com/api/?name={aname.replace(' ', '+')}&background=ff3366&color=fff&size=512",
-                "genre": da.get("primaryGenreName", "Artist"),
-            })
-
-    # 2. Populate and enrich with actual cover artwork from song results
+    # 1. Populate artists from songs with real high-def album art
     for s in songs:
         aname = s.get("artist")
-        if aname and aname not in seen_artists:
-            seen_artists.add(aname)
+        if aname and aname.lower() not in seen_artists:
+            seen_artists.add(aname.lower())
+            cover = s.get("coverUrl", "")
             artists.append({
                 "name": aname,
-                "coverUrl": s.get("coverUrl", ""),
-                "genre": s.get("genre", ""),
+                "coverUrl": cover,
+                "image": cover,
+                "picture": cover,
+                "genre": s.get("genre", "Music"),
             })
-        elif aname:
-            # Upgrade placeholder with real artwork if available
-            for a in artists:
-                if a["name"] == aname and "ui-avatars" in a["coverUrl"] and s.get("coverUrl"):
-                    a["coverUrl"] = s["coverUrl"]
-                    a["genre"] = s.get("genre", a["genre"])
 
-        akey = (s.get("album"), s.get("artist"))
-        if s.get("album") and akey not in seen_albums:
-            seen_albums.add(akey)
+    # 2. Populate albums
+    for s in songs:
+        album_name = s.get("album")
+        if album_name and album_name.lower() not in seen_albums:
+            seen_albums.add(album_name.lower())
             albums.append({
-                "name": s["album"],
-                "artist": s["artist"],
-                "coverUrl": s["coverUrl"],
-                "genre": s["genre"],
+                "name": album_name,
+                "title": album_name,
+                "artist": s.get("artist"),
+                "coverUrl": s.get("coverUrl"),
+                "genre": s.get("genre", "Music"),
             })
 
-    return {"songs": songs, "artists": artists[:24], "albums": albums[:24]}
+    result = {"songs": songs, "artists": artists[:24], "albums": albums[:24]}
+    if len(_search_cache) > 200:
+        _search_cache.clear()
+    _search_cache[cache_key] = result
+    return result
 
 
 @api_router.get("/music/genre/{genre}")
@@ -363,6 +397,38 @@ async def music_feed():
     }
     _feed_cache["ts"] = now
     return _feed_cache["data"]
+
+
+# ---------------- Browse Categories ----------------
+_categories_cache = {"data": None, "ts": 0}
+
+CATEGORY_DEFS = [
+    {"name": "Apple Music Radio", "color": "from-rose-600 via-red-600 to-amber-600"},
+    {"name": "Pop", "color": "from-pink-500 via-rose-500 to-purple-600"},
+    {"name": "Original Pilipino Music", "color": "from-amber-500 via-orange-600 to-red-600"},
+    {"name": "Alternative", "color": "from-emerald-600 via-teal-600 to-cyan-700"},
+    {"name": "Hip-Hop/Rap", "color": "from-orange-600 via-red-700 to-rose-900"},
+    {"name": "R&B", "color": "from-purple-600 via-indigo-700 to-blue-800"},
+    {"name": "Rock", "color": "from-red-700 via-stone-800 to-zinc-900"},
+    {"name": "Film, TV & Stage", "color": "from-blue-600 via-indigo-800 to-violet-950"},
+    {"name": "Charts", "color": "from-cyan-600 via-blue-700 to-indigo-800"},
+    {"name": "Sing", "color": "from-yellow-500 via-amber-600 to-red-600"},
+    {"name": "Spatial Audio", "color": "from-slate-700 via-zinc-800 to-stone-900"},
+    {"name": "Apple Music Live", "color": "from-violet-600 via-purple-700 to-fuchsia-800"},
+    {"name": "Love", "color": "from-rose-500 via-pink-600 to-red-700"},
+    {"name": "Party", "color": "from-fuchsia-600 via-pink-600 to-orange-500"},
+    {"name": "Chill & Acoustic", "color": "from-teal-600 via-emerald-700 to-green-800"},
+    {"name": "EDM & Dance", "color": "from-cyan-500 via-blue-600 to-purple-700"},
+    {"name": "K-Pop", "color": "from-pink-600 via-fuchsia-600 to-purple-700"},
+    {"name": "Indie Hits", "color": "from-amber-600 via-yellow-600 to-lime-700"},
+    {"name": "Jazz & Blues", "color": "from-amber-800 via-orange-900 to-zinc-900"},
+    {"name": "Workout & Energy", "color": "from-red-600 via-orange-600 to-amber-700"},
+]
+
+
+@api_router.get("/music/categories")
+async def get_browse_categories():
+    return CATEGORY_DEFS
 
 
 # ---------------- Favorites ----------------

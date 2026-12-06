@@ -174,11 +174,17 @@ export function PlayerProvider({ children }) {
     if (p && p.catch) p.catch(() => { handleTrackFailure(song, "Track unavailable, skipping"); });
   }, [handleTrackFailure]);
 
+  const activePlayIdRef = useRef(0);
+
   const playViaYT = useCallback(async (song) => {
+    const playId = ++activePlayIdRef.current;
     setError(false); setLoading(true); setProgress(0); setDuration(0);
     try { audioRef.current && audioRef.current.pause(); } catch { /* noop */ }
     
     const ids = await fetchYtIds(song);
+    // If user already clicked next again while fetching, ignore this stale response
+    if (activePlayIdRef.current !== playId) return;
+
     if (!ids || !ids.length) {
       if (song.audioUrl) { playViaAudio(song); return; }
       handleTrackFailure(song, null);
@@ -268,16 +274,32 @@ export function PlayerProvider({ children }) {
       }
       try {
         const st = yt.getPlayerState();
-        if (st === 1) yt.pauseVideo();
-        else if (st === 2) yt.playVideo();
-        else loadAndPlay(currentSong);
+        if (st === 1) {
+          setIsPlaying(false);
+          yt.pauseVideo();
+        } else if (st === 2 || st === 5 || st === -1) {
+          setIsPlaying(true);
+          yt.playVideo();
+        } else {
+          loadAndPlay(currentSong);
+        }
       } catch {
         loadAndPlay(currentSong);
       }
     } else {
       const audio = audioRef.current;
-      if (!audio || !audio.src) loadAndPlay(currentSong);
-      else if (audio.paused) audio.play().catch(() => setError(true)); else audio.pause();
+      if (!audio || !audio.src) {
+        loadAndPlay(currentSong);
+      } else if (audio.paused) {
+        setIsPlaying(true);
+        audio.play().catch(() => {
+          setIsPlaying(false);
+          setError(true);
+        });
+      } else {
+        setIsPlaying(false);
+        audio.pause();
+      }
     }
   }, [user, promptSignIn, currentSong, loadAndPlay]);
 
@@ -289,10 +311,14 @@ export function PlayerProvider({ children }) {
 
   const next = useCallback((auto = false) => {
     setCurrentIndex((idx) => {
+      if (!queue.length) return idx;
       let n = idx + 1;
       if (n >= queue.length) {
-        if (repeatRef.current === "all") n = 0;
-        else { if (auto) setIsPlaying(false); return idx; }
+        if (auto && repeatRef.current !== "all") {
+          setIsPlaying(false);
+          return idx;
+        }
+        n = 0; // Seamlessly loop to start on manual next
       }
       loadAndPlay(queue[n]);
       return n;
@@ -311,8 +337,9 @@ export function PlayerProvider({ children }) {
       return;
     }
     setCurrentIndex((idx) => {
-      const p = idx - 1;
-      if (p < 0) return idx;
+      if (!queue.length) return idx;
+      let p = idx - 1;
+      if (p < 0) p = queue.length - 1; // Seamlessly wrap to last song
       loadAndPlay(queue[p]);
       return p;
     });

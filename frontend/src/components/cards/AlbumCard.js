@@ -19,7 +19,7 @@ export function AlbumCard({ song, list = null, index = null, testid = "album-car
   };
 
   return (
-    <div className="group w-[168px] shrink-0 select-none" data-testid={testid}>
+    <div className="group w-full select-none" data-testid={testid}>
       <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated">
         <img
           src={resolveUrl(song.coverUrl) || FALLBACK}

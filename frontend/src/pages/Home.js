@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
-import { api } from "@/lib/api";
+import { useNavigate } from "react-router-dom";
+import { api, resolveUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
@@ -7,17 +8,58 @@ import { useLanguage } from "@/context/LanguageContext";
 import { Rail } from "@/components/Rail";
 import { AlbumCard } from "@/components/cards/AlbumCard";
 import { MixCard } from "@/components/cards/MixCard";
-import { greeting } from "@/lib/format";
-import { Play, Loader2 } from "lucide-react";
-import { resolveUrl } from "@/lib/api";
+import { Play, Loader2, ArrowRight } from "lucide-react";
+import { TopArtistsWidget } from "@/components/widgets/TopArtistsWidget";
+import { GenresWidget } from "@/components/widgets/GenresWidget";
 
 let memoryFeed = null;
+
+// Curated high-resolution featured artist slides matching top music trends
+const FEATURED_HERO_SLIDES = [
+  {
+    id: "hero_juan_karlos",
+    tag: "FEATURED ARTIST",
+    title: "New Music Lives Here",
+    artistCallout: "Still Here — juan karlos",
+    description: "Pick up where you left off, or discover something new on AuraVibe.",
+    searchTerm: "juan karlos",
+    cover: "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=1200&q=85",
+  },
+  {
+    id: "hero_bruno_mars",
+    tag: "GLOBAL SPOTLIGHT",
+    title: "Feel-Good Rhythms",
+    artistCallout: "24K Magic — Bruno Mars",
+    description: "Experience the chart-topping funk, pop and soul hits from Bruno Mars.",
+    searchTerm: "Bruno Mars",
+    cover: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=85",
+  },
+  {
+    id: "hero_the_weeknd",
+    tag: "LATE NIGHT VIBES",
+    title: "After Hours & Beyond",
+    artistCallout: "Blinding Lights — The Weeknd",
+    description: "Immerse yourself in cinematic synthwave, moody pop, and dark R&B.",
+    searchTerm: "The Weeknd",
+    cover: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=1200&q=85",
+  },
+  {
+    id: "hero_billie_eilish",
+    tag: "TRENDING NOW",
+    title: "Hit Me Hard and Soft",
+    artistCallout: "Birds of a Feather — Billie Eilish",
+    description: "Dive into ethereal vocals, deep basslines, and intimate storytelling.",
+    searchTerm: "Billie Eilish",
+    cover: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=1200&q=85",
+  },
+];
 
 export default function Home() {
   const { user } = useAuth();
   const { history } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
+  const navigate = useNavigate();
   const [feed, setFeed] = useState(() => {
     if (memoryFeed) return memoryFeed;
     try {
@@ -64,130 +106,193 @@ export default function Home() {
     if (sorted.length === 0) return null;
     return {
       id: "personal_heavy_rotation",
+      tag: "🔥 YOUR HEAVY ROTATION",
       title: `${user?.name?.split(" ")[0] || "Your"} Heavy Rotation`,
-      description: `Your most played favorite tracks • ${sorted.length} songs`,
-      cover: sorted[0]?.coverUrl || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=900&q=80",
+      artistCallout: "Most Played Hits",
+      description: `Your top played tracks on repeat • ${sorted.length} songs`,
+      cover: sorted[0]?.coverUrl || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=85",
       songs: sorted,
       isPersonal: true,
     };
   }, [history, user]);
 
-  // Also rotate artwork across the top heavy rotation songs
-  const [artIdx, setArtIdx] = useState(0);
-  const rawMixes = feed?.mixes || [];
-  const mixes = userHeavyRotation ? [userHeavyRotation, ...rawMixes] : rawMixes;
   const [featuredIdx, setFeaturedIdx] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
 
-  // Auto-rotate mixes and album covers every 4.5 seconds
-  useEffect(() => {
-    if (isHovered || mixes.length <= 1) return;
-    const interval = setInterval(() => {
-      setFeaturedIdx((prev) => (prev + 1) % Math.min(mixes.length, 6));
-      setArtIdx((prev) => prev + 1);
-    }, 4500);
-    return () => clearInterval(interval);
-  }, [mixes.length, isHovered]);
-
-  const rawFeatured = mixes[featuredIdx] || mixes[0];
-  const featured = useMemo(() => {
-    if (!rawFeatured) return null;
-    if (rawFeatured.isPersonal && rawFeatured.songs?.length > 1) {
-      const currentSongArt = rawFeatured.songs[artIdx % rawFeatured.songs.length];
-      return {
-        ...rawFeatured,
-        cover: currentSongArt?.coverUrl || rawFeatured.cover,
-      };
+  // Combine hero slides with personal heavy rotation if available
+  const heroSlides = useMemo(() => {
+    if (userHeavyRotation) {
+      return [userHeavyRotation, ...FEATURED_HERO_SLIDES.slice(0, 3)];
     }
-    return rawFeatured;
-  }, [rawFeatured, artIdx]);
+    return FEATURED_HERO_SLIDES;
+  }, [userHeavyRotation]);
+
+  // Auto-rotate hero slides every 5.5 seconds
+  useEffect(() => {
+    if (isHovered || heroSlides.length <= 1) return;
+    const interval = setInterval(() => {
+      setFeaturedIdx((prev) => (prev + 1) % heroSlides.length);
+    }, 5500);
+    return () => clearInterval(interval);
+  }, [heroSlides.length, isHovered]);
+
+  const currentHero = heroSlides[featuredIdx] || heroSlides[0];
+
+  const handleHeroPlay = async (slide) => {
+    if (slide.songs && slide.songs.length > 0) {
+      playCollection(slide.songs, 0, false);
+      return;
+    }
+    // If slide has search term (e.g. Bruno Mars), fetch and play their songs
+    try {
+      const res = await api.get("/music/search", { params: { q: slide.searchTerm || slide.title } });
+      if (res.data?.songs?.length > 0) {
+        playCollection(res.data.songs, 0, false);
+      } else if (feed?.popular?.length > 0) {
+        playCollection(feed.popular, 0, false);
+      }
+    } catch {
+      if (feed?.popular?.length > 0) playCollection(feed.popular, 0, false);
+    }
+  };
 
   if (loading) {
     return <div className="flex items-center justify-center py-40"><Loader2 className="animate-spin text-primary" size={32} /></div>;
   }
 
   return (
-    <div data-testid="home-page">
-      {/* Hero */}
-      <div className="mb-10">
-        <p className="text-sm font-mono uppercase tracking-widest text-muted-foreground">{greeting()}</p>
-        <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight mt-2">
-          {user?.name?.split(" ")[0] || t("welcome", "Welcome")}
-        </h1>
-        <p className="text-muted-foreground mt-2 text-base md:text-lg">Pick up where you left off, or discover something new.</p>
+    <div data-testid="home-page" className="w-full">
+      {/* 2-Column Grid for Home View: Main content on left, Widgets on right */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_310px] 2xl:grid-cols-[1fr_340px] gap-8 items-start">
+        
+        {/* Left / Center Main Column */}
+        <div className="min-w-0 space-y-10">
+          {/* Featured Hero Banner */}
+          {currentHero && (
+            <div 
+              className="relative rounded-3xl overflow-hidden min-h-[300px] md:h-[340px] bg-gradient-to-r from-[#1c1218] via-[#121217] to-[#0c0c10] border border-border/60 shadow-lg group" 
+              data-testid="home-featured"
+              onMouseEnter={() => setIsHovered(true)}
+              onMouseLeave={() => setIsHovered(false)}
+            >
+              {/* Background Art with gradient blend */}
+              <img 
+                key={currentHero.id + currentHero.cover}
+                src={resolveUrl(currentHero.cover)} 
+                alt="" 
+                className="absolute right-0 top-0 bottom-0 w-full md:w-3/5 h-full object-cover object-center opacity-65 md:opacity-80 transition-all duration-1000 group-hover:scale-105 animate-fade-in" 
+              />
+              <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-background via-background/95 md:via-background/85 to-transparent z-1" />
+              
+              {/* Hero Content */}
+              <div className="relative z-10 h-full flex flex-col justify-between p-6 md:p-10">
+                <div>
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-primary">
+                    {currentHero.tag || "FEATURED"}
+                  </span>
+                  <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground mt-2 max-w-lg leading-[1.1]">
+                    {currentHero.title}
+                  </h1>
+                  {currentHero.artistCallout && (
+                    <p className="text-primary/90 font-mono text-xs font-semibold mt-2 tracking-wide">
+                      {currentHero.artistCallout}
+                    </p>
+                  )}
+                  <p className="text-muted-foreground mt-2 text-sm md:text-base max-w-md line-clamp-2">
+                    {currentHero.description}
+                  </p>
+                </div>
+
+                <div className="pt-6 space-y-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={() => handleHeroPlay(currentHero)}
+                      className="flex items-center gap-2.5 bg-primary text-primary-foreground font-semibold text-sm px-6 py-3 rounded-full shadow-[0_4px_16px_rgba(255,51,102,0.4)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                      data-testid="home-featured-play"
+                    >
+                      <Play size={16} className="fill-current" /> Play Now
+                    </button>
+
+                    <button
+                      onClick={() => navigate(currentHero.searchTerm ? `/search?q=${encodeURIComponent(currentHero.searchTerm)}` : "/search")}
+                      className="flex items-center gap-2 text-foreground font-medium text-sm px-5 py-3 rounded-full border border-border/80 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 hover:border-border transition-all cursor-pointer"
+                    >
+                      Browse All <ArrowRight size={14} />
+                    </button>
+                  </div>
+
+                  {/* Dot Indicators at the bottom */}
+                  {heroSlides.length > 1 && (
+                    <div className="flex items-center gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                      {heroSlides.map((_, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => setFeaturedIdx(idx)}
+                          className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                            idx === featuredIdx 
+                              ? "w-4 bg-primary" 
+                              : "w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/60"
+                          }`}
+                          aria-label={`Slide ${idx + 1}`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Recently Played */}
+          {recentSongs.length > 0 && (
+            <Rail title="Recently Played" seeAllHref="/library?tab=recent" testid="rail-recent">
+              {recentSongs.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`recent-card-${i}`} />)}
+            </Rail>
+          )}
+
+          {/* Made For You */}
+          {feed?.mixes?.length > 0 && (
+            <Rail title="Made For You" subtitle="Mixes tailored to your taste" seeAllHref="/search" testid="rail-mixes">
+              {feed.mixes.slice(0, 5).map((m) => <MixCard key={m.id} mix={m} testid={`mix-${m.id}`} />)}
+            </Rail>
+          )}
+
+          {/* Popular Right Now */}
+          {feed?.popular?.length > 0 && (
+            <Rail title="Popular Right Now" seeAllHref="/section/popular" testid="rail-popular">
+              {feed.popular.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.popular} index={i} testid={`popular-card-${i}`} />)}
+            </Rail>
+          )}
+
+          {/* Recommended */}
+          {feed?.recommended?.length > 0 && (
+            <Rail title="Recommended" seeAllHref="/section/recommended" testid="rail-recommended">
+              {feed.recommended.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.recommended} index={i} testid={`recommended-card-${i}`} />)}
+            </Rail>
+          )}
+
+          {/* Fresh Finds */}
+          {feed?.new_releases?.length > 0 && (
+            <Rail title="Fresh Finds" seeAllHref="/section/new" testid="rail-new">
+              {feed.new_releases.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.new_releases} index={i} testid={`new-card-${i}`} />)}
+            </Rail>
+          )}
+        </div>
+
+        {/* Right Sidebar Widgets (Top Artists & Genres) */}
+        <div className="space-y-6 hidden xl:block sticky top-6">
+          <TopArtistsWidget feed={feed} />
+          <GenresWidget feed={feed} />
+        </div>
+
       </div>
 
-      {featured && (
-        <div 
-          className="relative rounded-2xl overflow-hidden mb-12 h-56 md:h-72 group cursor-pointer" 
-          data-testid="home-featured"
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
-          onClick={() => playCollection(featured.songs, 0, false)}
-        >
-          <img 
-            key={featured.id + featured.cover}
-            src={resolveUrl(featured.cover)} 
-            alt="" 
-            className="absolute inset-0 w-full h-full object-cover transition-all duration-1000 group-hover:scale-105 animate-fade-in" 
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-black via-black/60 to-transparent" />
-          <div className="relative z-10 h-full flex flex-col justify-end p-8">
-            <div className="flex items-center gap-2">
-              <p className="text-xs font-mono uppercase tracking-widest text-primary font-semibold transition-colors">
-                {featured.isPersonal ? "🔥 YOUR HEAVY ROTATION" : t("featured_mix", "Featured Mix")}
-              </p>
-              {mixes.length > 1 && (
-                <div className="flex items-center gap-1.5 ml-2" onClick={(e) => e.stopPropagation()}>
-                  {mixes.slice(0, 6).map((_, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setFeaturedIdx(idx)}
-                      className={`h-1.5 rounded-full transition-all duration-300 ${idx === featuredIdx ? "w-6 bg-primary" : "w-1.5 bg-white/40 hover:bg-white/70"}`}
-                      aria-label={`Slide ${idx + 1}`}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-            <h2 className="font-display text-3xl md:text-4xl font-bold text-white mt-1 transition-all duration-500">{featured.title}</h2>
-            <p className="text-white/70 mt-1 max-w-md">{featured.description}</p>
-            <button className="mt-4 w-fit flex items-center gap-2 bg-primary text-white rounded-full px-6 py-2.5 font-medium hover:scale-105 transition-transform" data-testid="home-featured-play">
-              <Play size={18} className="fill-current" /> Play
-            </button>
-          </div>
-        </div>
-      )}
-
-      {recentSongs.length > 0 && (
-        <Rail title="Recently Played" testid="rail-recent">
-          {recentSongs.map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`recent-card-${i}`} />)}
-        </Rail>
-      )}
-
-      {feed?.mixes?.length > 0 && (
-        <Rail title="Made For You" subtitle="Mixes tailored to your taste" testid="rail-mixes">
-          {feed.mixes.map((m) => <MixCard key={m.id} mix={m} testid={`mix-${m.id}`} />)}
-        </Rail>
-      )}
-
-      {feed?.popular?.length > 0 && (
-        <Rail title="Popular Right Now" testid="rail-popular">
-          {feed.popular.map((s, i) => <AlbumCard key={s.id} song={s} list={feed.popular} index={i} testid={`popular-card-${i}`} />)}
-        </Rail>
-      )}
-
-      {feed?.recommended?.length > 0 && (
-        <Rail title="Recommended" testid="rail-recommended">
-          {feed.recommended.map((s, i) => <AlbumCard key={s.id} song={s} list={feed.recommended} index={i} testid={`recommended-card-${i}`} />)}
-        </Rail>
-      )}
-
-      {feed?.new_releases?.length > 0 && (
-        <Rail title="Fresh Finds" testid="rail-new">
-          {feed.new_releases.map((s, i) => <AlbumCard key={s.id} song={s} list={feed.new_releases} index={i} testid={`new-card-${i}`} />)}
-        </Rail>
-      )}
+      {/* Mobile/Tablet Fallback for Widgets when screen < xl */}
+      <div className="mt-12 space-y-8 block xl:hidden">
+        <TopArtistsWidget feed={feed} />
+        <GenresWidget feed={feed} />
+      </div>
     </div>
   );
 }
+

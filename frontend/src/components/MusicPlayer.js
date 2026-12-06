@@ -44,10 +44,10 @@ export function MusicPlayer() {
   return (
     <>
       <div
-        className="fixed bottom-3 md:bottom-4 left-0 right-0 md:left-60 z-50 px-3 md:px-6 pointer-events-none"
+        className="fixed bottom-3 md:bottom-4 left-0 right-0 z-50 px-3 md:px-6 pointer-events-none flex justify-center"
         data-testid="music-player"
       >
-        <div className="relative mx-auto max-w-[760px] h-[66px] rounded-[22px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_32px_rgba(0,0,0,0.15)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] px-3 md:px-4 pointer-events-auto overflow-hidden">
+        <div className="relative w-full max-w-[840px] h-[68px] rounded-[24px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
           <div className="md:hidden absolute inset-x-0 top-0">
             <Slider value={[progress]} max={dur} step={0.1} onValueChange={(v) => seek(v[0])} className="cursor-pointer" />
           </div>
@@ -106,7 +106,7 @@ export function MusicPlayer() {
                   className="w-10 h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:scale-105 transition-transform"
                   aria-label={isPlaying ? "Pause" : "Play"}
                 >
-                  {loading ? <Loader2 size={18} className="animate-spin text-[#ff4d70]" /> : isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-0.5" />}
+                  {isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-0.5" />}
                 </button>
                 <button onClick={() => next(false)} data-testid="player-next" disabled={!currentSong} className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground" aria-label="Next">
                   <SkipForward size={18} className="fill-current" />

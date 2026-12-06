@@ -28,11 +28,14 @@ export function Sidebar() {
   return (
     <aside className="w-60 fixed left-0 top-0 h-full border-r border-border bg-card/60 backdrop-blur-xl z-40 flex flex-col justify-between hidden md:flex" data-testid="sidebar">
       <div className="flex-1 overflow-y-auto scrollbar-hide">
-        <div className="px-5 pt-7 pb-6 flex items-center gap-2.5">
+        <div className="px-5 pt-7 pb-6 flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-[0_2px_12px_rgba(255,51,102,0.4)] shrink-0">
             <AudioLines size={20} className="text-primary-foreground" />
           </div>
-          <span className="font-display text-xl font-bold tracking-tight truncate">AuraVibe</span>
+          <div className="flex flex-col min-w-0">
+            <span className="font-display text-xl font-bold tracking-tight leading-tight truncate">AuraVibe</span>
+            <span className="text-[10px] text-muted-foreground font-mono tracking-tight whitespace-nowrap">Your Sound. Your Space.</span>
+          </div>
         </div>
 
         <nav className="px-3 space-y-1">
