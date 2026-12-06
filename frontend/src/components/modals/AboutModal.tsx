@@ -26,7 +26,7 @@ export function AboutModal() {
         <DialogHeader className="items-center text-center pb-2 pt-3">
           <LogoIcon size={68} className="mb-4" />
           <DialogTitle className="font-display text-2xl font-bold tracking-tight">
-            Music
+            Auravibe
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Version 1.0.0 • High-Fidelity Streaming

@@ -70,7 +70,8 @@ export function Logo({
       <LogoIcon size={c.icon} />
       <div className="flex flex-col min-w-0">
         <span className={`font-display font-bold leading-tight tracking-tight ${c.text}`}>
-          <span className="text-[#FF3366]">Music</span>
+          <span className="text-[#FF3366]">Aura</span>
+          <span className="text-foreground">vibe</span>
         </span>
         {showTagline && (
           <span

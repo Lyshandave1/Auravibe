@@ -45,7 +45,7 @@ export async function getOrCreateStripeCustomer(
   } else {
     const customer = await stripe.customers.create({
       email,
-      name: name || user?.name || "Music Listener",
+      name: name || user?.name || "Auravibe Listener",
       metadata: {
         userId,
       },

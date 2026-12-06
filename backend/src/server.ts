@@ -41,7 +41,7 @@ app.get("/", (req, res) => {
 // Health Check
 app.get(["/api", "/api/health"], (req, res) => {
   res.json({
-    name: "Music API",
+    name: "Auravibe API",
     status: "healthy",
     engine: "Node.js + Express + TypeScript + Drizzle ORM + PostgreSQL",
     frontend_url: "http://localhost:3000",
@@ -70,7 +70,7 @@ async function startServer() {
     await seedInitialData().catch((err) => console.warn("Seed warning:", err.message));
 
     app.listen(PORT, () => {
-      console.log(`🎵 Music Backend running on port ${PORT}`);
+      console.log(`🎵 Auravibe Backend running on port ${PORT}`);
       console.log(`📡 API Base: http://localhost:${PORT}/api`);
     });
   } catch (error) {

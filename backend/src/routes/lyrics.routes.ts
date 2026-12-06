@@ -106,7 +106,7 @@ export const ENGLISH_BASE_UI: Record<string, string> = {
   feedback_title: "Send Feedback",
   feedback_desc: "Tell us what you think",
   about_title: "About",
-  about_desc: "Music — Stream, discover and feel the rhythm",
+  about_desc: "Auravibe — Stream, discover and feel the rhythm",
   about_button: "View Details",
 };
 

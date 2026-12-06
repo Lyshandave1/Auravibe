@@ -86,7 +86,7 @@ async function verifyFirebaseIdToken(token: string): Promise<AuthUserData | null
     return {
       googleId: payload.sub || payload.user_id,
       email: payload.email,
-      name: payload.name || payload.email.split("@")[0] || "Music Listener",
+      name: payload.name || payload.email.split("@")[0] || "Auravibe Listener",
       picture: payload.picture || "",
       provider: "firebase",
     };
@@ -124,7 +124,7 @@ export async function verifyGoogleToken(idToken: string): Promise<AuthUserData> 
         return {
           googleId: payload.sub,
           email: payload.email,
-          name: payload.name || "Music Listener",
+          name: payload.name || "Auravibe Listener",
           picture: payload.picture || "",
           provider: "google",
         };
@@ -143,7 +143,7 @@ export async function verifyGoogleToken(idToken: string): Promise<AuthUserData> 
         return {
           googleId: payload.sub || `user_${Date.now()}`,
           email: payload.email,
-          name: payload.name || "Music Listener",
+          name: payload.name || "Auravibe Listener",
           picture: payload.picture || "",
           provider: "firebase",
         };

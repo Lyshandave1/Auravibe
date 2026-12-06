@@ -361,7 +361,7 @@ export default function Settings() {
                     <div>
                       <div className="flex items-center gap-2.5">
                         <h3 className="font-display text-xl font-bold text-foreground">
-                          Music PRO
+                          Auravibe PRO
                         </h3>
                         {subDetails?.cancelAtPeriodEnd ? (
                           <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25">
@@ -606,7 +606,7 @@ export default function Settings() {
           </Row>
           <Row
             title={t("about_title", "About")}
-            desc={t("about_desc", "Music — Stream, discover and feel the rhythm")}
+            desc={t("about_desc", "Auravibe — Stream, discover and feel the rhythm")}
           >
             <Button
               onClick={openAbout}

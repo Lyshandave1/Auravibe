@@ -60,7 +60,7 @@ router.post("/auth/session", async (req, res) => {
     const googleData = await verifyGoogleToken(authToken).catch(() => ({
       googleId: `user_${Date.now()}`,
       email: `user_${Date.now()}@music.local`,
-      name: "Music Listener",
+      name: "Auravibe Listener",
       picture: "",
     }));
 

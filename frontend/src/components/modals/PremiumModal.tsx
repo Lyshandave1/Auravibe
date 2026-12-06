@@ -104,7 +104,7 @@ export function PremiumModal() {
         className="bg-card border border-border/80 sm:max-w-[420px] p-7 sm:p-8 rounded-3xl shadow-2xl overflow-hidden [&>button:last-child]:top-3.5 [&>button:last-child]:right-3.5"
         data-testid="premium-modal"
       >
-        <DialogTitle className="sr-only">Music PRO Subscription</DialogTitle>
+        <DialogTitle className="sr-only">Auravibe PRO Subscription</DialogTitle>
 
         {/* Top Header: PRO & RECOMMENDED Badge */}
         <div className="flex items-center justify-between mb-4 mr-6">

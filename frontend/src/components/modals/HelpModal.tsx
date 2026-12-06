@@ -42,7 +42,7 @@ export function HelpModal() {
             {t("help_title", "Help & Support")}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Everything you need to get the most out of Music
+            Everything you need to get the most out of Auravibe
           </DialogDescription>
         </DialogHeader>
 

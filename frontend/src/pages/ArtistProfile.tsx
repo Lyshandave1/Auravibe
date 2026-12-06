@@ -275,7 +275,7 @@ export default function ArtistProfile() {
   };
 
   const shareArtist = () => {
-    const text = `Listen to ${artistName} on Music!`;
+    const text = `Listen to ${artistName} on Auravibe!`;
     const url = window.location.href;
     window.open(
       `https://twitter.com/intent/tweet?text=${encodeURIComponent(

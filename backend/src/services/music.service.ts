@@ -440,7 +440,7 @@ export async function getArtistDetails(name: string): Promise<any> {
   const songs = await searchItunes(name, 100);
   return {
     name,
-    bio: `${name} is one of the featured and trending artists on Music.`,
+    bio: `${name} is one of the featured and trending artists on Auravibe.`,
     image: songs[0]?.coverUrl || "",
     topTracks: songs,
     albums: [],

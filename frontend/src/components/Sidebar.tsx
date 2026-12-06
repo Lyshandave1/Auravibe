@@ -139,7 +139,7 @@ export function Sidebar() {
               <div className="p-3.5 mb-2 rounded-2xl bg-white/[0.04] dark:bg-white/[0.04] border border-white/[0.08] dark:border-white/[0.08]">
                 <div className="mb-1.5 flex items-center gap-1.5">
                   <span className="font-display font-bold text-sm tracking-tight text-primary">
-                    Music PRO
+                    Auravibe PRO
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground leading-snug mb-3">

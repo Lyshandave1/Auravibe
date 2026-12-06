@@ -179,8 +179,8 @@ export default function Home() {
         title: song.title,
         artistCallout: song.artist,
         description: song.album
-          ? `From the album "${song.album}" • Listen now on Music`
-          : `By ${song.artist} • Listen now on Music`,
+          ? `From the album "${song.album}" • Listen now on Auravibe`
+          : `By ${song.artist} • Listen now on Auravibe`,
         searchTerm: `${song.artist} ${song.title}`,
         cover: song.coverUrl,
         songs: [song, ...feed.popular.filter((s) => s.id !== song.id)],
