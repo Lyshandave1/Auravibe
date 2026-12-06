@@ -1,7 +1,7 @@
 import axios from "axios";
 import { db } from "../db/index.js";
 import { youtubeCache } from "../db/schema.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 function parseDurationText(text = ""): number {
   if (!text) return 0;
@@ -33,16 +33,87 @@ const YT_VERSION_KEYWORDS = [
   "stripped",
   "remix",
   "acoustic",
+  "unplugged",
   "live",
   "sped up",
   "slowed",
   "instrumental",
   "karaoke",
+  "minus one",
+  "backing track",
   "extended",
   "nightcore",
   "reverb",
   "8d",
+  "432hz",
+  "acapella",
+  "a cappella",
+  "vocals only",
+  "mr removed",
+  "reimagined",
+  "cover",
 ];
+
+const KARAOKE_CLONE_PATTERNS =
+  /\b(made popular by|originally performed by|as made famous by|in the style of|tribute to|party tyme|karaocraze|sing king|zoom karaoke|funbox|kb arrangements|funky groove|soul version|wedding processional|ringtone|parody|reaction|teaser|trailer)\b/i;
+
+const canonicalDurationMemory = new Map<string, number>();
+let legacyCachePurged = false;
+
+export async function resolveCanonicalTrackDuration(
+  title: string,
+  artist: string,
+  rawDuration = 0
+): Promise<number> {
+  const rounded = Math.round(rawDuration || 0);
+  if (rounded > 45) return rounded;
+  if (rounded > 0 && /\b(intro|interlude|outro|skit|short|jingle)\b/i.test(title)) {
+    return rounded;
+  }
+
+  const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
+  const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
+  const memKey = `${cleanArtist}|${cleanTitle}`.toLowerCase();
+  if (canonicalDurationMemory.has(memKey)) {
+    return canonicalDurationMemory.get(memKey)!;
+  }
+
+  try {
+    const res = await axios.get("https://itunes.apple.com/search", {
+      params: {
+        term: `${cleanArtist} ${cleanTitle}`,
+        country: "PH",
+        media: "music",
+        entity: "song",
+        limit: 6,
+      },
+      timeout: 2800,
+    });
+    const results: any[] = res.data?.results || [];
+    const normT = normalizeAlnum(cleanTitle);
+    const normA = normalizeAlnum(cleanArtist);
+    for (const item of results) {
+      const iTitle = normalizeAlnum(String(item.trackName || ""));
+      const iArtist = normalizeAlnum(String(item.artistName || ""));
+      const durSec = item.trackTimeMillis ? Math.round(Number(item.trackTimeMillis) / 1000) : 0;
+      if (
+        durSec > 45 &&
+        (iTitle === normT || iTitle.includes(normT)) &&
+        (iArtist.includes(normA) || normA.includes(iArtist))
+      ) {
+        canonicalDurationMemory.set(memKey, durSec);
+        return durSec;
+      }
+    }
+  } catch {}
+
+  return 0;
+}
+
+function hasKeywordInText(text: string, kw: string): boolean {
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`, "i").test(text);
+}
 
 function scoreCandidate(
   c: { videoId: string; title: string; channel: string; snippet: string; durationSec: number },
@@ -63,12 +134,52 @@ function scoreCandidate(
   const normChannel = normalizeAlnum(c.channel);
   const normSnippet = normalizeAlnum(c.snippet);
 
+  // 0. Universal Hard-Disqualifier for Karaoke, Tribute, Clone, and Altered Audio
+  if (
+    !KARAOKE_CLONE_PATTERNS.test(lowerReqTitle) &&
+    (KARAOKE_CLONE_PATTERNS.test(lowerTitle) ||
+      KARAOKE_CLONE_PATTERNS.test(lowerChannel) ||
+      KARAOKE_CLONE_PATTERNS.test(lowerSnippet))
+  ) {
+    return -9999;
+  }
+
+  // Hard-disqualify unrequested Live / Cozy Cove / Wish Bus performances
+  if (
+    !/\b(live|concert|cozy cove|wish)\b/i.test(lowerReqTitle) &&
+    (/\b(live|concert|cozy cove|wish 107|wish bus|letters and music)\b/i.test(lowerTitle) ||
+      /\blive\s+(at|in|from|performance|session|version)\b/i.test(lowerSnippet))
+  ) {
+    return -9999;
+  }
+
+  // Hard-disqualify unrequested Instrumental, Karaoke, Acoustic, Remix, Stripped, Sped Up, Slowed, Cover, etc.
+  // Checks title, channel, AND full snippet (catches "Kahit Kunwari INSTRUMENTAL" even without parentheses!)
+  for (const kw of YT_VERSION_KEYWORDS) {
+    const reqHas = hasKeywordInText(lowerReqTitle, kw);
+    const titleOrChanHas = hasKeywordInText(lowerTitle, kw) || hasKeywordInText(lowerChannel, kw);
+    const snippetHas =
+      kw === "live"
+        ? /\(\s*live\b|\blive\s+version\b/i.test(lowerSnippet)
+        : hasKeywordInText(lowerSnippet, kw);
+    const candHas = titleOrChanHas || snippetHas;
+
+    if (reqHas && candHas) {
+      score += 140;
+    } else if (!reqHas && candHas) {
+      return -9999; // Hard-disqualify unrequested alternate/instrumental/acoustic/cover versions
+    } else if (reqHas && !candHas) {
+      score -= 220;
+    }
+  }
+
   // 1. Strict title match (hard-disqualify unrelated songs even if on the same artist's Topic channel)
   const titleWords = normTargetTitle.split(/\s+/).filter((w) => w.length >= 2);
   const titleMatchCount = titleWords.filter((w) => normTitle.includes(w)).length;
   const exactNormTitleMatch =
     normTitle === normTargetTitle ||
     normTitle === `${normArtist} ${normTargetTitle}` ||
+    normTitle === `${normTargetTitle} ${normArtist}` ||
     normTitle.includes(normTargetTitle);
 
   if (exactNormTitleMatch) {
@@ -81,32 +192,63 @@ function scoreCandidate(
   ) {
     score += 20;
   } else {
-    return -9999; // Completely different song — never allow Topic/duration bonuses to rescue it
+    return -9999; // Completely different song
   }
 
-  // 2. Verify artist match (channel, title, or auto-generated distributor snippet)
+  // 2. Detect Official YouTube Music Auto-Generated Art Track ("Provided to YouTube by ...") & Topic Channels
+  const isProvidedMaster =
+    lowerSnippet.includes("provided to youtube by") ||
+    lowerSnippet.includes("auto-generated by youtube");
+  const isExplicitTopicChannel =
+    lowerChannel.endsWith("- topic") || lowerChannel.includes(" - topic");
+  const isTopicChannel = isExplicitTopicChannel || isProvidedMaster;
+
+  // Universal Topic Channel & "Provided to YouTube" Ownership Guard:
+  // If a video is an auto-generated "Provided to YouTube" track or on a "- Topic" channel,
+  // the channel owner and the primary artist right after the first "·" MUST match cleanArtist with word boundaries!
+  if (isTopicChannel) {
+    const topicOwner = normChannel.replace(/\s*topic.*$/, "").trim();
+    const isGenericTopic =
+      !topicOwner || topicOwner === "release" || topicOwner === "various artists";
+    if (!isGenericTopic) {
+      const ownerMatchesArtist =
+        hasKeywordInText(topicOwner, normArtist) ||
+        hasKeywordInText(normArtist, topicOwner);
+      if (!ownerMatchesArtist) {
+        return -9999; // Different artist's Topic channel (e.g. Zai, Akishi, Party Tyme)
+      }
+    }
+  }
+
+  if (isProvidedMaster && c.snippet.includes("·")) {
+    const dotParts = c.snippet.split("·").map((p) => p.trim());
+    if (dotParts.length >= 2) {
+      // Only inspect the primary artist segment (dotParts[1] and dotParts[2]), not composers at the end
+      const primaryPerformers = normalizeAlnum(dotParts.slice(1, 3).join(" "));
+      const performerMatch =
+        hasKeywordInText(primaryPerformers, normArtist) ||
+        hasKeywordInText(normArtist, primaryPerformers);
+      if (!performerMatch) {
+        return -9999; // Provided to YouTube track belongs to a different artist!
+      }
+    }
+  }
+
+  // 3. Verify artist match with strict word boundaries (so "adie" never matches "ladies" and "maki" never matches "making")
+  const cleanChannelOwner = normChannel.replace(/\s*topic.*$/, "").trim();
   const channelMatchesArtist =
-    normChannel.includes(normArtist) ||
-    normArtist.includes(normChannel.replace(/\s*topic$/, "").trim());
-  const titleMatchesArtist = normTitle.includes(normArtist);
-  const snippetMatchesArtist = normSnippet.includes(normArtist);
+    hasKeywordInText(normChannel, normArtist) ||
+    (cleanChannelOwner.length >= 2 && hasKeywordInText(normArtist, cleanChannelOwner));
+  const titleMatchesArtist = hasKeywordInText(normTitle, normArtist);
+  const snippetMatchesArtist = hasKeywordInText(normSnippet, normArtist);
   const hasArtistMatch = channelMatchesArtist || titleMatchesArtist || snippetMatchesArtist;
 
   if (!hasArtistMatch) {
     return -9999; // Unrelated artist/channel
   } else {
-    if (channelMatchesArtist) score += 80;
+    if (channelMatchesArtist) score += 85;
     if (titleMatchesArtist) score += 35;
   }
-
-  // 3. Detect Official YouTube Music Auto-Generated Art Track ("Provided to YouTube by ...")
-  const isProvidedMaster =
-    lowerSnippet.includes("provided to youtube by") ||
-    lowerSnippet.includes("auto-generated by youtube");
-  const isTopicChannel =
-    lowerChannel.endsWith("- topic") ||
-    lowerChannel.includes(" - topic") ||
-    isProvidedMaster;
 
   const isOfficialAudio =
     hasArtistMatch &&
@@ -118,7 +260,7 @@ function scoreCandidate(
     lowerTitle.includes("(lyrics)") ||
     lowerTitle.includes("[lyrics]");
   const isVerifiedLabel =
-    /universal music|sony music|warner music|viva records|star music|o\/c records|def jam|atlantic records|interscope|republic records|empire/i.test(
+    /universal music|sony music|warner music|viva records|star music|polyeast|o\/c records|ivory music|tarsier|flipmusic|def jam|atlantic records|interscope|republic records|empire/i.test(
       lowerChannel
     );
 
@@ -128,18 +270,18 @@ function scoreCandidate(
     score += 240;
   }
 
-  if (isOfficialAudio && channelMatchesArtist) {
-    score += 150;
+  if (isOfficialAudio && (channelMatchesArtist || isVerifiedLabel)) {
+    score += 160;
   } else if (isOfficialAudio) {
     score += 55;
   }
 
   if (isVerifiedLabel) {
-    score += 65;
+    score += 75;
   }
   if (isOfficialLyric) {
     // Lyric videos often have 1-3s title cards/outro fades; keep them behind pure studio Topic/Audio masters
-    score -= 45;
+    score -= 35;
   }
 
   // 4. Strict Duration Lock (critical so audio matches LRC timestamps down to the second)
@@ -154,9 +296,9 @@ function scoreCandidate(
     } else if (diff <= 5) {
       score -= 45;
     } else if (diff <= 12) {
-      score -= 140;
+      score -= 150;
     } else {
-      score -= Math.min(380, 150 + diff * 12); // Heavy penalty for trimmed uploads or long MV intros
+      score -= Math.min(450, 180 + diff * 14); // Heavy penalty for trimmed uploads or long MV intros
     }
   }
 
@@ -167,32 +309,14 @@ function scoreCandidate(
     lowerTitle.includes("official mv") ||
     lowerTitle.includes(" m/v")
   ) {
-    score -= 120;
+    score -= 130;
     if (
       expectedDuration > 0 &&
       c.durationSec > 0 &&
       Math.abs(c.durationSec - expectedDuration) > 2
     ) {
-      score -= 100;
+      score -= 120;
     }
-  }
-
-  // 6. Strict version qualifier matching (Stripped, Remix, Live, Acoustic, etc.)
-  for (const kw of YT_VERSION_KEYWORDS) {
-    const reqHas = lowerReqTitle.includes(kw);
-    const candHas = lowerTitle.includes(kw) || lowerSnippet.includes(`(${kw})`);
-    if (reqHas && candHas) {
-      score += 130;
-    } else if (!reqHas && candHas) {
-      score -= 260;
-    } else if (reqHas && !candHas) {
-      score -= 200;
-    }
-  }
-
-  // Penalize covers, reactions, parodies, teasers
-  if (/concert|cover|reaction|parody|teaser|trailer/i.test(lowerTitle)) {
-    score -= 260;
   }
 
   return score;
@@ -204,8 +328,14 @@ export async function resolveYoutubeVideos(
   duration = 0,
   refresh = false
 ): Promise<string[]> {
-  const durBucket = duration > 0 ? Math.round(duration) : 0;
-  const key = `v3:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  if (!legacyCachePurged) {
+    legacyCachePurged = true;
+    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v5:%'`).catch(() => {});
+  }
+
+  const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
+  const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
+  const key = `v5:${artist}|${title}|${durBucket}`.toLowerCase().trim();
 
   if (!refresh) {
     try {
@@ -220,8 +350,10 @@ export async function resolveYoutubeVideos(
     }
   }
 
-  // Preserve version keywords (e.g. Stripped, Remix) for search while stripping "feat./ft." noise
-  const versionMatch = title.match(/\b(stripped|remix|acoustic|live|taylor's version|sped up|slowed)\b/i);
+  // Preserve version keywords (e.g. Stripped, Remix, Mix) for search while stripping "feat./ft." noise
+  const versionMatch = title.match(
+    /\b(stripped|remix|mix|acoustic|unplugged|live|taylor's version|sped up|slowed|instrumental)\b/i
+  );
   const versionSuffix = versionMatch ? ` ${versionMatch[1]}` : "";
   const baseCleanTitle =
     title
@@ -230,7 +362,6 @@ export async function resolveYoutubeVideos(
       .replace(/[.!?,\\"'-]+$/, "") || title;
   const cleanTitle = `${baseCleanTitle}${versionSuffix}`.trim();
   const cleanArtist = artist.replace(/\s*(&|feat\.?|ft\.?|with|,|x).*$/i, "").trim() || artist;
-
   // Query 1 targets YouTube Music's auto-generated distributor studio masters ("Provided to YouTube by ...")
   const queries = [
     `${cleanArtist} ${cleanTitle} "Provided to YouTube"`,
@@ -294,7 +425,7 @@ export async function resolveYoutubeVideos(
                 },
                 cleanTitle,
                 cleanArtist,
-                duration,
+                effectiveDuration,
                 title
               );
               if (score > -5000) {
@@ -333,10 +464,9 @@ export async function resolveYoutubeVideos(
         }
       }
 
-      // Always run at least queries[0] ("Provided to YouTube") and queries[1] ("Official Audio")
-      // so we have both the distributor master and official channel backups
+      // Always run at least queries[0] ("Provided to YouTube") and queries[1] ("Topic")
       const bestScore = candidates.reduce((max, c) => Math.max(max, c.score), -999);
-      if (qIdx >= 1 && candidates.length >= 6 && bestScore >= 250) break;
+      if (qIdx >= 1 && candidates.length >= 6 && bestScore >= 280) break;
     } catch {
       // Continue to next query
     }

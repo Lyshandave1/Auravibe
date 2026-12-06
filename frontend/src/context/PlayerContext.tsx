@@ -78,7 +78,7 @@ export const usePlayer = (): PlayerContextType => {
 // YouTube iframe audio cannot use this graph because it is cross-origin and the
 // official API caps its own volume at 100.
 const DIRECT_AUDIO_BOOST = 2.25;
-const YOUTUBE_RESOLVER_VERSION = 5;
+const YOUTUBE_RESOLVER_VERSION = 6;
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
 
 const prefersDirectAudio = (song: Song | null): boolean =>
@@ -711,7 +711,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         extendedSong._ytIds.length
       )
         return extendedSong._ytIds;
-      const songKey = `${(song.artist || "").toLowerCase().trim()}|${(song.title || "").toLowerCase().trim()}`;
+      const songKey = `${song.id || ""}|${(song.artist || "").toLowerCase().trim()}|${(song.title || "").toLowerCase().trim()}|${Math.round(song.duration || 0)}`;
       if (!forceRefresh && inFlightYtRef.current.has(songKey)) {
         return inFlightYtRef.current.get(songKey)!;
       }
@@ -950,19 +950,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // Immediately bind song tracking so state change events are never dropped
       ytActiveSongIdRef.current = song.id;
 
-      // Instant Audio Bridge: if YouTube IDs are not in RAM yet, play direct audioUrl immediately
-      // so the user hears music in ~50ms without dead air while fetching YouTube IDs in the background
-      const hasCachedYt = Array.isArray((song as any)._ytIds) && (song as any)._ytIds.length > 0;
-      if (!hasCachedYt && song.audioUrl && allowAudioFallback) {
-        playViaAudio(song, startSec);
-      } else {
-        audioActiveSongIdRef.current = null;
-        try {
-          if (audioRef.current && !audioRef.current.paused) {
-            audioRef.current.pause();
-          }
-        } catch {}
-      }
+      // Ensure direct HTML5 preview audio is paused while resolving the full YouTube studio master
+      // (prevents playing a 30s chorus snippet before the track's 0:00 intro starts)
+      audioActiveSongIdRef.current = null;
+      try {
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
+        }
+      } catch {}
 
       const ids = await fetchYtIds(song);
       if (activePlayIdRef.current !== playId) return;

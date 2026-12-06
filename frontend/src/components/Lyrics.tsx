@@ -39,39 +39,62 @@ const FUNCTION_WORDS = new Set([
   "din", "rin", "daw", "raw", "po", "ho", "o", "eh",
 ]);
 
-function estimateWordWeight(word: string, isLastWord: boolean): { weight: number; pauseAfter: number } {
+function countWordSyllables(word: string): number {
+  const clean = word.replace(/[^a-zA-Z0-9\u00C0-\u024F']/g, "");
+  const alphaOnly = clean.replace(/'/g, "");
+  const vowelClusters = alphaOnly.match(/[aeiouyAEIOUY\u00C0-\u024F]+/g);
+  return vowelClusters ? vowelClusters.length : Math.max(1, Math.ceil(alphaOnly.length / 3));
+}
+
+function estimateWordWeight(
+  word: string,
+  isLastWord: boolean,
+  isRapCadence = false
+): { weight: number; pauseAfter: number } {
   const clean = word.replace(/[^a-zA-Z0-9\u00C0-\u024F']/g, "");
   const lower = clean.toLowerCase();
   const alphaOnly = clean.replace(/'/g, "");
-  const vowelClusters = alphaOnly.match(/[aeiouyAEIOUY\u00C0-\u024F]+/g);
-  const syllables = vowelClusters ? vowelClusters.length : Math.max(1, Math.ceil(alphaOnly.length / 3));
+  const syllables = countWordSyllables(word);
 
   const isFunctionWord = !isLastWord && FUNCTION_WORDS.has(lower);
   let weight: number;
 
-  if (isFunctionWord) {
+  if (isRapCadence) {
+    // Rapid rap cadence (e.g. Flow G, Hev Abi, Shanti Dope):
+    // Syllables land on a tight 16th-note rhythmic grid with minimal sustain variance
+    if (isFunctionWord) {
+      weight = syllables > 1 ? 0.85 : 0.68;
+    } else {
+      const charBonus = Math.min(0.65, alphaOnly.length * 0.05);
+      weight = Math.max(0.75, syllables * 0.82 + charBonus);
+    }
+  } else if (isFunctionWord) {
     // Singers articulate unstressed function words ("If you", "in the middle of the", "ang", "nang") rapidly
-    weight = syllables > 1 ? 0.62 : 0.46;
+    weight = syllables > 1 ? 0.65 : 0.5;
   } else {
     // Content words scale with syllable count + long-vowel / open-coda sustain bonus
-    const charBonus = Math.min(1.4, alphaOnly.length * 0.09);
-    const openEndingBonus = /[aeiouyAEIOUYhHwW]$/.test(alphaOnly) ? 0.18 : 0;
-    weight = Math.max(0.78, syllables * 0.85 + charBonus + openEndingBonus);
+    const charBonus = Math.min(1.2, alphaOnly.length * 0.08);
+    const openEndingBonus = /[aeiouyAEIOUYhHwW]$/.test(alphaOnly) ? 0.16 : 0;
+    weight = Math.max(0.8, syllables * 0.85 + charBonus + openEndingBonus);
   }
 
   let pauseAfter = 0;
   if (/[,;]$/.test(word) && !isLastWord) {
-    weight *= 1.35; // Clause-final note sustain before comma breath
-    pauseAfter = 0.12;
+    weight *= isRapCadence ? 1.12 : 1.28;
+    pauseAfter = isRapCadence ? 0.05 : 0.11;
   } else if (/[.!?\u2026\u2014\u2013-]$/.test(word) && !isLastWord) {
-    weight *= 1.45;
-    pauseAfter = 0.16;
+    weight *= isRapCadence ? 1.15 : 1.35;
+    pauseAfter = isRapCadence ? 0.07 : 0.14;
   }
 
-  // Empirical studio vocal phrasing (calibrated from YRC millisecond vocal tracks):
-  // Singers sustain the final word of a lyric phrase for ~28–35% of the line's total duration.
   if (isLastWord) {
-    weight = weight * 2.2 + 0.65;
+    if (isRapCadence) {
+      // Rappers deliver the bar's final word on-grid without holding a long melodic sustain
+      weight = weight * 1.08;
+    } else {
+      // Balanced melodic phrase-end sustain so earlier words in the line never rush ahead
+      weight = weight * 1.45 + 0.3;
+    }
     pauseAfter = 0;
   }
 
@@ -126,7 +149,7 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
       };
     }
 
-    // 2. Studio-Calibrated Prosodic Phrasing Engine for line-level LRC
+    // 2. Adaptive Rap & Melodic Ballad Prosodic Phrasing Engine for line-level LRC
     const tokens = text ? text.split(/\s+/) : [];
     if (tokens.length === 0) {
       return {
@@ -142,7 +165,17 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
       };
     }
 
-    const metrics = tokens.map((tok, tIdx) => estimateWordWeight(tok, tIdx === tokens.length - 1));
+    const totalSyllables = tokens.reduce((acc, tok) => acc + countWordSyllables(tok), 0);
+    const syllablesPerSec = totalSyllables / rawGap;
+    const wordsPerSec = tokens.length / rawGap;
+    const isRapCadence =
+      syllablesPerSec >= 4.0 ||
+      wordsPerSec >= 2.5 ||
+      (rawGap <= 2.25 && tokens.length >= 4 && totalSyllables >= 7);
+
+    const metrics = tokens.map((tok, tIdx) =>
+      estimateWordWeight(tok, tIdx === tokens.length - 1, isRapCadence)
+    );
     const totalWeight = metrics.reduce((acc, m) => acc + m.weight, 0);
 
     // Check neighboring line gaps to distinguish a slow-tempo ballad (where every verse line is 6-12s long)
@@ -159,19 +192,28 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
 
     let vocalDuration: number;
     if (line.endTime && line.endTime > startTime + 0.4) {
-      // Explicit vocal-end timestamp marker from LRC (e.g. [00:14.99] empty line in Kalapastangan)
-      vocalDuration = Math.min(rawGap - 0.15, line.endTime - startTime);
-    } else if (rawGap <= 6.2 || (rawGap <= 13.0 && neighborAvgGap >= 5.5)) {
-      // Consecutive singing lines (including slow OPM/ballad verses): vocal fills ~82-84% of the line window
-      vocalDuration = Math.min(rawGap - 0.35, Math.max(1.0, rawGap * 0.83));
+      // Explicit vocal-end timestamp marker from LRC (e.g. [00:14.99] empty line)
+      vocalDuration = Math.min(rawGap - 0.12, line.endTime - startTime);
+    } else if (isRapCadence) {
+      // Fast rap bars fill ~94% of the bar up to the next downbeat
+      const maxRapWindow = Math.max(0.45, totalSyllables * 0.25 + 0.4);
+      vocalDuration = Math.min(rawGap - 0.06, Math.max(0.4, Math.min(rawGap * 0.94, maxRapWindow)));
+    } else if (rawGap <= 8.5 || (rawGap <= 13.5 && neighborAvgGap >= 4.5)) {
+      // Consecutive singing lines (including OPM/ballad verses): cap by natural phrase length so
+      // short 2-word lines ("Nahanap kita") don't drag across a 6s breath pause
+      const naturalPhraseCap = Math.max(1.6, tokens.length * 0.85 + totalSyllables * 0.16 + 0.95);
+      vocalDuration = Math.min(
+        rawGap - 0.25,
+        Math.max(1.0, Math.min(rawGap * 0.86, naturalPhraseCap))
+      );
     } else {
       // True mid-song instrumental interlude after a normal-tempo line
-      const naturalDur = Math.max(1.8, Math.min(7.5, totalWeight * 0.48));
+      const naturalDur = Math.max(1.8, Math.min(7.2, totalWeight * 0.46));
       vocalDuration = Math.min(rawGap - 0.5, naturalDur);
     }
 
     const rawTotalPause = metrics.reduce((acc, m) => acc + m.pauseAfter, 0);
-    const maxPauseBudget = vocalDuration * 0.2;
+    const maxPauseBudget = vocalDuration * (isRapCadence ? 0.12 : 0.2);
     const pauseScale = rawTotalPause > maxPauseBudget && rawTotalPause > 0 ? maxPauseBudget / rawTotalPause : 1;
     const singingBudget = Math.max(0.2, vocalDuration - rawTotalPause * pauseScale);
 
@@ -181,7 +223,7 @@ function buildEnrichedLines(synced: SyncedLyricLine[], songDuration = 0): Enrich
       const m = metrics[tIdx];
       const dur = (m.weight / Math.max(0.1, totalWeight)) * singingBudget;
       const wStart = cursor;
-      const wEnd = wStart + Math.max(0.06, dur);
+      const wEnd = wStart + Math.max(0.05, dur);
       cursor = wEnd + m.pauseAfter * pauseScale;
       return {
         text: token,
@@ -211,7 +253,7 @@ const lyricsMemoryCache = new Map<string, LyricsResponse>();
 
 function getLyricsCacheKey(song?: Song | null): string {
   if (!song) return "";
-  return `v4::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
+  return `v5::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
 }
 
 interface LyricLineItemProps {
@@ -395,7 +437,7 @@ export function Lyrics({ song }: LyricsProps) {
         },
       })
       .then((r) => {
-        if (cacheKey && r.data) {
+        if (cacheKey && r.data?.found && r.data.synced && r.data.synced.length > 0) {
           lyricsMemoryCache.set(cacheKey, r.data);
         }
         if (alive) setData(r.data);
@@ -412,12 +454,13 @@ export function Lyrics({ song }: LyricsProps) {
     };
   }, [song?.id]); // eslint-disable-line
 
-  // Pre-fetch lyrics in the background for upcoming & previous tracks in queue for 0ms skip
+  // Pre-fetch lyrics in the background for upcoming & previous tracks in queue (staggered to avoid burst rate limits)
   useEffect(() => {
     if (!queue || queue.length === 0 || currentIndex < 0) return;
     const offsets = [1, 2, 3, -1];
-    const timer = setTimeout(() => {
-      offsets.forEach((offset) => {
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    offsets.forEach((offset, i) => {
+      const t = setTimeout(() => {
         const nextIdx = (currentIndex + offset + queue.length) % queue.length;
         const candidate = queue[nextIdx];
         if (!candidate || candidate.id === song?.id) return;
@@ -434,23 +477,32 @@ export function Lyrics({ song }: LyricsProps) {
             },
           })
           .then((r) => {
-            if (r.data) lyricsMemoryCache.set(key, r.data);
+            if (r.data?.found && r.data.synced && r.data.synced.length > 0) {
+              lyricsMemoryCache.set(key, r.data);
+            }
           })
           .catch(() => {});
-      });
-    }, 150);
-    return () => clearTimeout(timer);
+      }, 250 + i * 400);
+      timers.push(t);
+    });
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+    };
   }, [currentIndex, queue, song?.id]);
 
-  // If the actual playing audio duration differs by >= 8s from initial metadata duration
-  // (e.g. an extended cut or radio edit), re-query /lyrics with actualDuration
+  // If the actual playing audio duration differs by >= 3s from initial metadata duration or matched LRC duration
+  // (e.g. an extended cut, radio edit, or MV mismatch), re-query /lyrics with actualDuration
   useEffect(() => {
     if (!song || !actualDuration || actualDuration <= 0) return;
     const roundedActual = Math.round(actualDuration);
-    if (
-      lastFetchedDurRef.current > 0 &&
-      Math.abs(roundedActual - lastFetchedDurRef.current) >= 8
-    ) {
+    const lrcDur = Number(data?.lrcDuration || 0);
+    const diffFromFetched =
+      lastFetchedDurRef.current > 0 ? Math.abs(roundedActual - lastFetchedDurRef.current) : 0;
+    const diffFromLrc =
+      lrcDur > 0 && Math.abs(roundedActual - lastFetchedDurRef.current) >= 2
+        ? Math.abs(roundedActual - lrcDur)
+        : 0;
+    if (diffFromFetched >= 3 || diffFromLrc >= 3) {
       lastFetchedDurRef.current = roundedActual;
       let alive = true;
       const cacheKey = getLyricsCacheKey(song);
@@ -475,7 +527,7 @@ export function Lyrics({ song }: LyricsProps) {
         alive = false;
       };
     }
-  }, [song, actualDuration]);
+  }, [song, actualDuration, data?.lrcDuration]);
 
   const synced = useMemo(() => data?.synced || [], [data?.synced]);
   const enrichedLines = useMemo(
@@ -688,11 +740,16 @@ export function Lyrics({ song }: LyricsProps) {
         scrollInitializedRef.current = true;
       }
 
-      // Advance finite 380ms cubic ease-out scroll tween when active
+      // Advance finite cubic ease-out scroll tween when active (240ms snappy scroll for fast rap bars, 360ms for melodic lines)
       const container = containerRef.current;
       if (container && !isUserScrollingRef.current && isAutoScrollingRef.current) {
         const nowPerf = typeof performance !== "undefined" ? performance.now() : Date.now();
-        const t = Math.min(1, Math.max(0, (nowPerf - scrollStartTimeRef.current) / 380));
+        const curLineGap =
+          nextActive >= 0 && enrichedLines[nextActive]
+            ? enrichedLines[nextActive].nextLineTime - enrichedLines[nextActive].startTime
+            : 3.5;
+        const tweenMs = curLineGap < 2.1 ? 240 : 360;
+        const t = Math.min(1, Math.max(0, (nowPerf - scrollStartTimeRef.current) / tweenMs));
         const ease = 1 - Math.pow(1 - t, 3);
         const nextScrollTop =
           scrollStartTopRef.current + (targetScrollTopRef.current - scrollStartTopRef.current) * ease;

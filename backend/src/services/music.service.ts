@@ -521,7 +521,7 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
         album: (album || "").trim(),
         coverUrl: cover || "",
         audioUrl: audio || "",
-        duration: duration || 30,
+        duration: duration || 0,
         genre: genre || "Pop",
         source,
         providerId: providerId || String(allSongs.length + 1),
@@ -533,7 +533,7 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
       });
     };
 
-    // 1. Deezer Top 50 Philippines Streaming Chart (Highest-ranked live streaming songs in PH)
+    // 1. Deezer Top 50 Philippines Streaming Chart (Highest-ranked live streaming songs in PH with exact track durations)
     dzPH50?.data?.tracks?.data?.forEach((t: any) => {
       const isGlobal =
         /taylor swift|jung kook|bts|mitski|tyla|wave to earth|tate mcrae|daniel caesar|coldplay|justin bieber|olivia rodrigo|ariana|dua lipa|billie eilish|bruno mars|beyonce|maroon 5|chappell roan|lany|britney spears|adele|michael jackson|sza|rihanna|sombr|olivia dean|newjeans|jennie|blackpink|twice|adéla|lady gaga|post malone|the weeknd|drake/i.test(
@@ -552,26 +552,7 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
       );
     });
 
-    // 2. Apple Music Philippines Official Top 100 Songs
-    applePH?.data?.feed?.entry?.forEach((e: any, idx: number) => {
-      const rawCover = e["im:image"]?.[2]?.label || e["im:image"]?.[1]?.label || "";
-      const cover = rawCover.replace(/\/\d+x\d+bb\.(jpg|png)/, "/600x600bb.$1");
-      const audio =
-        e.link?.find((l: any) => l.attributes?.type?.includes("audio"))?.attributes?.href || "";
-      addSong(
-        e["im:name"]?.label,
-        e["im:artist"]?.label,
-        e["im:collection"]?.["im:name"]?.label,
-        cover,
-        audio,
-        30,
-        `apple_${idx}`,
-        "itunes",
-        e.category?.attributes?.label || "Pop"
-      );
-    });
-
-    // 3. Deezer Official Charts Philippines
+    // 2. Deezer Official Charts Philippines (has exact full-track durations)
     dzOfficialPH?.data?.tracks?.data?.forEach((t: any) => {
       addSong(
         t.title,
@@ -586,6 +567,25 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
       );
     });
 
+    // 3. Apple Music Philippines Official Top 100 Songs
+    applePH?.data?.feed?.entry?.forEach((e: any, idx: number) => {
+      const rawCover = e["im:image"]?.[2]?.label || e["im:image"]?.[1]?.label || "";
+      const cover = rawCover.replace(/\/\d+x\d+bb\.(jpg|png)/, "/600x600bb.$1");
+      const audio =
+        e.link?.find((l: any) => l.attributes?.type?.includes("audio"))?.attributes?.href || "";
+      addSong(
+        e["im:name"]?.label,
+        e["im:artist"]?.label,
+        e["im:collection"]?.["im:name"]?.label,
+        cover,
+        audio,
+        0,
+        `apple_${idx}`,
+        "itunes",
+        e.category?.attributes?.label || "Pop"
+      );
+    });
+
     return allSongs;
   } catch (err) {
     console.warn("fetchLivePHChartSongs warning:", (err as any)?.message);
@@ -595,15 +595,15 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
 
 export async function getHomeFeed(refresh = false): Promise<any> {
   if (!refresh) {
-    const cachedL1 = l1Cache.get("home_feed_full_v8");
+    const cachedL1 = l1Cache.get("home_feed_full_v9");
     if (cachedL1) return cachedL1;
 
     try {
       const dbFeed = await db.query.feedCache.findFirst({
-        where: eq(feedCache.id, "home_feed_full_v8"),
+        where: eq(feedCache.id, "home_feed_full_v9"),
       });
       if (dbFeed?.mixes && (dbFeed.mixes as any).popular?.length > 0) {
-        l1Cache.set("home_feed_full_v8", dbFeed.mixes, 900);
+        l1Cache.set("home_feed_full_v9", dbFeed.mixes, 900);
         return dbFeed.mixes;
       }
     } catch {}
@@ -749,7 +749,7 @@ export async function getHomeFeed(refresh = false): Promise<any> {
     await db
       .insert(feedCache)
       .values({
-        id: "home_feed_full_v8",
+        id: "home_feed_full_v9",
         mixes: result,
         updatedAt: new Date(),
       })
@@ -759,7 +759,7 @@ export async function getHomeFeed(refresh = false): Promise<any> {
       });
   } catch {}
 
-  l1Cache.set("home_feed_full_v8", result, 900);
+  l1Cache.set("home_feed_full_v9", result, 900);
   return result;
 }
 
