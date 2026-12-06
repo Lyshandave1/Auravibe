@@ -79,8 +79,6 @@ export const usePlayer = (): PlayerContextType => {
 const DIRECT_AUDIO_BOOST = 2.25;
 const YOUTUBE_RESOLVER_VERSION = 3;
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
-const SILENT_AUDIO_URI =
-  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
 const prefersDirectAudio = (song: Song | null): boolean =>
   Boolean(
@@ -219,7 +217,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const userExplicitlyPausedRef = useRef(false);
-  const carrierAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const isAuthed = useCallback(() => {
     return !!user || (typeof window !== "undefined" && !!localStorage.getItem("av_token"));
@@ -1677,47 +1674,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     seekRef.current = seek;
   }, [seek]);
 
-  // 1. Silent HTML5 Audio Carrier for acquiring & holding mobile OS Audio Focus
+  // Clean up any legacy carrier audio if present
   useEffect(() => {
     if (typeof document === "undefined") return;
-    let carrier = document.getElementById("av-carrier-audio") as HTMLAudioElement;
-    if (!carrier) {
-      carrier = document.createElement("audio");
-      carrier.id = "av-carrier-audio";
-      carrier.src = SILENT_AUDIO_URI;
-      carrier.loop = true;
-      carrier.volume = 0.001;
-      carrier.preload = "auto";
-      carrier.style.cssText =
-        "position:fixed;bottom:0;left:0;width:1px;height:1px;opacity:0.001;pointer-events:none;z-index:-1;";
-      document.body.appendChild(carrier);
-    }
-    carrierAudioRef.current = carrier;
-
-    return () => {
+    const existing = document.getElementById("av-carrier-audio");
+    if (existing) {
       try {
-        carrier.pause();
-        carrier.remove();
+        (existing as HTMLAudioElement).pause();
+        existing.remove();
       } catch {}
-    };
+    }
   }, []);
 
-  // Sync carrier audio playback with player state
-  useEffect(() => {
-    const carrier = carrierAudioRef.current;
-    if (!carrier) return;
-    if (isPlaying) {
-      if (carrier.paused) {
-        carrier.play().catch(() => {});
-      }
-    } else {
-      if (!carrier.paused) {
-        carrier.pause();
-      }
-    }
-  }, [isPlaying]);
-
-  // 2. Mobile Visibility & Screen-Off Background Watchdog
+  // 1. Mobile Visibility & Screen-Off Background Watchdog
   useEffect(() => {
     if (typeof document === "undefined") return;
 
@@ -1725,10 +1694,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (document.hidden) {
         // Screen was turned off or tab was backgrounded on mobile
         if (isPlayingRef.current && !userExplicitlyPausedRef.current) {
-          // Keep audio carrier running so OS does not revoke audio focus
-          if (carrierAudioRef.current && carrierAudioRef.current.paused) {
-            carrierAudioRef.current.play().catch(() => {});
-          }
           // If YouTube engine was playing, guard against mobile OS auto-pause
           if (engineRef.current === "yt" && ytRef.current) {
             setTimeout(() => {
@@ -1742,11 +1707,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               }
             }, 120);
           }
-        }
-      } else {
-        // App returned to foreground: ensure carrier state matches
-        if (isPlayingRef.current && carrierAudioRef.current?.paused) {
-          carrierAudioRef.current.play().catch(() => {});
         }
       }
     };
