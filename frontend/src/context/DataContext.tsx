@@ -79,11 +79,19 @@ function getUserScopedCache<T>(userId: string | undefined | null, key: string, f
   if (!userId) return fallback;
   const scopedKey = `av_u_${userId}_${key}`;
   const val = getCachedItem<T | null>(scopedKey, null);
-  if (val !== null && val !== undefined) return val;
+  if (val !== null && val !== undefined) {
+    if (Array.isArray(fallback) && !Array.isArray(val)) {
+      return fallback;
+    }
+    return val;
+  }
 
   // Migration fallback: check legacy un-scoped key once
   const legacyVal = getCachedItem<T | null>(`av_${key}_cache`, null);
   if (legacyVal !== null && legacyVal !== undefined) {
+    if (Array.isArray(fallback) && !Array.isArray(legacyVal)) {
+      return fallback;
+    }
     setCachedItem(scopedKey, legacyVal);
     try {
       localStorage.removeItem(`av_${key}_cache`);
@@ -103,18 +111,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { promptSignIn } = useUI();
   const currentUserId = user?.userId || user?.user_id || user?.id || "";
 
-  const [favorites, setFavorites] = useState<Song[]>(() =>
-    getUserScopedCache<Song[]>(currentUserId, "favorites", [])
-  );
-  const [playlists, setPlaylists] = useState<Playlist[]>(() =>
-    getUserScopedCache<Playlist[]>(currentUserId, "playlists", [])
-  );
-  const [history, setHistory] = useState<HistoryItem[]>(() =>
-    getUserScopedCache<HistoryItem[]>(currentUserId, "history", [])
-  );
-  const [uploads, setUploads] = useState<Song[]>(() =>
-    getUserScopedCache<Song[]>(currentUserId, "uploads", [])
-  );
+  const [favorites, setFavorites] = useState<Song[]>(() => {
+    const c = getUserScopedCache<Song[]>(currentUserId, "favorites", []);
+    return Array.isArray(c) ? c : [];
+  });
+  const [playlists, setPlaylists] = useState<Playlist[]>(() => {
+    const c = getUserScopedCache<Playlist[]>(currentUserId, "playlists", []);
+    return Array.isArray(c) ? c : [];
+  });
+  const [history, setHistory] = useState<HistoryItem[]>(() => {
+    const c = getUserScopedCache<HistoryItem[]>(currentUserId, "history", []);
+    return Array.isArray(c) ? c : [];
+  });
+  const [uploads, setUploads] = useState<Song[]>(() => {
+    const c = getUserScopedCache<Song[]>(currentUserId, "uploads", []);
+    return Array.isArray(c) ? c : [];
+  });
   const [settings, setSettings] = useState<UserSettings | null>(() =>
     getUserScopedCache<UserSettings | null>(currentUserId, "settings", null)
   );
@@ -130,7 +142,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const [dataLoading, setDataLoading] = useState<boolean>(true);
 
-  const favoriteIds = useMemo(() => new Set(favorites.map((s) => s.id)), [favorites]);
+  const favoriteIds = useMemo(() => {
+    const safeFavs = Array.isArray(favorites) ? favorites : [];
+    return new Set(
+      safeFavs
+        .filter((s) => s && typeof s === "object" && s.id)
+        .map((s) => s.id)
+    );
+  }, [favorites]);
 
   const refreshAll = useCallback(async () => {
     if (!currentUserId) {
@@ -145,20 +164,33 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     try {
       const [f, p, h, u, s, fa] = await Promise.all([
-        api.get<Song[]>("/favorites"),
-        api.get<Playlist[]>("/playlists"),
-        api.get<HistoryItem[]>("/history"),
-        api.get<Song[]>("/uploads"),
-        api.get<UserSettings>("/settings"),
+        api.get<Song[]>("/favorites").catch(() => ({ data: [] })),
+        api.get<Playlist[]>("/playlists").catch(() => ({ data: [] })),
+        api.get<HistoryItem[]>("/history").catch(() => ({ data: [] })),
+        api.get<Song[]>("/uploads").catch(() => ({ data: [] })),
+        api.get<UserSettings>("/settings").catch(() => ({ data: null })),
         api.get<FollowedArtistItem[]>("/artists/followed").catch(() => ({ data: [] })),
       ]);
 
-      const favData = f.data || [];
-      const playData = p.data || [];
-      const histData = h.data || [];
-      const upData = u.data || [];
-      const setData = s.data || null;
-      const folData = fa.data || [];
+      const favData = Array.isArray(f?.data)
+        ? f.data.filter((s) => s && typeof s === "object" && s.id)
+        : Array.isArray((f?.data as any)?.favorites)
+        ? (f.data as any).favorites
+        : [];
+      const playData = Array.isArray(p?.data)
+        ? p.data
+        : Array.isArray((p?.data as any)?.playlists)
+        ? (p.data as any).playlists
+        : [];
+      const histData = Array.isArray(h?.data)
+        ? h.data
+        : Array.isArray((h?.data as any)?.history)
+        ? (h.data as any).history
+        : [];
+      const upData = Array.isArray(u?.data) ? u.data : [];
+      const setData =
+        s?.data && typeof s.data === "object" && !Array.isArray(s.data) ? s.data : null;
+      const folData = Array.isArray(fa?.data) ? fa.data : [];
 
       setFavorites(favData);
       setPlaylists(playData);

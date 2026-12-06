@@ -63,9 +63,11 @@ export default function Library() {
 
   const librarySongs = useMemo(() => {
     const map = new Map<string, Song>();
-    uploads.forEach((s) => map.set(s.id, s));
-    favorites.forEach((s) => {
-      if (!map.has(s.id)) map.set(s.id, s);
+    const safeUploads = Array.isArray(uploads) ? uploads : [];
+    const safeFavorites = Array.isArray(favorites) ? favorites : [];
+    safeUploads.forEach((s) => s?.id && map.set(s.id, s));
+    safeFavorites.forEach((s) => {
+      if (s?.id && !map.has(s.id)) map.set(s.id, s);
     });
     return Array.from(map.values());
   }, [uploads, favorites]);
@@ -73,7 +75,8 @@ export default function Library() {
   const recentSongs = useMemo(() => {
     const seen = new Set<string>();
     const out: Song[] = [];
-    for (const h of history) {
+    const safeHistory = Array.isArray(history) ? history : [];
+    for (const h of safeHistory) {
       if (h?.song?.id && !seen.has(h.song.id)) {
         seen.add(h.song.id);
         out.push(h.song);

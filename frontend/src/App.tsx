@@ -23,6 +23,56 @@ import ArtistProfile from "@/pages/ArtistProfile";
 import SectionView from "@/pages/SectionView";
 import { LogoIcon } from "@/components/Logo";
 
+class AppErrorBoundary extends React.Component<
+  { children: ReactNode },
+  { hasError: boolean; error: Error | null }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("Auravibe UI Error caught by boundary:", error, errorInfo);
+  }
+
+  handleReload = () => {
+    try {
+      localStorage.removeItem("av_favorites_cache");
+      localStorage.removeItem("av_history_cache");
+      localStorage.removeItem("av_playlists_cache");
+    } catch {}
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 text-primary">
+            <LogoIcon size={32} />
+          </div>
+          <h2 className="font-display text-2xl font-bold mb-2">Something went wrong</h2>
+          <p className="text-sm text-muted-foreground max-w-sm mb-6 leading-relaxed">
+            Auravibe encountered an unexpected display issue. Click below to refresh your session safely.
+          </p>
+          <button
+            onClick={this.handleReload}
+            className="px-6 py-2.5 rounded-full bg-primary text-white text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shadow-md cursor-pointer"
+          >
+            Reload Auravibe
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function SettingsSync() {
   const { settings } = useData();
   const player = usePlayer() as any;
@@ -57,53 +107,55 @@ function Shell() {
   const { loading } = useAuth();
   if (loading) return <LoadingScreen />;
   return (
-    <LanguageProvider>
-      <UIProvider>
-        <DataProvider>
-          <PlayerProvider>
-            <SettingsSync />
-            <Routes>
-              <Route element={<AppLayout />}>
-                <Route path="/" element={<Home />} />
-                <Route path="/search" element={<Search />} />
-                <Route path="/artist/:name" element={<ArtistProfile />} />
-                <Route path="/section/:type" element={<SectionView />} />
-                <Route
-                  path="/library"
-                  element={
-                    <RequireAuth>
-                      <Library />
-                    </RequireAuth>
-                  }
-                />
-                <Route
-                  path="/playlist/:id"
-                  element={
-                    <RequireAuth>
-                      <PlaylistView />
-                    </RequireAuth>
-                  }
-                />
-                <Route
-                  path="/profile"
-                  element={
-                    <RequireAuth>
-                      <Profile />
-                    </RequireAuth>
-                  }
-                />
-                <Route
-                  path="/history"
-                  element={<Navigate to="/library?tab=recent" replace />}
-                />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Route>
-            </Routes>
-          </PlayerProvider>
-        </DataProvider>
-      </UIProvider>
-    </LanguageProvider>
+    <AppErrorBoundary>
+      <LanguageProvider>
+        <UIProvider>
+          <DataProvider>
+            <PlayerProvider>
+              <SettingsSync />
+              <Routes>
+                <Route element={<AppLayout />}>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/search" element={<Search />} />
+                  <Route path="/artist/:name" element={<ArtistProfile />} />
+                  <Route path="/section/:type" element={<SectionView />} />
+                  <Route
+                    path="/library"
+                    element={
+                      <RequireAuth>
+                        <Library />
+                      </RequireAuth>
+                    }
+                  />
+                  <Route
+                    path="/playlist/:id"
+                    element={
+                      <RequireAuth>
+                        <PlaylistView />
+                      </RequireAuth>
+                    }
+                  />
+                  <Route
+                    path="/profile"
+                    element={
+                      <RequireAuth>
+                        <Profile />
+                      </RequireAuth>
+                    }
+                  />
+                  <Route
+                    path="/history"
+                    element={<Navigate to="/library?tab=recent" replace />}
+                  />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Route>
+              </Routes>
+            </PlayerProvider>
+          </DataProvider>
+        </UIProvider>
+      </LanguageProvider>
+    </AppErrorBoundary>
   );
 }
 

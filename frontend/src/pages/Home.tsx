@@ -88,10 +88,13 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
+  const safeHistory = useMemo(() => (Array.isArray(history) ? history : []), [history]);
+  const safeFavorites = useMemo(() => (Array.isArray(favorites) ? favorites : []), [favorites]);
+
   const recentSongs = useMemo<Song[]>(() => {
     const list: Song[] = [];
     const seen = new Set<string>();
-    for (const h of history) {
+    for (const h of safeHistory) {
       if (h?.song?.id && !seen.has(h.song.id)) {
         seen.add(h.song.id);
         list.push(h.song);
@@ -99,13 +102,13 @@ export default function Home() {
       if (list.length >= 12) break;
     }
     return list;
-  }, [history]);
+  }, [safeHistory]);
 
   const userHeavyRotation = useMemo<HeroSlide | null>(() => {
-    if (!isPersonalizedEnabled || !history || history.length === 0) return null;
+    if (!isPersonalizedEnabled || safeHistory.length === 0) return null;
     const countMap = new Map<string, number>();
     const songMap = new Map<string, Song>();
-    for (const h of history) {
+    for (const h of safeHistory) {
       if (h?.song?.id) {
         countMap.set(h.song.id, (countMap.get(h.song.id) || 0) + 1);
         if (!songMap.has(h.song.id)) songMap.set(h.song.id, h.song);
@@ -125,13 +128,13 @@ export default function Home() {
       songs: sorted,
       isPersonal: true,
     };
-  }, [history, user, isPersonalizedEnabled]);
+  }, [safeHistory, user, isPersonalizedEnabled]);
 
   const mostPlayedSongs = useMemo<Song[]>(() => {
-    if (history && history.length > 0) {
+    if (safeHistory.length > 0) {
       const countMap = new Map<string, number>();
       const songMap = new Map<string, Song>();
-      for (const h of history) {
+      for (const h of safeHistory) {
         if (h?.song?.id) {
           countMap.set(h.song.id, (countMap.get(h.song.id) || 0) + 1);
           if (!songMap.has(h.song.id)) songMap.set(h.song.id, h.song);
@@ -144,11 +147,11 @@ export default function Home() {
         return sorted.slice(0, 10);
       }
     }
-    if (feed?.popular && feed.popular.length > 0) {
+    if (feed?.popular && Array.isArray(feed.popular) && feed.popular.length > 0) {
       return feed.popular.slice(0, 10);
     }
     return [];
-  }, [history, feed?.popular]);
+  }, [safeHistory, feed?.popular]);
 
   const [featuredIdx, setFeaturedIdx] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -222,8 +225,9 @@ export default function Home() {
   };
 
   const topArtists = useMemo(() => {
-    return extractSystemTopArtists(feed?.top_artists || [], history, favorites, feed).slice(0, 8);
-  }, [feed, history, favorites]);
+    const safeArtists = Array.isArray(feed?.top_artists) ? feed.top_artists : [];
+    return extractSystemTopArtists(safeArtists, safeHistory, safeFavorites, feed).slice(0, 8);
+  }, [feed, safeHistory, safeFavorites]);
 
   if (loading) {
     return (
