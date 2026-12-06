@@ -74,11 +74,11 @@ export const usePlayer = (): PlayerContextType => {
   return context;
 };
 
-// HTML audio is routed through a high-loudness Web Audio API Studio Mastering DSP chain:
-// Sub-26Hz High-Pass -> 75Hz Deep Bass Punch (+2.4 dB) -> 3.1kHz Vocal Presence (+2.2 dB) -> 11kHz Studio Air (+2.2 dB)
-// -> Transparent Mastering Glue Compressor (-6.0 dB, 2.2:1) -> +3.15x (+10.0 dB) Clean Loudness Gain Stage
-// -> -0.2 dBFS True-Peak Brickwall Safety Limiter (maximum clean loudness, zero clipping/distortion).
-const DIRECT_AUDIO_BOOST = 3.15;
+// HTML audio is routed through a balanced Web Audio API Studio Mastering DSP chain:
+// Sub-24Hz High-Pass -> 80Hz Deep Bass Punch (+1.8 dB) -> 3.2kHz Vocal Presence (+1.8 dB) -> 10.5kHz Studio Air (+1.8 dB)
+// -> Transparent Mastering Glue Compressor (-3.5 dB, 1.5:1) -> +2.45x (+7.8 dB) Clean Loudness Gain Stage
+// -> -0.3 dBFS True-Peak Brickwall Ceiling Limiter (zero mid-song pumping/ducking).
+const DIRECT_AUDIO_BOOST = 2.45;
 const YOUTUBE_RESOLVER_VERSION = 11;
 const STREAM_ENGINE_VERSION = "2";
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
@@ -355,19 +355,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
     const now = ctx.currentTime || 0;
     if (quality === "low") {
-      bass.gain.setTargetAtTime(1.2, now, 0.02);
-      presence.gain.setTargetAtTime(1.0, now, 0.02);
-      air.gain.setTargetAtTime(1.0, now, 0.02);
+      bass.gain.setTargetAtTime(1.0, now, 0.02);
+      presence.gain.setTargetAtTime(0.8, now, 0.02);
+      air.gain.setTargetAtTime(0.9, now, 0.02);
     } else if (quality === "normal") {
-      bass.gain.setTargetAtTime(1.8, now, 0.02);
-      presence.gain.setTargetAtTime(1.6, now, 0.02);
-      air.gain.setTargetAtTime(1.6, now, 0.02);
+      bass.gain.setTargetAtTime(1.4, now, 0.02);
+      presence.gain.setTargetAtTime(1.2, now, 0.02);
+      air.gain.setTargetAtTime(1.4, now, 0.02);
     } else {
-      // High-Fidelity Loud Studio Mastering Profile ("high"):
-      // Punchy 75Hz bass (+2.4 dB), 3.1kHz vocal clarity (+2.2 dB), 11kHz hi-res air (+2.2 dB)
-      bass.gain.setTargetAtTime(2.4, now, 0.02);
-      presence.gain.setTargetAtTime(2.2, now, 0.02);
-      air.gain.setTargetAtTime(2.2, now, 0.02);
+      // Balanced Studio Mastering Profile ("high"):
+      // Controlled 80Hz punch (+1.8 dB), 3.2kHz vocal clarity (+1.8 dB), 10.5kHz air (+1.8 dB)
+      bass.gain.setTargetAtTime(1.8, now, 0.02);
+      presence.gain.setTargetAtTime(1.8, now, 0.02);
+      air.gain.setTargetAtTime(1.8, now, 0.02);
     }
   }, []);
 
@@ -381,51 +381,51 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const context = new AudioContextClass({ latencyHint: "playback" });
         const source = context.createMediaElementSource(audio);
 
-        // 1. Sub-Bass DC & Rumble Filter (High-Pass @ 26 Hz) — frees up headroom for clean high loudness
+        // 1. Sub-Bass DC & Rumble Filter (High-Pass @ 24 Hz) — frees up headroom for steady loudness
         const highpass = context.createBiquadFilter();
         highpass.type = "highpass";
-        highpass.frequency.value = 26;
+        highpass.frequency.value = 24;
         highpass.Q.value = 0.707;
 
-        // 2. Clean Low-End Punch Bass Shelf (Low-Shelf @ 75 Hz, +2.4 dB)
+        // 2. Clean Low-End Punch Bass Shelf (Low-Shelf @ 80 Hz, +1.8 dB)
         const bassShelf = context.createBiquadFilter();
         bassShelf.type = "lowshelf";
-        bassShelf.frequency.value = 75;
-        bassShelf.gain.value = 2.4;
+        bassShelf.frequency.value = 80;
+        bassShelf.gain.value = 1.8;
 
-        // 3. Vocal & Instrument Presence (Peaking @ 3100 Hz, Q 0.85, +2.2 dB)
+        // 3. Vocal & Instrument Presence (Peaking @ 3200 Hz, Q 0.9, +1.8 dB)
         const presence = context.createBiquadFilter();
         presence.type = "peaking";
-        presence.frequency.value = 3100;
-        presence.Q.value = 0.85;
-        presence.gain.value = 2.2;
+        presence.frequency.value = 3200;
+        presence.Q.value = 0.9;
+        presence.gain.value = 1.8;
 
-        // 4. Studio Brilliance & Air (High-Shelf @ 11000 Hz, +2.2 dB)
+        // 4. Studio Brilliance & Air (High-Shelf @ 10500 Hz, +1.8 dB)
         const airShelf = context.createBiquadFilter();
         airShelf.type = "highshelf";
-        airShelf.frequency.value = 11000;
-        airShelf.gain.value = 2.2;
+        airShelf.frequency.value = 10500;
+        airShelf.gain.value = 1.8;
 
-        // 5. Stage-1 Transparent Mastering Glue Compressor (-6.0 dB threshold, 2.2:1 ratio)
+        // 5. Stage-1 Transparent Mastering Glue Compressor (-3.5 dB threshold, gentle 1.5:1 ratio)
         const glueCompressor = context.createDynamicsCompressor();
-        glueCompressor.threshold.value = -6.0;
-        glueCompressor.knee.value = 8.0;
-        glueCompressor.ratio.value = 2.2;
-        glueCompressor.attack.value = 0.012;
-        glueCompressor.release.value = 0.065;
+        glueCompressor.threshold.value = -3.5;
+        glueCompressor.knee.value = 6.0;
+        glueCompressor.ratio.value = 1.5;
+        glueCompressor.attack.value = 0.02;
+        glueCompressor.release.value = 0.055;
 
-        // 6. Clean Steady Loudness Gain Stage (+3.15x / +10.0 dB)
+        // 6. Clean Steady Loudness Gain Stage (+2.45x / +7.8 dB)
         const gain = context.createGain();
         const initialVol = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
         gain.gain.value = initialVol * DIRECT_AUDIO_BOOST;
 
-        // 7. Stage-2 True-Peak Brickwall Safety Limiter (@ -0.2 dBFS, 20:1 ratio — zero clipping)
+        // 7. Stage-2 Transparent Peak Ceiling Limiter (@ -0.3 dBFS, soft 1 dB knee, 40ms release)
         const brickwallLimiter = context.createDynamicsCompressor();
-        brickwallLimiter.threshold.value = -0.2;
-        brickwallLimiter.knee.value = 0.5;
-        brickwallLimiter.ratio.value = 20;
-        brickwallLimiter.attack.value = 0.001;
-        brickwallLimiter.release.value = 0.035;
+        brickwallLimiter.threshold.value = -0.3;
+        brickwallLimiter.knee.value = 1.0;
+        brickwallLimiter.ratio.value = 12;
+        brickwallLimiter.attack.value = 0.002;
+        brickwallLimiter.release.value = 0.04;
 
         source.connect(highpass);
         highpass.connect(bassShelf);
@@ -457,24 +457,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, [applyMasteringProfile]);
-
-  // Automatically unlock/resume Web Audio API on first mobile/desktop user gesture
-  useEffect(() => {
-    const unlockAudioContext = () => {
-      const ctx = audioContextRef.current;
-      if (ctx && ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
-    };
-    window.addEventListener("touchstart", unlockAudioContext, { passive: true });
-    window.addEventListener("pointerdown", unlockAudioContext, { passive: true });
-    window.addEventListener("keydown", unlockAudioContext, { passive: true });
-    return () => {
-      window.removeEventListener("touchstart", unlockAudioContext);
-      window.removeEventListener("pointerdown", unlockAudioContext);
-      window.removeEventListener("keydown", unlockAudioContext);
-    };
-  }, []);
 
   // Safe apply volume directly to active engines without triggering fade loops
   const applyEngineVolume = useCallback(
@@ -998,7 +980,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ytRef.current.pauseVideo();
         }
       } catch {}
-      audio.crossOrigin = "anonymous";
+      audio.crossOrigin = song.source === "upload" ? "use-credentials" : "anonymous";
       ensureDirectAudioBoost();
       audio.src = resolveUrl(song.audioUrl);
       applyEngineVolume(crossfadeRef.current ? 0 : volumeRef.current);

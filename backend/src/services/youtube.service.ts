@@ -855,15 +855,13 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
     const audioFormats = formats
       .filter((f) => f && typeof f.url === "string" && String(f.mimeType || "").startsWith("audio/"))
       .sort((a, b) => {
-        // Prefer audio/mp4 (AAC — 100% iOS Safari & mobile/desktop compatible) and pick highest bitrate first (e.g. 256kbps itag 141 > 128kbps itag 140)
+        const aIs140 = Number(a.itag) === 140 ? 1 : 0;
+        const bIs140 = Number(b.itag) === 140 ? 1 : 0;
+        if (aIs140 !== bIs140) return bIs140 - aIs140;
         const aMp4 = String(a.mimeType || "").startsWith("audio/mp4") ? 1 : 0;
         const bMp4 = String(b.mimeType || "").startsWith("audio/mp4") ? 1 : 0;
         if (aMp4 !== bMp4) return bMp4 - aMp4;
-        const bitrateDiff = Number(b.bitrate || 0) - Number(a.bitrate || 0);
-        if (bitrateDiff !== 0) return bitrateDiff;
-        const aIs140 = Number(a.itag) === 140 ? 1 : 0;
-        const bIs140 = Number(b.itag) === 140 ? 1 : 0;
-        return bIs140 - aIs140;
+        return Number(b.bitrate || 0) - Number(a.bitrate || 0);
       });
 
     return { url: audioFormats[0]?.url || null, status };

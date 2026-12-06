@@ -35,27 +35,8 @@ function getBackendUrl(): string {
   return envUrl || "https://auravibe-production-3bb1.up.railway.app";
 }
 
-function getApiBaseUrl(backendUrl: string): string {
-  if (typeof window !== "undefined" && window.location) {
-    const { hostname, protocol } = window.location;
-    const isLocalHost =
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname);
-
-    // On HTTPS web deployments (Vercel / custom domain), route JSON API calls through
-    // the same-origin /api rewrite proxy so auth cookies are first-party (never blocked
-    // by iOS Safari ITP, Brave Shields, or Firefox ETP) and zero CORS preflights occur.
-    // Binary audio streams (/api/music/stream, /api/files) still use BACKEND_URL via resolveUrl().
-    if (!isLocalHost && protocol === "https:" && process.env.REACT_APP_USE_API_PROXY !== "false") {
-      return "/api";
-    }
-  }
-  return `${backendUrl}/api`;
-}
-
 export const BACKEND_URL = getBackendUrl();
-export const API = getApiBaseUrl(BACKEND_URL);
+export const API = `${BACKEND_URL}/api`;
 
 const CLIENT_TIMEZONE = (() => {
   try {
