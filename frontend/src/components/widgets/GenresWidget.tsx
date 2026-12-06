@@ -81,30 +81,37 @@ export function GenresWidget(_props: GenresWidgetProps) {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {displayCategories.map((genre) => (
-          <button
-            key={genre.name}
-            onClick={() => navigate(`/search?q=${encodeURIComponent(genre.name)}`)}
-            className={`group relative h-[124px] rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${genre.color} hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer`}
-          >
-            {genre.coverUrl && (
-              <img
-                src={genre.coverUrl}
-                alt={genre.name}
-                onError={(e) => {
-                  (e.currentTarget as HTMLElement).style.display = "none";
-                }}
-                className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
+        {displayCategories.length === 0
+          ? Array.from({ length: 8 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-[124px] rounded-xl bg-muted/40 border border-border/30 animate-pulse"
               />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
-            <div className="absolute inset-x-0 bottom-0 p-3 z-10">
-              <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
-                {genre.name}
-              </span>
-            </div>
-          </button>
-        ))}
+            ))
+          : displayCategories.map((genre) => (
+              <button
+                key={genre.name}
+                onClick={() => navigate(`/search?q=${encodeURIComponent(genre.name)}`)}
+                className={`group relative h-[124px] rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${genre.color} hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer`}
+              >
+                {genre.coverUrl && (
+                  <img
+                    src={genre.coverUrl}
+                    alt={genre.name}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLElement).style.display = "none";
+                    }}
+                    className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
+                <div className="absolute inset-x-0 bottom-0 p-3 z-10">
+                  <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
+                    {genre.name}
+                  </span>
+                </div>
+              </button>
+            ))}
       </div>
     </div>
   );

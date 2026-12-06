@@ -140,6 +140,26 @@ export function getCachedCategoriesSync(): any[] {
   return [];
 }
 
+export async function getWithRetry<T = any>(
+  url: string,
+  config?: any,
+  retries = 2
+): Promise<{ data: T } | null> {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await api.get<T>(url, config);
+    } catch (err: any) {
+      if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return null;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
 export function fetchStableCategories(forceRefresh = false): Promise<any[]> {
   const cc = getActiveRegionCode();
   purgeLegacyCategoryStorage(cc);
@@ -158,18 +178,20 @@ export function fetchStableCategories(forceRefresh = false): Promise<any[]> {
   const active = inFlightCategoriesByRegion.get(cc);
   if (active && !forceRefresh) return active;
 
-  const req = api
-    .get("/music/categories", { params: forceRefresh ? { refresh: "true" } : undefined })
+  const req = getWithRetry("/music/categories", {
+    params: forceRefresh ? { refresh: "true" } : undefined,
+  })
     .then((res) => {
-      const valid = Array.isArray(res.data) ? res.data.filter((c: any) => c && c.name) : [];
+      const valid = Array.isArray(res?.data) ? res!.data.filter((c: any) => c && c.name) : [];
       if (valid.length > 0) {
         const resolvedCc = getActiveRegionCode();
         memoryCategoriesByRegion.set(resolvedCc, { items: valid, fetchedAt: Date.now() });
         try {
           localStorage.setItem(`${CATEGORY_STORAGE_PREFIX}${resolvedCc}`, JSON.stringify(valid));
         } catch {}
+        return valid;
       }
-      return valid;
+      return getCachedCategoriesSync();
     })
     .catch(() => getCachedCategoriesSync())
     .finally(() => {
@@ -178,4 +200,9 @@ export function fetchStableCategories(forceRefresh = false): Promise<any[]> {
 
   inFlightCategoriesByRegion.set(cc, req);
   return req;
+}
+
+// Eagerly kick off category prefetch at module boot so Home & Search render immediately on first visit
+if (typeof window !== "undefined") {
+  fetchStableCategories().catch(() => {});
 }

@@ -14,7 +14,7 @@ const Slider = React.forwardRef<
     <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-primary/20">
       <SliderPrimitive.Range className="absolute h-full bg-primary" />
     </SliderPrimitive.Track>
-    <SliderPrimitive.Thumb className="block h-3 w-3 rounded-full bg-foreground shadow-sm opacity-90 sm:opacity-0 sm:group-hover/av-slider:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-125 transition-all duration-150 cursor-pointer" />
+    <SliderPrimitive.Thumb className="block h-2 w-2 rounded-full bg-white shadow-sm opacity-0 [@media(hover:hover)]:group-hover/av-slider:opacity-100 group-active/av-slider:opacity-100 group-data-[scrubbing=true]/av-slider:opacity-100 outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:scale-110 transition-all duration-150 cursor-pointer" />
   </SliderPrimitive.Root>
 ));
 Slider.displayName = SliderPrimitive.Root.displayName;

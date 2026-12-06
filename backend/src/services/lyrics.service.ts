@@ -498,6 +498,24 @@ function stripLyricCollaborators(artist = ""): string {
   );
 }
 
+const COVER_OR_KARAOKE_LYRIC_ARTIST_REGEX =
+  /\b(karaoke|8\s*-?\s*bit|ukulele\s+boys|piano\s+bar|soundwaves|charttraxx|party\s+tyme|amazing\s+karaoke|backing\s+business|hit\s+crew|countdown\s+singers|starlite|ameritz|done\s+again|sunfly|zoom\s+karaoke|sing\s+king|tribute|string\s+quartet|vitamin\s+string|rockabye|lullaby|music\s+box|chiptune|cover\s+band|session\s+players|群星)\b/i;
+
+function isLyricArtistMatched(candidateArtist: string, targetArtist: string): boolean {
+  const normCand = normalizeLyricTitle(candidateArtist);
+  const normTarget = normalizeLyricTitle(targetArtist);
+  if (!normCand || !normTarget) return false;
+  if (normCand === normTarget) return true;
+  const candCompact = normCand.replace(/\s+/g, "");
+  const targetCompact = normTarget.replace(/\s+/g, "");
+  if (candCompact.length >= 3 && candCompact === targetCompact) return true;
+  const escTarget = normTarget.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escCand = normCand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`\\b${escTarget}\\b`, "i").test(normCand)) return true;
+  if (normCand.length >= 3 && new RegExp(`\\b${escCand}\\b`, "i").test(normTarget)) return true;
+  return false;
+}
+
 const VERSION_KEYWORDS = [
   "stripped",
   "remix",
@@ -766,18 +784,26 @@ async function fetchNetEaseWordSyncedLyrics(
     let bestScore = -999;
 
     for (const s of songs) {
+      if (Number(s.originCoverType) === 2 && !/\bcover\b/i.test(lowerReqTitle)) continue;
+      if (s.noCopyrightRcmd) continue;
+
       const sTitle = String(s.name || "");
       const lowerSTitle = sTitle.toLowerCase();
       const sArtists: string[] = Array.isArray(s.ar)
-        ? s.ar.map((a: any) => String(a.name || "").toLowerCase())
+        ? s.ar.map((a: any) => String(a.name || "").trim()).filter(Boolean)
         : [];
       const sDurSec = s.dt ? Math.round(Number(s.dt) / 1000) : 0;
 
+      if (
+        !/\b(cover|karaoke|tribute)\b/i.test(lowerReqTitle) &&
+        sArtists.some((a) => COVER_OR_KARAOKE_LYRIC_ARTIST_REGEX.test(a))
+      ) {
+        continue;
+      }
+
       const titleMatch = isExactOrQualifiedLyricTitleMatch(sTitle, cleanTitle);
       if (!titleMatch.matched) continue;
-      const artistMatched = sArtists.some(
-        (a) => a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a)
-      );
+      const artistMatched = sArtists.some((a) => isLyricArtistMatched(a, targetArtist));
       if (!artistMatched) continue;
 
       let score = titleMatch.exact ? 120 : 85;
@@ -905,9 +931,7 @@ async function fetchQQMusicCandidates(
       const qqTitleMatch = isExactOrQualifiedLyricTitleMatch(sTitle, cleanTitle);
       if (!qqTitleMatch.matched) continue;
 
-      const artistMatched = sSingers.some(
-        (a) => a && (a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a))
-      );
+      const artistMatched = sSingers.some((a) => a && isLyricArtistMatched(a, targetArtist));
       if (!artistMatched) continue;
 
       let score = qqTitleMatch.exact ? 120 : 85;
@@ -1023,12 +1047,12 @@ export async function fetchLyrics(
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
   const tvTag = /\btaylors?\s+version\b/i.test(`${title} ${album}`) ? "|tv" : "";
-  const key = `v8:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
+  const key = `v9:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
 
   if (!legacyLyricsCachePurged) {
     legacyLyricsCachePurged = true;
     try {
-      await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v8:%'`);
+      await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v9:%'`);
     } catch {
       // Ignore cleanup error
     }
@@ -1306,18 +1330,22 @@ async function fetchLyricsInternal(
             return { ...c, score: -9999 };
           }
 
-          // 2. Artist verification (including hyphenated/spaced variants like Flow G vs Flow-G)
+          // 2. Strict word-boundary artist verification & cover/karaoke artist rejection
+          if (
+            !/\b(cover|karaoke|tribute)\b/i.test(lowerRequestedTitle) &&
+            COVER_OR_KARAOKE_LYRIC_ARTIST_REGEX.test(lowerItemArtist)
+          ) {
+            return { ...c, score: -9999 };
+          }
           if (lowerItemArtist === targetArtist || normItemArtist === normTargetArtist) {
             score += 95;
           } else if (
-            lowerItemArtist.includes(targetArtist) ||
-            normItemArtist.includes(normTargetArtist) ||
-            targetArtist.includes(lowerItemArtist.replace(/\s*-\s*$/, "").trim()) ||
-            lowerItemTitle.includes(targetArtist)
+            isLyricArtistMatched(item.artistName || "", cleanArtist) ||
+            isLyricArtistMatched(item.trackName || "", cleanArtist)
           ) {
             score += 75;
           } else {
-            score -= 180;
+            score -= 220;
           }
 
           // 3. Studio version vs Lyric Video / Live / Remix / Stripped verification

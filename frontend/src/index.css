@@ -8,9 +8,9 @@ html {
   --av-safe-bottom: env(safe-area-inset-bottom, 0px);
   --av-safe-top: env(safe-area-inset-top, 0px);
   --av-player-h: 76px;
-  --av-nav-h: 56px;
-  --av-player-offset: 8px;
-  --av-player-bottom: calc(var(--av-nav-h) + var(--av-safe-bottom) + var(--av-player-offset));
+  --av-nav-h: 0px;
+  --av-player-offset: 12px;
+  --av-player-bottom: calc(var(--av-safe-bottom) + var(--av-player-offset));
 }
 
 @media (min-width: 768px) {
@@ -162,27 +162,17 @@ body {
 }
 
 .am-lyric-line {
-  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: opacity;
+  color: rgba(255, 255, 255, 0.45);
+  transition:
+    opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
-.am-word {
-  display: inline-block;
-  position: relative;
-  padding-inline: 0.015em;
-  color: rgba(255, 255, 255, 0.48);
-  background-image: linear-gradient(
-    90deg,
-    #ffffff calc(var(--word-fill, -10%) - 5%),
-    rgba(255, 255, 255, 0.48) calc(var(--word-fill, -10%) + 5%)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.am-lyric-line-active .am-word {
-  text-shadow: 0 2px 14px rgba(255, 255, 255, 0.14);
+.am-lyric-line-active {
+  color: #ffffff;
+  text-shadow: 0 2px 16px rgba(255, 255, 255, 0.16);
 }
 
 .scrollbar-hide::-webkit-scrollbar {

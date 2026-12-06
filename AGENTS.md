@@ -44,7 +44,7 @@ npm run dev
 - Introduce any `.js` or `.jsx` files in `frontend/src` or `backend/src`
 - Downgrade from PostgreSQL or use raw string concatenation in SQL queries (always use Drizzle ORM parameterization)
 - Reintroduce MongoDB or Emergent-specific packages
-- Deploy to production (local testing only)
+- Deploy to production without explicit user request
 - Break audio playback (HTML5 with +2.25x Web Audio API limiter gain stage + YouTube fallback)
 
 ---

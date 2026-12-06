@@ -17,9 +17,17 @@ import { resolveUrl } from "@/lib/api";
 
 export interface AccountMenuProps {
   compact?: boolean;
+  side?: "top" | "bottom";
+  align?: "center" | "end" | "start";
+  triggerTestId?: string;
 }
 
-export function AccountMenu({ compact = false }: AccountMenuProps) {
+export function AccountMenu({
+  compact = false,
+  side = "top",
+  align = "center",
+  triggerTestId = "account-menu-trigger",
+}: AccountMenuProps) {
   const { user, logout, switchAccount } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,11 +71,12 @@ export function AccountMenu({ compact = false }: AccountMenuProps) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild data-testid="account-menu-trigger">
+      <PopoverTrigger asChild data-testid={triggerTestId}>
         <button
-          className={`w-full flex items-center gap-2.5 rounded-xl hover:bg-accent/60 transition-colors cursor-pointer ${
-            compact ? "p-1" : "p-1.5"
+          className={`${compact ? "w-auto" : "w-full"} flex items-center gap-2.5 rounded-full hover:bg-accent/60 transition-colors cursor-pointer ${
+            compact ? "p-0.5" : "p-1.5 rounded-xl"
           }`}
+          aria-label="Account menu"
         >
           <Avatar className="h-8 w-8 border border-border">
             <AvatarImage src={resolveUrl(user.picture)} alt={user.name} />
@@ -89,10 +98,10 @@ export function AccountMenu({ compact = false }: AccountMenuProps) {
         </button>
       </PopoverTrigger>
       <PopoverContent
-        align="center"
-        side="top"
+        align={align}
+        side={side}
         sideOffset={10}
-        className="w-[var(--radix-popover-trigger-width)] min-w-[220px] p-1.5 bg-popover/95 backdrop-blur-2xl border-border shadow-xl rounded-xl"
+        className={`${compact ? "w-[230px]" : "w-[var(--radix-popover-trigger-width)]"} min-w-[220px] p-1.5 bg-popover/95 backdrop-blur-2xl border-border shadow-xl rounded-2xl z-[80]`}
         data-testid="account-menu-content"
       >
         <div className="flex items-center gap-2.5 p-2 mb-0.5">

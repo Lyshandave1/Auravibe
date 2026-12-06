@@ -54,12 +54,14 @@ export function MusicPlayer() {
   const [expanded, setExpanded] = useState<boolean | string>(false);
   const [showVolume, setShowVolume] = useState(false);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const lastLiveSeekRef = useRef<number>(0);
   const scrubCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volumeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setScrubProgress(null);
+    setIsScrubbing(false);
     if (scrubCommitTimerRef.current) {
       clearTimeout(scrubCommitTimerRef.current);
       scrubCommitTimerRef.current = null;
@@ -67,22 +69,26 @@ export function MusicPlayer() {
   }, [currentSong?.id]);
 
   const handleScrubChange = (v: number[]) => {
-    const val = v[0];
-    setScrubProgress(val);
-    const now = performance.now();
-    if (now - lastLiveSeekRef.current >= 80) {
-      lastLiveSeekRef.current = now;
-      seek(val);
-    }
+    setIsScrubbing(true);
+    setScrubProgress(v[0]);
   };
 
   const handleScrubCommit = (v: number[]) => {
     const val = v[0];
+    setIsScrubbing(false);
+    setScrubProgress(val);
     seek(val);
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.getAttribute("role") === "slider"
+    ) {
+      document.activeElement.blur();
+    }
     if (scrubCommitTimerRef.current) clearTimeout(scrubCommitTimerRef.current);
     scrubCommitTimerRef.current = setTimeout(() => {
       setScrubProgress(null);
-    }, 120);
+    }, 600);
   };
 
   const displayProgress = scrubProgress !== null ? scrubProgress : progress;
@@ -365,7 +371,8 @@ export function MusicPlayer() {
                   step={0.1}
                   onValueChange={handleScrubChange}
                   onValueCommit={handleScrubCommit}
-                  className="group/slider cursor-pointer flex-1 [&>span:first-child]:h-1.5 [&>span:first-child]:rounded-full [&>span:last-child]:h-2.5 [&>span:last-child]:w-2.5 [&>span:last-child]:opacity-0 hover:[&>span:last-child]:opacity-100 [&>span:last-child]:transition-opacity"
+                  data-scrubbing={isScrubbing ? "true" : undefined}
+                  className="group/slider cursor-pointer flex-1 [&>span:first-child]:h-1.5 [&>span:first-child]:rounded-full [&>span:last-child]:h-2 [&>span:last-child]:w-2 [&>span:last-child]:opacity-0 [@media(hover:hover)]:hover:[&>span:last-child]:opacity-100 active:[&>span:last-child]:opacity-100 data-[scrubbing=true]:[&>span:last-child]:opacity-100 [&>span:last-child]:transition-opacity"
                   data-testid="player-progress"
                 />
                 <span
@@ -495,6 +502,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
   const [showRemainingTime, setShowRemainingTime] = useState(true);
   const [palette, setPalette] = useState<[string, string, string] | null>(null);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const lastLiveSeekRef = useRef<number>(0);
   const scrubCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -503,6 +511,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
 
   useEffect(() => {
     setScrubProgress(null);
+    setIsScrubbing(false);
     if (scrubCommitTimerRef.current) {
       clearTimeout(scrubCommitTimerRef.current);
       scrubCommitTimerRef.current = null;
@@ -510,22 +519,26 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
   }, [activeSong?.id]);
 
   const handleScrubChange = (v: number[]) => {
-    const val = v[0];
-    setScrubProgress(val);
-    const now = performance.now();
-    if (now - lastLiveSeekRef.current >= 80) {
-      lastLiveSeekRef.current = now;
-      seek(val);
-    }
+    setIsScrubbing(true);
+    setScrubProgress(v[0]);
   };
 
   const handleScrubCommit = (v: number[]) => {
     const val = v[0];
+    setIsScrubbing(false);
+    setScrubProgress(val);
     seek(val);
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.getAttribute("role") === "slider"
+    ) {
+      document.activeElement.blur();
+    }
     if (scrubCommitTimerRef.current) clearTimeout(scrubCommitTimerRef.current);
     scrubCommitTimerRef.current = setTimeout(() => {
       setScrubProgress(null);
-    }, 120);
+    }, 600);
   };
 
   const displayProgress = scrubProgress !== null ? scrubProgress : progress;
@@ -714,7 +727,9 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 step={0.1}
                 onValueChange={handleScrubChange}
                 onValueCommit={handleScrubCommit}
+                data-scrubbing={isScrubbing ? "true" : undefined}
                 className="cursor-pointer flex-1"
+                data-testid="now-playing-progress"
               />
               <button
                 type="button"

@@ -295,7 +295,32 @@ const COMPILATION_ALBUM_REGEX =
   /\b(?:soundtrack|original score|film score|game score|video game|original game soundtrack|from\s+gta\s*v?i?|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
 
 const VARIANT_VERSION_REGEX =
-  /\b(?:acoustic|stripped|demo|a cappella|acappella|live|remix|karaoke|instrumental|sped up|slowed|reverb|nightcore|8d audio|8d|deep version|boost version|upbeat version|chill version|piano version|dance version|club version|bass boosted|ultra slowed|reimagined|secret verse|parody|fan made|ai cover|voice memo|commentary|cover|female cover|male cover|piano cover|guitar cover)\b|\([\w\s]+\bver\.?\)/i;
+  /\b(?:acoustic|stripped|demo|a cappella|acappella|live|remix|karaoke|instrumental|sped up|slowed|reverb|nightcore|8d audio|8d|deep version|boost version|upbeat version|chill version|piano version|dance version|club version|bass boosted|ultra slowed|reimagined|secret verse|parody|fan made|ai cover|voice memo|commentary|cover|female cover|male cover|piano cover|guitar cover|minus one|backing track|extended mix|club mix|radio edit|orchestral version|lullaby|music box|tiny desk|cozy cove|wish bus)\b|\([\w\s]+\bver\.?\)/i;
+
+// Strict qualifier detector for alternate/non-official versions in track titles or albums
+// Matches parenthetical/bracketed/hyphenated version markers without falsely rejecting original song titles like "Live Forever"
+const NON_OFFICIAL_TITLE_QUALIFIER_REGEX =
+  /(?:[\(\[]\s*(?:[^)\]]*\b(?:live|acoustic|stripped|demo|voice memo|commentary|karaoke|instrumental|sped up|slowed|reverb|nightcore|remix|rmx|cover|tribute|a cappella|acappella|8d|unplugged|piano ver(?:sion)?|orchestral|minus one|backing track|extended|club mix|radio edit|tiny desk|cozy cove|wish bus|session|long pond|lullaby|music box|parody|ai cover)\b[^)\]]*)[\)\]]|\s[-–—]\s*(?:live(?:\s+(?:at|in|from|version|session))?|acoustic(?:\s+version)?|stripped|demo|voice memo|commentary|karaoke|instrumental|sped up|slowed(?:\s*\+?\s*reverb)?|nightcore|remix|cover|unplugged|a cappella|extended|radio edit)\b)/i;
+
+function isNonOfficialVariantTrack(title = "", album = ""): boolean {
+  if (!title) return false;
+  if (NON_OFFICIAL_TITLE_QUALIFIER_REGEX.test(title)) return true;
+  if (
+    /\b(?:karaoke|instrumental|sped up|slowed|nightcore|8d audio|voice memo|commentary|minus one|backing track|parody|ai cover|lullaby|music box|cozy cove|wish bus|tiny desk)\b/i.test(
+      `${title} ${album}`
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:live at|live from|live in|unplugged|acoustic sessions?|karaoke|tribute to|remix album|sped up|slowed)\b/i.test(
+      album
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 // Dynamic registry of verified regional Apple Music artistIds ("{CC}:{compactArtistKey}" -> artistId)
 const officialRegionalArtistIds = new Map<string, number>();
@@ -363,6 +388,7 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
     const combinedMeta = `${song.title} ${song.artist} ${song.album || ""} ${song.genre || ""}`;
     if (!userAskedForSpamOrVariant && SPAM_KEYWORDS_REGEX.test(combinedMeta)) return;
     if (!userAskedForSpamOrVariant && /children's music/i.test(song.genre || "")) return;
+    if (!userAskedForSpamOrVariant && isNonOfficialVariantTrack(song.title, song.album || "")) return;
 
     const normTitle = normalizeSongTitle(song.title);
     if (!normTitle) return;
@@ -3223,6 +3249,7 @@ async function computeArtistDetailsFresh(
     storeRawSongs.forEach((r, idx) => addItunesRawTrack(r, Math.max(350, 920 - idx * 10), false));
 
     deezerSongs.forEach((ds, idx) => {
+      if (SPAM_KEYWORDS_REGEX.test(`${ds.title} ${ds.artist} ${ds.album || ""}`)) return;
       const normTitle = normalizeSongTitle(ds.title);
       if (!normTitle || imposterTrackTitles.has(normTitle)) return;
       if (!isStrictArtistMatch(ds.artist, name, ds.title)) return;
@@ -3238,6 +3265,7 @@ async function computeArtistDetailsFresh(
 
     for (const dt of dbTracks) {
       const s = dt as Song;
+      if (SPAM_KEYWORDS_REGEX.test(`${s.title} ${s.artist} ${s.album || ""}`)) continue;
       if (!isStrictArtistMatch(s.artist, name, s.title)) continue;
       const normTitle = normalizeSongTitle(s.title);
       if (!normTitle || imposterTrackTitles.has(normTitle)) continue;
@@ -3249,8 +3277,16 @@ async function computeArtistDetailsFresh(
       });
     }
 
+    // Strict Official Studio Filter: exclude non-official/alternate variant tracks (Live, Acoustic, Sped Up,
+    // Slowed, Karaoke, Instrumental, Demo, Voice Memo, Remix, Cover) while keeping a safe fallback if an
+    // artist exclusively has acoustic/live releases.
+    const officialStudioPool = trackPool.filter(
+      (item) => !isNonOfficialVariantTrack(item.song.title, item.song.album || "")
+    );
+    const activePool = officialStudioPool.length >= 3 ? officialStudioPool : trackPool;
+
     const deduped = new Map<string, { song: Song; popularityScore: number; releaseQuality: number }>();
-    for (const item of trackPool) {
+    for (const item of activePool) {
       const key = normalizeSongTitle(item.song.title);
       if (!key) continue;
       const prev = deduped.get(key);
@@ -3397,7 +3433,7 @@ export async function getArtistDetails(
     if (primary.length >= 2) name = primary;
   }
   const cleanName = name.toLowerCase().trim();
-  const cacheKey = `artist_v10:${region.countryCode}:${compactArtistKey(cleanName) || cleanName}`;
+  const cacheKey = `artist_v11:${region.countryCode}:${compactArtistKey(cleanName) || cleanName}`;
 
   const cached = l1Cache.get<any>(cacheKey);
   if (cached && cached.topTracks?.length > 0) return cached;

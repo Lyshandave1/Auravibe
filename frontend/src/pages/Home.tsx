@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   api,
+  getWithRetry,
   resolveUrl,
   getActiveRegionCode,
   setActiveRegionCode,
@@ -35,7 +36,7 @@ interface HeroSlide {
 
 const memoryFeedByRegion = new Map<string, FeedData>();
 let eagerFeedPromise: Promise<any> | null =
-  typeof window !== "undefined" ? api.get("/music/feed").catch(() => null) : null;
+  typeof window !== "undefined" ? getWithRetry("/music/feed") : null;
 const responsiveRailItemClass = (i: number): string =>
   i === 3 ? "sm:hidden md:block" : i === 4 ? "hidden lg:block" : "";
 
@@ -75,7 +76,7 @@ export default function Home() {
   );
 
   useEffect(() => {
-    const req = eagerFeedPromise || api.get("/music/feed").catch(() => null);
+    const req = eagerFeedPromise || getWithRetry("/music/feed");
     eagerFeedPromise = null;
 
     req.then((r) => {
@@ -99,10 +100,9 @@ export default function Home() {
       if (cats.length > 0) setMobileCategories(cats.slice(0, 10));
     });
 
-    api
-      .get("/music/featured")
+    getWithRetry("/music/featured")
       .then((r) => {
-        if (Array.isArray(r.data) && r.data.length > 0) {
+        if (r && Array.isArray(r.data) && r.data.length > 0) {
           const normalized = r.data.map((s: any) => ({
             id: s.id,
             tag: s.tag || s.badge || "FEATURED",
@@ -208,6 +208,27 @@ export default function Home() {
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-8 items-start">
         {/* Left / Main Feed Column */}
         <div className="min-w-0 space-y-10">
+          {/* First-Load Instant Skeletons (never show a blank screen while feed warms up) */}
+          {!currentHero && !feed && (
+            <div className="space-y-10" data-testid="home-loading-skeleton">
+              <div className="w-full rounded-2xl md:rounded-3xl border border-border/40 bg-card/50 animate-pulse min-h-[250px] sm:min-h-[310px] md:min-h-[420px]" />
+              {[0, 1].map((railIdx) => (
+                <div key={railIdx} className="space-y-4">
+                  <div className="h-6 w-44 rounded-lg bg-card/60 animate-pulse" />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div key={i} className={`space-y-2.5 ${responsiveRailItemClass(i)}`}>
+                        <div className="aspect-square rounded-2xl bg-card/50 border border-border/30 animate-pulse" />
+                        <div className="h-3.5 w-3/4 rounded bg-card/50 animate-pulse" />
+                        <div className="h-3 w-1/2 rounded bg-card/40 animate-pulse" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Featured Hero Banner */}
           {currentHero && (
             <div

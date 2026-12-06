@@ -7,6 +7,7 @@ import { SongList } from "@/components/SongList";
 import { PlaylistCard } from "@/components/cards/PlaylistCard";
 import { ArtistCard } from "@/components/cards/ArtistCard";
 import { useUI } from "@/context/UIContext";
+import { useAuth } from "@/context/AuthContext";
 import {
   Select,
   SelectContent,
@@ -38,10 +39,17 @@ export default function Library() {
     toggleFavorite,
   } = useData();
   const { playCollection } = usePlayer();
-  const { openCreatePlaylist, openUpload } = useUI();
+  const { openCreatePlaylist, openUpload, promptSignIn } = useUI();
+  const { user, loading: authLoading } = useAuth();
   const { t } = useLanguage();
   const [sort, setSort] = useState("added");
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      promptSignIn();
+    }
+  }, [authLoading, user, promptSignIn]);
 
   const [artistCovers, setArtistCovers] = useState<Record<string, string>>({});
 

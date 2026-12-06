@@ -13,6 +13,11 @@ services:
       POSTGRES_DB: music
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U music -d music"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - music-net
 
@@ -26,7 +31,8 @@ services:
       PGADMIN_DEFAULT_EMAIL: admin@music.com
       PGADMIN_DEFAULT_PASSWORD: musicadmin
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     volumes:
       - pgadmin_data:/var/lib/pgadmin
       - ./pgadmin-servers.json:/etc/pgadmin/servers.json:ro
@@ -41,4 +47,4 @@ volumes:
 networks:
   music-net:
     name: music-net
-    external: true
+    driver: bridge

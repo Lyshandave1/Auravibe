@@ -64,7 +64,7 @@ app.use(
       "Range",
       "X-Client-Timezone",
     ],
-    exposedHeaders: ["Content-Length", "Content-Range", "Accept-Ranges"],
+    exposedHeaders: ["Content-Length", "Content-Range", "Accept-Ranges", "X-Audio-Source"],
   })
 );
 

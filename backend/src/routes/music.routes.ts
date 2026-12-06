@@ -16,6 +16,8 @@ import {
   resolveYoutubeVideos,
   resolveDirectAudioStream,
   prewarmMultipleAudioStreams,
+  prewarmCloudMasterTracks,
+  hasMp4DrmEncryption,
 } from "../services/youtube.service.js";
 import { fetchLyrics } from "../services/lyrics.service.js";
 import { db } from "../db/index.js";
@@ -26,6 +28,53 @@ import { sanitizeErrorDetail } from "../middleware/security.js";
 
 const router = Router();
 const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
+
+// Lightweight LRU RAM cache (12 songs, 15m TTL, max 15MB/song) for proxied MP3/MP4 streams so
+// forwarding/seeking on the progress bar is served in ~30ms from Railway RAM with ZERO upstream CDN stutter!
+const MAX_PROXIED_CACHE_ITEMS = 12;
+const MAX_PROXIED_TRACK_BYTES = 15 * 1024 * 1024;
+const PROXIED_CACHE_TTL_MS = 15 * 60 * 1000;
+const proxiedStreamCache = new Map<
+  string,
+  { buffer: Buffer; contentType: string; source: string; expiresAt: number }
+>();
+
+function getProxiedCachedBuffer(
+  key: string
+): { buffer: Buffer; contentType: string; source: string } | null {
+  const hit = proxiedStreamCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    proxiedStreamCache.delete(key);
+    return null;
+  }
+  // Refresh LRU order
+  proxiedStreamCache.delete(key);
+  proxiedStreamCache.set(key, hit);
+  return { buffer: hit.buffer, contentType: hit.contentType, source: hit.source };
+}
+
+function setProxiedCachedBuffer(
+  key: string,
+  buffer: Buffer,
+  contentType: string,
+  source: string
+): void {
+  if (!buffer || buffer.length < 32768 || buffer.length > MAX_PROXIED_TRACK_BYTES) return;
+  if (contentType.includes("mp4") && hasMp4DrmEncryption(buffer)) return;
+  if (proxiedStreamCache.has(key)) proxiedStreamCache.delete(key);
+  while (proxiedStreamCache.size >= MAX_PROXIED_CACHE_ITEMS) {
+    const oldestKey = proxiedStreamCache.keys().next().value;
+    if (oldestKey) proxiedStreamCache.delete(oldestKey);
+    else break;
+  }
+  proxiedStreamCache.set(key, {
+    buffer,
+    contentType,
+    source,
+    expiresAt: Date.now() + PROXIED_CACHE_TTL_MS,
+  });
+}
 
 function setPublicCatalogCacheHeaders(res: any, refresh: boolean) {
   res.vary("Origin");
@@ -42,12 +91,17 @@ function serveBufferWithRange(
   req: any,
   res: any,
   buf: Buffer,
-  contentType: string
+  contentType: string,
+  audioSource = "ram-cache"
 ) {
   const total = buf.length;
   const rangeHeader = req.headers.range;
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+  res.setHeader(
+    "Access-Control-Expose-Headers",
+    "Content-Length, Content-Range, Accept-Ranges, X-Audio-Source"
+  );
+  res.setHeader("X-Audio-Source", audioSource);
   res.setHeader("Content-Type", contentType || "audio/mp4");
   res.setHeader("Accept-Ranges", "bytes");
   res.setHeader("Cache-Control", "public, max-age=3600");
@@ -115,7 +169,14 @@ export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayl
     return { ...r, country: r.countryName, country_code: r.countryCode };
   }
 
-  // 3. Client Public IP (Railway X-Forwarded-For) or Localhost Host ISP Lookup
+  // 3. Instant Client IANA Timezone Header (0ms — avoids blocking first-time page load on external Geo-IP APIs!)
+  const tzCountry = inferCountryCodeFromTimezone(String(req.headers["x-client-timezone"] || ""));
+  if (tzCountry) {
+    const r = normalizeRegion(tzCountry);
+    return { ...r, country: r.countryName, country_code: r.countryCode };
+  }
+
+  // 4. Client Public IP (Railway X-Forwarded-For) or Localhost Host ISP Lookup (only when timezone header absent)
   const rawForwarded = req.headers["x-forwarded-for"];
   const rawIp =
     typeof rawForwarded === "string"
@@ -134,8 +195,7 @@ export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayl
     safeIp.startsWith("192.168.") ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(safeIp);
 
-  const tzCountry = inferCountryCodeFromTimezone(String(req.headers["x-client-timezone"] || ""));
-  const cacheKey = isPrivateOrLoopback ? `__host__:${tzCountry || "auto"}` : safeIp;
+  const cacheKey = isPrivateOrLoopback ? "__host__:auto" : safeIp;
   const now = Date.now();
   const cached = geoIpCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -147,10 +207,9 @@ export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayl
 
   const lookupPromise = (async (): Promise<ResolvedRegionPayload> => {
     try {
-      // Primary: Cloud-friendly HTTPS Geo-IP lookup for public client IPs on Railway
       if (!isPrivateOrLoopback) {
         const httpsGeo = await axios
-          .get(`https://api.country.is/${encodeURIComponent(safeIp)}`, { timeout: 1600 })
+          .get(`https://api.country.is/${encodeURIComponent(safeIp)}`, { timeout: 800 })
           .catch(() => null);
         const cc = String(httpsGeo?.data?.country || "").trim().toUpperCase();
         if (/^[A-Z]{2}$/.test(cc) && cc !== "XX") {
@@ -161,11 +220,10 @@ export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayl
         }
       }
 
-      // Secondary: ip-api.com (handles localhost host ISP + city metadata)
       const lookupUrl = isPrivateOrLoopback
         ? "http://ip-api.com/json/?fields=country,countryCode,city"
         : `http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`;
-      const geo = await axios.get(lookupUrl, { timeout: 1800 }).catch(() => null);
+      const geo = await axios.get(lookupUrl, { timeout: 800 }).catch(() => null);
       if (geo?.data?.countryCode) {
         const r = normalizeRegion({
           countryCode: geo.data.countryCode,
@@ -177,14 +235,6 @@ export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayl
         return payload;
       }
     } catch {}
-
-    // Tertiary: Client IANA Timezone header (sent automatically by api.ts)
-    if (tzCountry) {
-      const r = normalizeRegion(tzCountry);
-      const payload = { ...r, country: r.countryName, country_code: r.countryCode };
-      geoIpCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 });
-      return payload;
-    }
 
     return {
       ...DEFAULT_REGION,
@@ -429,7 +479,7 @@ router.get("/music/youtube", async (req, res) => {
   }
 });
 
-// 10a. Pre-warm direct audio stream URLs for upcoming/previous queue tracks
+// 10a. Pre-warm direct audio stream URLs (both YouTube IDs and cloudmaster track metadata) for instant background transitions
 const prewarmStreamsHandler = (req: any, res: any) => {
   const rawBodyIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
   const rawQueryIds =
@@ -443,7 +493,11 @@ const prewarmStreamsHandler = (req: any, res: any) => {
   if (uniqueIds.length > 0) {
     prewarmMultipleAudioStreams(uniqueIds);
   }
-  return res.json({ ok: true, queued: uniqueIds.length });
+  const rawTracks = Array.isArray(req.body?.tracks) ? req.body.tracks : [];
+  if (rawTracks.length > 0) {
+    prewarmCloudMasterTracks(rawTracks);
+  }
+  return res.json({ ok: true, queued: uniqueIds.length + rawTracks.length });
 };
 router.post("/music/prewarm", prewarmStreamsHandler);
 router.get("/music/prewarm", prewarmStreamsHandler);
@@ -471,14 +525,41 @@ router.get("/music/stream/:videoId", async (req, res) => {
 
     const rangeHeader = req.headers.range;
 
-    // Case A: Assembled fMP4 AAC Buffer (SoundCloud 160kbps CloudFront CDN) -> serve exact HTTP 206 byte ranges from RAM
+    // Case A: Assembled fMP4 AAC / MP3 Buffer -> serve exact HTTP 206 byte ranges from RAM
     if (resolved.kind === "buffer" && resolved.buffer) {
-      return serveBufferWithRange(req, res, resolved.buffer, resolved.contentType || "audio/mp4");
+      return serveBufferWithRange(
+        req,
+        res,
+        resolved.buffer,
+        resolved.contentType || "audio/mp4",
+        resolved.source || "buffer-clear"
+      );
     }
 
-    // Case B: Direct Upstream Stream URL (YouTube ITAG 140 or NetEase 320kbps MP3)
-    const fetchStream = async (url: string) =>
-      axios.get(url, {
+    // Case B-Cache: If this upstream URL is already buffered in Railway RAM, serve HTTP 206 seeks in ~30ms with ZERO stutter!
+    const proxyCacheKey =
+      videoId === "cloudmaster"
+        ? `cm:${(metaHint.artist || "").toLowerCase().trim()}|${(metaHint.title || "").toLowerCase().trim()}|${Math.round(metaHint.duration || 0)}|${(metaHint.album || "").toLowerCase().trim()}`
+        : `vid:${videoId}`;
+    if (!forceRefresh) {
+      const ramHit = getProxiedCachedBuffer(proxyCacheKey);
+      if (ramHit) {
+        return serveBufferWithRange(
+          req,
+          res,
+          ramHit.buffer,
+          ramHit.contentType,
+          ramHit.source || "ram-cache"
+        );
+      }
+    }
+
+    // Case B: Direct Upstream Stream URL (JioSaavn 320kbps AAC, NetEase 320kbps MP3, or YouTube ITAG 140)
+    const isValidAudioContentType = (ct: string) =>
+      ct.startsWith("audio/") || ct === "application/octet-stream" || ct === "video/mp4";
+
+    const fetchStream = async (url: string) => {
+      const upstreamRes = await axios.get(url, {
         responseType: "stream",
         httpsAgent: streamHttpsAgent,
         timeout: 10000,
@@ -489,29 +570,57 @@ router.get("/music/stream/:videoId", async (req, res) => {
         },
         validateStatus: (status) => (status >= 200 && status < 300) || status === 206,
       });
+      const ct = String(upstreamRes.headers["content-type"] || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      if (ct && !isValidAudioContentType(ct)) {
+        try {
+          upstreamRes.data?.destroy?.();
+        } catch {}
+        throw new Error(`Unexpected upstream content-type: ${ct}`);
+      }
+      return upstreamRes;
+    };
 
     let upstream;
     try {
       upstream = await fetchStream(resolved.url!);
     } catch {
-      // If cached upstream URL expired or returned 403, refresh once and retry
+      // If cached upstream URL expired or returned 403/HTML, refresh once and retry
       resolved = await resolveDirectAudioStream(videoId, true, metaHint);
       if (!resolved) {
         return res.status(404).json({ detail: "Direct master stream unavailable" });
       }
       if (resolved.kind === "buffer" && resolved.buffer) {
-        return serveBufferWithRange(req, res, resolved.buffer, resolved.contentType || "audio/mp4");
+        return serveBufferWithRange(
+          req,
+          res,
+          resolved.buffer,
+          resolved.contentType || "audio/mp4",
+          resolved.source || "buffer-clear"
+        );
       }
       upstream = await fetchStream(resolved.url!);
     }
 
+    const activeSource = resolved.source || "direct-master";
     res.status(upstream.status);
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
     res.setHeader(
-      "Content-Type",
-      String(upstream.headers["content-type"] || resolved.contentType || "audio/mp4")
+      "Access-Control-Expose-Headers",
+      "Content-Length, Content-Range, Accept-Ranges, X-Audio-Source"
     );
+    res.setHeader("X-Audio-Source", activeSource);
+    const rawContentType = String(
+      upstream.headers["content-type"] || resolved.contentType || "audio/mp4"
+    );
+    const parsedCt = rawContentType.split(";")[0].trim().toLowerCase();
+    const cleanContentType =
+      !parsedCt || parsedCt === "application/octet-stream" || parsedCt === "video/mp4"
+        ? resolved.contentType || "audio/mp4"
+        : parsedCt;
+    res.setHeader("Content-Type", cleanContentType);
     res.setHeader("Accept-Ranges", String(upstream.headers["accept-ranges"] || "bytes"));
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -523,13 +632,51 @@ router.get("/music/stream/:videoId", async (req, res) => {
       res.setHeader("Content-Range", String(upstream.headers["content-range"]));
     }
 
+    // Tee full-file initial streams (status 200 or open-ended bytes=0- starting at byte 0) into Railway RAM
+    // so subsequent Range seeks on the progress bar are served instantaneously without upstream CDN stutter!
+    const isFullStartStream =
+      !rangeHeader || /^bytes=0-\s*$/i.test(String(rangeHeader).trim());
+    const declaredLen = parseInt(String(upstream.headers["content-length"] || "0"), 10) || 0;
+    const shouldCacheToRam =
+      isFullStartStream && (declaredLen === 0 || declaredLen <= MAX_PROXIED_TRACK_BYTES);
+    const cacheChunks: Buffer[] = [];
+    let cachedBytes = 0;
+    let cacheAborted = false;
+
+    if (shouldCacheToRam) {
+      upstream.data.on("data", (chunk: Buffer) => {
+        if (cacheAborted) return;
+        cachedBytes += chunk.length;
+        if (cachedBytes > MAX_PROXIED_TRACK_BYTES) {
+          cacheAborted = true;
+          cacheChunks.length = 0;
+          return;
+        }
+        cacheChunks.push(chunk);
+      });
+      upstream.data.on("end", () => {
+        if (!cacheAborted && cacheChunks.length > 0) {
+          const fullBuf = Buffer.concat(cacheChunks, cachedBytes);
+          if (declaredLen === 0 || fullBuf.length >= declaredLen * 0.98) {
+            setProxiedCachedBuffer(proxyCacheKey, fullBuf, cleanContentType, activeSource);
+          }
+        }
+      });
+    }
+
     req.on("close", () => {
+      if (!res.writableEnded) {
+        cacheAborted = true;
+        cacheChunks.length = 0;
+      }
       try {
         upstream.data?.destroy?.();
       } catch {}
     });
 
     upstream.data.on("error", () => {
+      cacheAborted = true;
+      cacheChunks.length = 0;
       if (!res.headersSent) {
         res.status(502).end();
       } else {

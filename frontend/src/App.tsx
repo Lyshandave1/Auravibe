@@ -7,7 +7,7 @@ import { Toaster } from "sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { DataProvider, useData } from "@/context/DataContext";
 import { PlayerProvider, usePlayer } from "@/context/PlayerContext";
-import { UIProvider } from "@/context/UIContext";
+import { UIProvider, useUI } from "@/context/UIContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 
 import { AppLayout } from "@/components/AppLayout";
@@ -99,6 +99,12 @@ function LoadingScreen() {
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
+  const { promptSignIn } = useUI();
+  useEffect(() => {
+    if (!loading && !user) {
+      promptSignIn();
+    }
+  }, [loading, user, promptSignIn]);
   if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/" replace />;
   return <>{children}</>;
