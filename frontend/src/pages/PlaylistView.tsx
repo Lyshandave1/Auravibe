@@ -57,10 +57,11 @@ export default function PlaylistView() {
   } = useData();
   const { playCollection, addToQueue } = usePlayer();
   const { openRename } = useUI();
-  const [playlist, setPlaylist] = useState<Playlist | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = playlists.find((p) => p.id === id);
+  const [playlist, setPlaylist] = useState<Playlist | null>(() => cached || null);
+  const [loading, setLoading] = useState(!cached);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [localSongs, setLocalSongs] = useState<Song[]>([]);
+  const [localSongs, setLocalSongs] = useState<Song[]>(() => cached?.songs || []);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -69,8 +70,6 @@ export default function PlaylistView() {
   const [searching, setSearching] = useState(false);
   const [recommended, setRecommended] = useState<Song[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
-
-  const cached = playlists.find((p) => p.id === id);
 
   useEffect(() => {
     let alive = true;

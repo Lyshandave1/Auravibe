@@ -179,13 +179,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (settings.audioQuality) audioQualityRef.current = settings.audioQuality;
     } else {
       try {
-        const cached = JSON.parse(localStorage.getItem("av_settings_cache") || "{}");
+        const uid = user?.userId || user?.user_id || user?.id;
+        const key = uid ? `av_u_${uid}_settings` : "av_settings_cache";
+        const cached = JSON.parse(localStorage.getItem(key) || "{}");
         if (typeof cached.autoplay === "boolean") autoplayRef.current = cached.autoplay;
         if (typeof cached.crossfade === "boolean") crossfadeRef.current = cached.crossfade;
         if (cached.audioQuality) audioQualityRef.current = cached.audioQuality;
       } catch {}
     }
-  }, [settings]);
+  }, [settings, user]);
   const fadeIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const isFadingOutRef = useRef(false);
   const resumeTimeRef = useRef(0);
@@ -418,24 +420,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const recordHistory = useCallback(
     (song: Song) => {
       if (!song) return;
-      const isSaveHistoryEnabled =
-        typeof window !== "undefined"
-          ? (() => {
-              try {
-                const s = JSON.parse(localStorage.getItem("av_settings_cache") || "{}");
-                return s.saveHistory !== false;
-              } catch {
-                return true;
-              }
-            })()
-          : true;
+      const isSaveHistoryEnabled = settings ? settings.saveHistory !== false : true;
 
       if (!isSaveHistoryEnabled) return;
 
       if (addHistoryEntry) addHistoryEntry(song);
       api.post("/history", song).catch(() => {});
     },
-    [addHistoryEntry]
+    [addHistoryEntry, settings]
   );
 
   const loadAndPlayRef = useRef<((song: Song, startSeconds?: number) => void) | null>(null);

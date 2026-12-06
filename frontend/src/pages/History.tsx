@@ -23,7 +23,7 @@ const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w
 
 export default function History() {
   const navigate = useNavigate();
-  const { history, clearHistory, removeHistoryEntry } = useData();
+  const { history, clearHistory, removeHistoryEntry, dataLoading } = useData();
   const { playSong, currentSong, isPlaying, togglePlay } = usePlayer();
   const songs: Song[] = history.map((h) => h.song);
 
@@ -77,7 +77,13 @@ export default function History() {
         )}
       </div>
 
-      {history.length === 0 ? (
+      {dataLoading && history.length === 0 ? (
+        <div className="space-y-3 py-4 animate-pulse">
+          {[1, 2, 3, 4, 5, 6].map((k) => (
+            <div key={k} className="h-14 bg-card/60 rounded-xl border border-border/40" />
+          ))}
+        </div>
+      ) : history.length === 0 ? (
         <div
           className="flex flex-col items-center justify-center py-24 text-center"
           data-testid="history-empty"

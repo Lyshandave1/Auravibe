@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   User,
   Settings,
@@ -22,6 +22,7 @@ export interface AccountMenuProps {
 export function AccountMenu({ compact = false }: AccountMenuProps) {
   const { user, logout, switchAccount } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
 
   if (!user) return null;
@@ -29,7 +30,7 @@ export function AccountMenu({ compact = false }: AccountMenuProps) {
 
   const go = (path: string) => {
     setOpen(false);
-    navigate(path);
+    navigate(path, { state: { from: location.pathname } });
   };
   const act = (fn: () => void | Promise<any>) => {
     setOpen(false);

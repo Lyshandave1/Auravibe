@@ -9,6 +9,7 @@ import {
   listeningHistory,
   userSettings,
   userUploads,
+  followedArtists,
 } from "../db/schema.js";
 import { eq, and, desc, asc, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
@@ -164,6 +165,75 @@ router.delete(
       const id = String(req.params.id);
       await db.delete(favorites).where(and(eq(favorites.userId, userId), eq(favorites.songId, id)));
       return res.json({ favorited: false });
+    } catch (error: any) {
+      return res.status(500).json({ detail: error.message });
+    }
+  }
+);
+
+// ==================== 1.1 FOLLOWED ARTISTS ====================
+router.get("/artists/followed", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.userId;
+    const list = await db.query.followedArtists.findMany({
+      where: eq(followedArtists.userId, userId),
+      orderBy: [desc(followedArtists.followedAt)],
+    });
+    return res.json(
+      list.map((a) => ({
+        id: a.id,
+        name: a.artistName,
+        coverUrl: a.coverUrl || "",
+        followedAt: a.followedAt,
+      }))
+    );
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
+router.post(
+  "/artists/follow/toggle",
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.user!.userId;
+      const { artistName, name, coverUrl } = req.body;
+      const targetName = (artistName || name || "").trim();
+      if (!targetName) {
+        return res.status(400).json({ detail: "Missing artist name" });
+      }
+
+      const existing = await db.query.followedArtists.findFirst({
+        where: and(
+          eq(followedArtists.userId, userId),
+          eq(followedArtists.artistName, targetName)
+        ),
+      });
+
+      if (existing) {
+        await db
+          .delete(followedArtists)
+          .where(
+            and(
+              eq(followedArtists.userId, userId),
+              eq(followedArtists.artistName, targetName)
+            )
+          );
+        return res.json({ following: false, artistName: targetName });
+      } else {
+        await db
+          .insert(followedArtists)
+          .values({
+            id: uuidv4(),
+            userId,
+            artistName: targetName,
+            coverUrl: coverUrl || "",
+            followedAt: new Date(),
+          })
+          .onConflictDoNothing();
+        return res.json({ following: true, artistName: targetName, coverUrl: coverUrl || "" });
+      }
     } catch (error: any) {
       return res.status(500).json({ detail: error.message });
     }
@@ -538,9 +608,25 @@ router.delete("/history", authenticateToken, async (req: AuthenticatedRequest, r
   }
 });
 
+interface UserStatsCacheEntry {
+  data: any;
+  expiresAt: number;
+}
+const userStatsCache = new Map<string, UserStatsCacheEntry>();
+
+export function invalidateUserStatsCache(userId: string) {
+  userStatsCache.delete(userId);
+}
+
 router.get("/stats", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
+    const now = Date.now();
+    const cached = userStatsCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+      return res.json(cached.data);
+    }
+
     const historyEntries = await db.query.listeningHistory.findMany({
       where: eq(listeningHistory.userId, userId),
       with: { song: true },
@@ -568,11 +654,14 @@ router.get("/stats", authenticateToken, async (req: AuthenticatedRequest, res: R
       .slice(0, 10)
       .map((item) => ({ ...item.song, plays: item.count }));
 
-    return res.json({
+    const result = {
       total_plays: historyEntries.length,
       top_artists: topArtists,
       top_songs: topSongs,
-    });
+    };
+
+    userStatsCache.set(userId, { data: result, expiresAt: now + 30 * 1000 });
+    return res.json(result);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
   }

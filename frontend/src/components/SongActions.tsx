@@ -7,10 +7,11 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { ListPlus, Star, MoreHorizontal, Trash2, User, Share2 } from "lucide-react";
+import { ListMusic, ListPlus, FolderPlus, Star, MoreHorizontal, Trash2, User, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
+import { usePlayer } from "@/context/PlayerContext";
 import { Song } from "@/types";
 
 export interface SongActionsProps {
@@ -36,7 +37,8 @@ export function SongActions({
 }: SongActionsProps) {
   const navigate = useNavigate();
   const { isFavorite, toggleFavorite } = useData();
-  const { openAddToPlaylist } = useUI();
+  const { openAddToPlaylist, setQueueOpen } = useUI();
+  const { addToQueue } = usePlayer();
   const liked = isFavorite(song.id);
 
   const handleShare = () => {
@@ -70,11 +72,25 @@ export function SongActions({
         onClick={(e) => e.stopPropagation()}
       >
         <DropdownMenuItem
+          data-testid="menu-queue"
+          onClick={() => setQueueOpen(true)}
+          className="gap-2.5 cursor-pointer rounded-lg"
+        >
+          <ListMusic size={15} /> Queue
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="menu-add-queue"
+          onClick={() => addToQueue(song)}
+          className="gap-2.5 cursor-pointer rounded-lg"
+        >
+          <ListPlus size={15} /> Add to queue
+        </DropdownMenuItem>
+        <DropdownMenuItem
           data-testid="menu-add-playlist"
           onClick={() => openAddToPlaylist(song)}
           className="gap-2.5 cursor-pointer rounded-lg"
         >
-          <ListPlus size={15} /> Add to playlist
+          <FolderPlus size={15} /> Add to playlist
         </DropdownMenuItem>
         <DropdownMenuItem
           data-testid="menu-like"

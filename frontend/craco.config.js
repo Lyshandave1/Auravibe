@@ -2,12 +2,46 @@
 const path = require("path");
 require("dotenv").config();
 
-// Disable source maps so src/ files and folder structure are hidden in browser DevTools
-process.env.GENERATE_SOURCEMAP = "false";
-
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
 const isDevServer = process.env.NODE_ENV !== "production";
+
+// When running dev server in background/non-interactive shell, set CI=true
+// so react-scripts skips registering process.stdin.on('end', () => process.exit())
+if (isDevServer) {
+  process.env.CI = "true";
+}
+
+// Disable source maps so src/ files and folder structure are hidden in browser DevTools
+process.env.GENERATE_SOURCEMAP = "false";
+
+// Prevent react-scripts from killing dev server when stdin closes in non-interactive/daemon mode
+try {
+  process.stdin.resume();
+} catch (_) {}
+
+try {
+  const origStdinOn = process.stdin.on.bind(process.stdin);
+  process.stdin.on = function (event, listener) {
+    if (event === "end" || event === "close") {
+      return process.stdin;
+    }
+    return origStdinOn(event, listener);
+  };
+  process.stdin.addListener = process.stdin.on;
+} catch (_) {}
+
+// Intercept premature process.exit during dev server mode
+const origExit = process.exit.bind(process);
+process.exit = function (code) {
+  try {
+    if (isDevServer && (code === 0 || code === 1)) {
+      console.warn("Prevented premature dev server exit (" + code + ")");
+      return undefined;
+    }
+  } catch (_) {}
+  return origExit(code);
+};
 
 
 function makeDevServerV5Compatible(devServerConfig) {

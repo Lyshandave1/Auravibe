@@ -22,7 +22,16 @@ import { Song } from "@/types";
 export default function Library() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "recent";
-  const { favorites, playlists, uploads, history, deleteUpload, toggleFavorite } = useData();
+  const {
+    favorites,
+    playlists,
+    uploads,
+    history,
+    followedArtists,
+    dataLoading,
+    deleteUpload,
+    toggleFavorite,
+  } = useData();
   const { playCollection } = usePlayer();
   const { openCreatePlaylist, openUpload } = useUI();
   const { t } = useLanguage();
@@ -50,7 +59,7 @@ export default function Library() {
     setSort("added");
   }, [tab]);
 
-  const setTab = (tKey: string) => setParams({ tab: tKey });
+  const setTab = (tKey: string) => setParams({ tab: tKey }, { replace: true });
 
   const librarySongs = useMemo(() => {
     const map = new Map<string, Song>();
@@ -110,21 +119,18 @@ export default function Library() {
       }
     });
 
-    try {
-      const followed: string[] = JSON.parse(localStorage.getItem("av_followed_artists") || "[]");
-      followed.forEach((artName) => {
-        const key = artName?.toLowerCase().trim();
-        if (key && !map.has(key)) {
-          const cover = artistCovers[key] || "";
-          map.set(key, {
-            name: artName,
-            coverUrl: cover || "",
-          });
-        }
-      });
-    } catch {}
+    (followedArtists || []).forEach((art) => {
+      const key = art?.name?.toLowerCase().trim();
+      if (key && !map.has(key)) {
+        const cover = art.coverUrl || artistCovers[key] || "";
+        map.set(key, {
+          name: art.name,
+          coverUrl: cover || "",
+        });
+      }
+    });
     return Array.from(map.values());
-  }, [librarySongs, artistCovers]);
+  }, [librarySongs, followedArtists, artistCovers]);
 
   useEffect(() => {
     if (tab !== "artists" || artists.length === 0) return;
@@ -238,6 +244,17 @@ export default function Library() {
           const source =
             tab === "recent" ? recentSongs : tab === "favorites" ? favorites : librarySongs;
           const list = tab === "recent" ? source : sortSongs(source);
+
+          if (dataLoading && list.length === 0) {
+            return (
+              <div className="space-y-3 py-4 animate-pulse">
+                {[1, 2, 3, 4, 5, 6].map((k) => (
+                  <div key={k} className="h-14 bg-card/60 rounded-xl border border-border/40" />
+                ))}
+              </div>
+            );
+          }
+
           return (
             <div className="animate-fade-in">
               {list.length > 0 && (
@@ -302,7 +319,13 @@ export default function Library() {
 
       {tab === "playlists" && (
         <div className="animate-fade-in">
-          {playlists.length === 0 ? (
+          {dataLoading && playlists.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 animate-pulse">
+              {[1, 2, 3, 4, 5].map((k) => (
+                <div key={k} className="aspect-square bg-card/60 rounded-xl border border-border/40" />
+              ))}
+            </div>
+          ) : playlists.length === 0 ? (
             <EmptyState
               icon={Music2}
               text="No playlists yet"
@@ -350,7 +373,16 @@ export default function Library() {
 
       {tab === "artists" && (
         <div className="animate-fade-in">
-          {artists.length === 0 ? (
+          {dataLoading && artists.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 animate-pulse">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => (
+                <div key={k} className="flex flex-col items-center gap-2">
+                  <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full bg-card/60 border border-border/40" />
+                  <div className="w-20 h-3 bg-card/60 rounded" />
+                </div>
+              ))}
+            </div>
+          ) : artists.length === 0 ? (
             <EmptyState icon={Music2} text="No artists in your library yet" />
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">

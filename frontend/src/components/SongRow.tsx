@@ -141,7 +141,7 @@ export function SongRow({
         <Star size={16} className={liked ? "fill-primary" : ""} />
       </button>
 
-      <div className="flex items-center gap-1 justify-end">
+      <div className="flex items-center gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
         <span className="hidden md:block text-xs text-muted-foreground tabular-nums w-9 text-right">
           {song.duration ? formatTime(song.duration) : isFullTrack ? "--:--" : "0:30"}
         </span>

@@ -13,12 +13,21 @@ import { useUI } from "@/context/UIContext";
 import { toast } from "sonner";
 import { Song, Playlist, HistoryItem, UserSettings } from "@/types/api";
 
+export interface FollowedArtistItem {
+  id?: string;
+  name: string;
+  coverUrl?: string;
+  followedAt?: string;
+}
+
 export interface DataContextType {
   favorites: Song[];
   playlists: Playlist[];
   history: HistoryItem[];
   uploads: Song[];
   settings: UserSettings | null;
+  followedArtists: FollowedArtistItem[];
+  dataLoading: boolean;
   isFavorite: (id: string) => boolean;
   toggleFavorite: (song: Song) => Promise<void>;
   createPlaylist: (name: string, description?: string) => Promise<Playlist>;
@@ -35,6 +44,8 @@ export interface DataContextType {
   addUpload: (song: Song) => void;
   deleteUpload: (id: string) => Promise<void>;
   refreshAll: () => Promise<void>;
+  isFollowingArtist: (name: string) => boolean;
+  toggleFollowArtist: (name: string, coverUrl?: string) => Promise<boolean>;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
@@ -47,59 +58,233 @@ export const useData = () => {
   return context;
 };
 
+function getCachedItem<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function setCachedItem<T>(key: string, data: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch {}
+}
+
+function getUserScopedCache<T>(userId: string | undefined | null, key: string, fallback: T): T {
+  if (!userId) return fallback;
+  const scopedKey = `av_u_${userId}_${key}`;
+  const val = getCachedItem<T | null>(scopedKey, null);
+  if (val !== null && val !== undefined) return val;
+
+  // Migration fallback: check legacy un-scoped key once
+  const legacyVal = getCachedItem<T | null>(`av_${key}_cache`, null);
+  if (legacyVal !== null && legacyVal !== undefined) {
+    setCachedItem(scopedKey, legacyVal);
+    try {
+      localStorage.removeItem(`av_${key}_cache`);
+    } catch {}
+    return legacyVal;
+  }
+  return fallback;
+}
+
+function setUserScopedCache<T>(userId: string | undefined | null, key: string, data: T) {
+  if (!userId) return;
+  setCachedItem(`av_u_${userId}_${key}`, data);
+}
+
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { promptSignIn } = useUI();
-  const [favorites, setFavorites] = useState<Song[]>([]);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [uploads, setUploads] = useState<Song[]>([]);
-  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const currentUserId = user?.userId || user?.user_id || user?.id || "";
+
+  const [favorites, setFavorites] = useState<Song[]>(() =>
+    getUserScopedCache<Song[]>(currentUserId, "favorites", [])
+  );
+  const [playlists, setPlaylists] = useState<Playlist[]>(() =>
+    getUserScopedCache<Playlist[]>(currentUserId, "playlists", [])
+  );
+  const [history, setHistory] = useState<HistoryItem[]>(() =>
+    getUserScopedCache<HistoryItem[]>(currentUserId, "history", [])
+  );
+  const [uploads, setUploads] = useState<Song[]>(() =>
+    getUserScopedCache<Song[]>(currentUserId, "uploads", [])
+  );
+  const [settings, setSettings] = useState<UserSettings | null>(() =>
+    getUserScopedCache<UserSettings | null>(currentUserId, "settings", null)
+  );
+  const [followedArtists, setFollowedArtists] = useState<FollowedArtistItem[]>(() => {
+    const cached = getUserScopedCache<any[]>(currentUserId, "followed_artists", []);
+    if (Array.isArray(cached) && cached.length > 0) {
+      return cached.map((item) =>
+        typeof item === "string" ? { name: item, coverUrl: "" } : item
+      );
+    }
+    return [];
+  });
+
+  const [dataLoading, setDataLoading] = useState<boolean>(true);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((s) => s.id)), [favorites]);
 
   const refreshAll = useCallback(async () => {
-    if (!user) {
+    if (!currentUserId) {
       setFavorites([]);
       setPlaylists([]);
       setHistory([]);
       setUploads([]);
+      setFollowedArtists([]);
       setSettings(null);
+      setDataLoading(false);
       return;
     }
     try {
-      const [f, p, h, u, s] = await Promise.all([
+      const [f, p, h, u, s, fa] = await Promise.all([
         api.get<Song[]>("/favorites"),
         api.get<Playlist[]>("/playlists"),
         api.get<HistoryItem[]>("/history"),
         api.get<Song[]>("/uploads"),
         api.get<UserSettings>("/settings"),
+        api.get<FollowedArtistItem[]>("/artists/followed").catch(() => ({ data: [] })),
       ]);
-      setFavorites(f.data || []);
-      setPlaylists(p.data || []);
-      setHistory(h.data || []);
-      setUploads(u.data || []);
-      setSettings(s.data || null);
-      if (s.data) {
-        try {
-          localStorage.setItem("av_settings_cache", JSON.stringify(s.data));
-        } catch {}
-      }
+
+      const favData = f.data || [];
+      const playData = p.data || [];
+      const histData = h.data || [];
+      const upData = u.data || [];
+      const setData = s.data || null;
+      const folData = fa.data || [];
+
+      setFavorites(favData);
+      setPlaylists(playData);
+      setHistory(histData);
+      setUploads(upData);
+      setSettings(setData);
+      setFollowedArtists(folData);
+
+      setUserScopedCache(currentUserId, "favorites", favData);
+      setUserScopedCache(currentUserId, "playlists", playData);
+      setUserScopedCache(currentUserId, "history", histData);
+      setUserScopedCache(currentUserId, "uploads", upData);
+      if (setData) setUserScopedCache(currentUserId, "settings", setData);
+      setUserScopedCache(currentUserId, "followed_artists", folData);
     } catch {
-      // Ignore network errors on background refresh
+      // Ignore background errors
+    } finally {
+      setDataLoading(false);
     }
-  }, [user]);
+  }, [currentUserId]);
 
   useEffect(() => {
-    refreshAll();
-  }, [user, refreshAll]);
+    if (!currentUserId) {
+      // Immediately reset private state on logout or unauthenticated session
+      setFavorites([]);
+      setPlaylists([]);
+      setHistory([]);
+      setUploads([]);
+      setFollowedArtists([]);
+      setSettings(null);
+      setDataLoading(false);
+    } else {
+      // Immediately load scoped user cache for zero-flicker transitions
+      setFavorites(getUserScopedCache<Song[]>(currentUserId, "favorites", []));
+      setPlaylists(getUserScopedCache<Playlist[]>(currentUserId, "playlists", []));
+      setHistory(getUserScopedCache<HistoryItem[]>(currentUserId, "history", []));
+      setUploads(getUserScopedCache<Song[]>(currentUserId, "uploads", []));
+      setSettings(getUserScopedCache<UserSettings | null>(currentUserId, "settings", null));
+      setFollowedArtists(
+        getUserScopedCache<any[]>(currentUserId, "followed_artists", []).map((item) =>
+          typeof item === "string" ? { name: item, coverUrl: "" } : item
+        )
+      );
+      refreshAll();
+    }
+  }, [currentUserId, refreshAll]);
+
+  const isFollowingArtist = useCallback(
+    (name: string) => {
+      const target = (name || "").toLowerCase().trim();
+      if (!target) return false;
+      return followedArtists.some(
+        (a) => (a?.name || "").toLowerCase().trim() === target
+      );
+    },
+    [followedArtists]
+  );
+
+  const toggleFollowArtist = useCallback(
+    async (artistName: string, coverUrl = ""): Promise<boolean> => {
+      const cleanName = (artistName || "").trim();
+      if (!cleanName) return false;
+
+      if (!user) {
+        promptSignIn();
+        return false;
+      }
+
+      const currentlyFollowing = isFollowingArtist(cleanName);
+      const nextStatus = !currentlyFollowing;
+
+      // Optimistic state update
+      setFollowedArtists((prev) => {
+        const next = nextStatus
+          ? [
+              { name: cleanName, coverUrl },
+              ...prev.filter(
+                (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+              ),
+            ]
+          : prev.filter(
+              (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+            );
+
+        setUserScopedCache(currentUserId, "followed_artists", next);
+        return next;
+      });
+
+      try {
+        const res = await api.post("/artists/follow/toggle", {
+          artistName: cleanName,
+          coverUrl,
+        });
+        const finalFollowing = res.data?.following ?? nextStatus;
+        return finalFollowing;
+      } catch (err) {
+        // Rollback on error
+        setFollowedArtists((prev) => {
+          const reverted = currentlyFollowing
+            ? [
+                { name: cleanName, coverUrl },
+                ...prev.filter(
+                  (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+                ),
+              ]
+            : prev.filter(
+                (a) => (a?.name || "").toLowerCase().trim() !== cleanName.toLowerCase()
+              );
+
+          setUserScopedCache(currentUserId, "followed_artists", reverted);
+          return reverted;
+        });
+        toast.error("Failed to update follow status");
+        return currentlyFollowing;
+      }
+    },
+    [user, currentUserId, isFollowingArtist, promptSignIn]
+  );
 
   const refreshHistory = useCallback(async () => {
     try {
       const h = await api.get<HistoryItem[]>("/history");
-      setHistory(h.data);
+      setHistory(h.data || []);
+      setUserScopedCache(currentUserId, "history", h.data || []);
     } catch {}
-  }, []);
+  }, [currentUserId]);
 
   const isFavorite = useCallback((id: string) => favoriteIds.has(id), [favoriteIds]);
 
@@ -110,27 +295,39 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return;
       }
       const wasFav = favoriteIds.has(song.id);
-      setFavorites((prev) => (wasFav ? prev.filter((s) => s.id !== song.id) : [song, ...prev]));
+      setFavorites((prev) => {
+        const next = wasFav ? prev.filter((s) => s.id !== song.id) : [song, ...prev];
+        setUserScopedCache(currentUserId, "favorites", next);
+        return next;
+      });
       try {
         await api.post("/favorites/toggle", song);
       } catch {
-        setFavorites((prev) => (wasFav ? [song, ...prev] : prev.filter((s) => s.id !== song.id)));
+        setFavorites((prev) => {
+          const reverted = wasFav ? [song, ...prev] : prev.filter((s) => s.id !== song.id);
+          setUserScopedCache(currentUserId, "favorites", reverted);
+          return reverted;
+        });
       }
     },
-    [favoriteIds, promptSignIn, user]
+    [favoriteIds, promptSignIn, user, currentUserId]
   );
 
   const createPlaylist = useCallback(async (name: string, description = "") => {
     const res = await api.post<Playlist>("/playlists", { name, description });
-    setPlaylists((prev) => [res.data, ...prev]);
+    setPlaylists((prev) => {
+      const next = [res.data, ...prev];
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
     return res.data;
-  }, []);
+  }, [currentUserId]);
 
   const updatePlaylist = useCallback(async (id: string, updates: Partial<Playlist>) => {
     const res = await api.put<Playlist>(`/playlists/${id}`, updates);
     const updated = res.data;
-    setPlaylists((prev) =>
-      prev.map((p) => {
+    setPlaylists((prev) => {
+      const next = prev.map((p) => {
         if (p.id !== id) return p;
         if (updated && updated.id) {
           return {
@@ -140,21 +337,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
           };
         }
         return { ...p, ...updates };
-      })
-    );
+      });
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
     return res.data;
-  }, []);
+  }, [currentUserId]);
 
   const deletePlaylist = useCallback(async (id: string) => {
     await api.delete(`/playlists/${id}`);
-    setPlaylists((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+    setPlaylists((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
+  }, [currentUserId]);
 
   const addToPlaylist = useCallback(async (playlistId: string, song: Song) => {
     const res = await api.post(`/playlists/${playlistId}/songs`, song);
     const updated = res.data;
-    setPlaylists((prev) =>
-      prev.map((p) => {
+    setPlaylists((prev) => {
+      const next = prev.map((p) => {
         if (p.id !== playlistId) return p;
         if (updated && updated.id && Array.isArray(updated.songs)) {
           return updated;
@@ -170,16 +373,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           coverUrl: p.coverUrl || p.cover_url || song.coverUrl,
           cover_url: p.cover_url || p.coverUrl || song.coverUrl,
         };
-      })
-    );
+      });
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
     return updated && updated.id ? updated : { id: playlistId, songs: [song], success: true };
-  }, []);
+  }, [currentUserId]);
 
   const removeFromPlaylist = useCallback(async (playlistId: string, songId: string) => {
     const res = await api.delete(`/playlists/${playlistId}/songs/${songId}`);
     const updated = res.data;
-    setPlaylists((prev) =>
-      prev.map((p) => {
+    setPlaylists((prev) => {
+      const next = prev.map((p) => {
         if (p.id !== playlistId) return p;
         if (updated && updated.id && Array.isArray(updated.songs)) {
           return updated;
@@ -190,16 +395,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           songs: nextSongs,
           song_count: nextSongs.length,
         };
-      })
-    );
+      });
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
     return updated && updated.id ? updated : { id: playlistId, songs: [], success: true };
-  }, []);
+  }, [currentUserId]);
 
   const reorderPlaylist = useCallback(async (id: string, songIds: string[]) => {
     const res = await api.put(`/playlists/${id}/reorder`, { order: songIds });
     const updated = res.data;
-    setPlaylists((prev) =>
-      prev.map((p) => {
+    setPlaylists((prev) => {
+      const next = prev.map((p) => {
         if (p.id !== id) return p;
         if (updated && updated.id && Array.isArray(updated.songs)) {
           return updated;
@@ -210,34 +417,39 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ...p,
           songs: reordered,
         };
-      })
-    );
+      });
+      setUserScopedCache(currentUserId, "playlists", next);
+      return next;
+    });
     return updated && updated.id ? updated : { id, success: true };
-  }, []);
+  }, [currentUserId]);
 
   const clearHistory = useCallback(async () => {
     await api.delete("/history");
     setHistory([]);
+    setUserScopedCache(currentUserId, "history", []);
     toast.success("History cleared");
-  }, []);
+  }, [currentUserId]);
 
   const removeHistoryEntry = useCallback(async (entryId: string) => {
     await api.delete(`/history/${entryId}`);
-    setHistory((prev) => prev.filter((e) => e.id !== entryId));
-  }, []);
+    setHistory((prev) => {
+      const next = prev.filter((e) => e.id !== entryId);
+      setUserScopedCache(currentUserId, "history", next);
+      return next;
+    });
+  }, [currentUserId]);
 
   const updateSettings = useCallback(async (updates: Partial<UserSettings>) => {
     setSettings((prev: any) => {
       const merged = { ...prev, ...updates };
-      try {
-        localStorage.setItem("av_settings_cache", JSON.stringify(merged));
-      } catch {}
+      setUserScopedCache(currentUserId, "settings", merged);
       return merged;
     });
     try {
       await api.put("/settings", updates);
     } catch {}
-  }, []);
+  }, [currentUserId]);
 
   const addHistoryEntry = useCallback(
     (song: Song) => {
@@ -248,20 +460,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
         song,
         played_at: new Date().toISOString(),
       };
-      setHistory((prev) => [newEntry, ...prev].slice(0, 500));
+      setHistory((prev) => {
+        const next = [newEntry, ...prev].slice(0, 500);
+        setUserScopedCache(currentUserId, "history", next);
+        return next;
+      });
     },
-    [user]
+    [user, currentUserId]
   );
 
   const addUpload = useCallback((song: Song) => {
-    setUploads((prev) => [song, ...prev]);
-  }, []);
+    setUploads((prev) => {
+      const next = [song, ...prev];
+      setUserScopedCache(currentUserId, "uploads", next);
+      return next;
+    });
+  }, [currentUserId]);
 
   const deleteUpload = useCallback(async (id: string) => {
     await api.delete(`/uploads/${id}`);
-    setUploads((prev) => prev.filter((u) => u.id !== id));
+    setUploads((prev) => {
+      const next = prev.filter((u) => u.id !== id);
+      setUserScopedCache(currentUserId, "uploads", next);
+      return next;
+    });
     toast.success("Upload removed");
-  }, []);
+  }, [currentUserId]);
 
   return (
     <DataContext.Provider
@@ -271,6 +495,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         history,
         uploads,
         settings,
+        followedArtists,
+        dataLoading,
         isFavorite,
         toggleFavorite,
         createPlaylist,
@@ -287,6 +513,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         addUpload,
         deleteUpload,
         refreshAll,
+        isFollowingArtist,
+        toggleFollowArtist,
       }}
     >
       {children}

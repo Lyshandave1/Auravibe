@@ -23,6 +23,7 @@ import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { resolveUrl } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { extractPaletteFromImage } from "@/lib/colorExtractor";
 import { Lyrics } from "@/components/Lyrics";
 import { SongActions } from "@/components/SongActions";
 import { Song } from "@/types";
@@ -127,7 +128,10 @@ export function MusicPlayer() {
 
           <div className="h-full flex items-center justify-between gap-3 md:gap-4">
             {/* Left: Song Info / Blank artwork */}
-            <div className="flex items-center gap-3 min-w-0 w-[32%] md:w-[28%]">
+            <div
+              onClick={() => currentSong && handleSetExpanded(true)}
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:w-[28%] md:flex-initial cursor-pointer select-none"
+            >
               {currentSong ? (
                 <>
                   <img
@@ -136,13 +140,12 @@ export function MusicPlayer() {
                     onError={(e) => {
                       e.currentTarget.src = FALLBACK;
                     }}
-                    onClick={() => handleSetExpanded(true)}
-                    className="w-10 h-10 md:w-11 md:h-11 rounded-lg object-cover shrink-0 shadow-md cursor-pointer hover:opacity-90 transition-opacity"
+                    className="w-10 h-10 md:w-11 md:h-11 rounded-lg object-cover shrink-0 shadow-md hover:opacity-90 transition-opacity"
                     data-testid="player-artwork"
                   />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p
-                      className="text-sm font-semibold truncate text-foreground"
+                      className="text-sm font-semibold truncate text-foreground hover:underline"
                       data-testid="player-title"
                     >
                       {currentSong.title}
@@ -151,7 +154,7 @@ export function MusicPlayer() {
                       {currentSong.artist}
                     </p>
                   </div>
-                  <div className="hidden md:flex items-center gap-0.5 shrink-0">
+                  <div className="hidden md:flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => toggleFavorite(currentSong)}
                       data-testid="player-like"
@@ -190,13 +193,13 @@ export function MusicPlayer() {
             </div>
 
             {/* Center: Controls + Timeline Slider */}
-            <div className="flex flex-col items-center justify-center gap-1.5 flex-1 max-w-[48%]">
-              <div className="flex items-center gap-3 md:gap-5 text-foreground">
+            <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 md:flex-1 md:max-w-[48%]">
+              <div className="flex items-center gap-2 sm:gap-3 md:gap-5 text-foreground">
                 <button
                   onClick={toggleShuffle}
                   data-testid="player-shuffle"
                   disabled={!currentSong}
-                  className={`transition-colors ${
+                  className={`hidden sm:block transition-colors ${
                     shuffle
                       ? "text-[#ff4d70]"
                       : "text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
@@ -209,7 +212,7 @@ export function MusicPlayer() {
                   onClick={prev}
                   data-testid="player-prev"
                   disabled={!currentSong}
-                  className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground"
+                  className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30 disabled:hover:text-muted-foreground p-1"
                   aria-label="Previous"
                 >
                   <SkipBack size={18} className="fill-current" />
@@ -279,10 +282,10 @@ export function MusicPlayer() {
               </div>
             </div>
 
-            {/* Right: Actions */}
+            {/* Right: Actions (Desktop only) */}
             <div
               ref={volumeRef}
-              className="relative flex items-center justify-end w-[32%] md:w-[28%] pr-0.5 md:pr-1"
+              className="relative hidden md:flex items-center justify-end w-[28%] pr-0.5 md:pr-1"
               data-testid="player-volume-wrapper"
             >
               {/* Mic & Queue: smoothly fade out and slide left when volume bar expands */}
@@ -394,9 +397,23 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
   } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
   const [mobileTab, setMobileTab] = useState(initialTab === "lyrics" ? "lyrics" : "player");
+  const [palette, setPalette] = useState<[string, string] | null>(null);
 
   const activeSong = currentSong || song;
   const liked = activeSong && isFavorite(activeSong.id);
+
+  // Dynamically extract dominant colors from the album cover for the Apple Music liquid aurora mesh
+  useEffect(() => {
+    if (!activeSong?.coverUrl) return;
+    let alive = true;
+    extractPaletteFromImage(resolveUrl(activeSong.coverUrl)).then((colors) => {
+      if (alive) setPalette(colors);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeSong?.coverUrl]);
+
   const dur =
     duration > 0
       ? duration
@@ -412,46 +429,82 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
       className="fixed inset-0 z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto"
       data-testid="now-playing"
     >
-      {/* Apple Music style high-performance ambient dynamic color aura */}
+      {/* Apple Music style high-performance animated dynamic liquid aurora background */}
       <div
-        className="absolute inset-0 overflow-hidden pointer-events-none select-none"
+        className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#0c0a09]"
         style={{
-          transform: "translateZ(0)",
-          willChange: "transform",
           contain: "strict",
           isolation: "isolate",
         }}
       >
-        {/* Hardware-accelerated artwork ambient glow with smooth crossfade */}
+        {/* Base ambient foundation: blurred cover art giving the general warm room mood */}
         <div
-          className="absolute inset-0 bg-cover bg-center scale-125 filter blur-[28px] opacity-40 saturate-[1.6] brightness-[0.7] transition-all duration-700 ease-out pointer-events-none"
+          key={`art-base-${activeSong.id}`}
+          className="absolute inset-0 bg-cover bg-center filter blur-[70px] opacity-40 saturate-[1.6] brightness-[0.75] transition-opacity duration-1000 ease-out pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
-            transform: "translateZ(0)",
           }}
         />
 
-        {/* Soft flowing atmospheric accent orbs (lightweight GPU rendering) */}
+        {/* Liquid Orb 1 (Top-Left): Gentle 20s subtle drift with velvety soft blur */}
         <div
-          className="absolute -top-[10%] -left-[10%] w-[65vw] h-[65vw] max-w-[700px] max-h-[700px] rounded-full opacity-45 filter blur-[20px] animate-aura-1 pointer-events-none"
+          key={`orb-1-${activeSong.id}`}
+          className="absolute -top-[15%] -left-[10%] w-[70vw] h-[70vw] max-w-[750px] max-h-[750px] rounded-full bg-cover bg-center filter blur-[70px] sm:blur-[80px] opacity-60 saturate-[2.1] brightness-[0.95] animate-warm-liquid-1 pointer-events-none mix-blend-screen"
           style={{
-            background:
-              "radial-gradient(circle, rgba(236, 72, 153, 0.45) 0%, rgba(168, 85, 247, 0.2) 45%, transparent 70%)",
-            transform: "translateZ(0)",
-          }}
-        />
-        <div
-          className="absolute -bottom-[10%] -right-[10%] w-[70vw] h-[70vw] max-w-[750px] max-h-[750px] rounded-full opacity-45 filter blur-[20px] animate-aura-2 pointer-events-none"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(99, 102, 241, 0.45) 0%, rgba(59, 130, 246, 0.2) 45%, transparent 70%)",
-            transform: "translateZ(0)",
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
         />
 
-        {/* Deep dark gradient overlay for crystal-clear lyrics readability and clean header contrast */}
-        <div className="absolute inset-0 bg-black/40" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/85 via-transparent to-black/90" />
+        {/* Liquid Orb 2 (Bottom-Right): Gentle 24s counter-sway with complementary warm hue */}
+        <div
+          key={`orb-2-${activeSong.id}`}
+          className="absolute -bottom-[20%] -right-[10%] w-[75vw] h-[75vw] max-w-[800px] max-h-[800px] rounded-full bg-cover bg-bottom filter blur-[75px] sm:blur-[85px] opacity-55 saturate-[2.3] hue-rotate-[18deg] brightness-[0.9] animate-warm-liquid-2 pointer-events-none mix-blend-screen"
+          style={{
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
+          }}
+        />
+
+        {/* Liquid Orb 3 (Warm Amber Sunset Glow Layer): Organic golden warmth that moves gently (18s) */}
+        <div
+          key={`orb-warm-${activeSong.id}`}
+          className="absolute top-[15%] left-[20%] w-[60vw] h-[60vw] max-w-[700px] max-h-[700px] rounded-full filter blur-[75px] sm:blur-[85px] opacity-45 animate-warm-liquid-3 pointer-events-none mix-blend-screen"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, rgba(217, 119, 6, 0.12) 45%, transparent 70%)",
+          }}
+        />
+
+        {/* Liquid Orb 4 (Accent Breathing Glow Orb): Soothing 14s expansion and contraction */}
+        <div
+          key={`orb-4-${activeSong.id}`}
+          className="absolute top-[10%] right-[15%] w-[50vw] h-[50vw] max-w-[550px] max-h-[550px] rounded-full bg-cover bg-center filter blur-[60px] sm:blur-[70px] opacity-45 saturate-[2.2] brightness-[1.05] animate-warm-liquid-breathe pointer-events-none mix-blend-screen"
+          style={{
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
+          }}
+        />
+
+        {/* Dynamic Extracted Palette Glows: Gentle ambient warmth */}
+        {palette && (
+          <>
+            <div
+              className="absolute -top-[10%] -left-[5%] w-[65vw] h-[65vw] max-w-[700px] max-h-[700px] rounded-full filter blur-[75px] opacity-45 animate-warm-liquid-1 pointer-events-none mix-blend-screen"
+              style={{
+                background: `radial-gradient(circle, ${palette[0]} 0%, transparent 70%)`,
+              }}
+            />
+            <div
+              className="absolute -bottom-[15%] -right-[8%] w-[70vw] h-[70vw] max-w-[750px] max-h-[750px] rounded-full filter blur-[80px] opacity-40 animate-warm-liquid-2 pointer-events-none mix-blend-screen"
+              style={{
+                background: `radial-gradient(circle, ${palette[1]} 0%, transparent 70%)`,
+              }}
+            />
+          </>
+        )}
+
+        {/* Apple Music soft cinematic vignette: ensures perfect readability without killing the moving liquid lights */}
+        <div className="absolute inset-0 bg-black/20 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/70 pointer-events-none" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(0,0,0,0.45)_100%)] pointer-events-none" />
       </div>
 
       {/* Top Header Actions */}
@@ -465,19 +518,21 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
           <ChevronDown size={22} />
         </button>
 
-        {/* Mobile Lyrics Toggle */}
-        <button
-          onClick={() => setMobileTab((t) => (t === "lyrics" ? "player" : "lyrics"))}
-          className={`lg:hidden landscape:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/10 transition-all cursor-pointer text-xs font-semibold shadow-md active:scale-95 ${
-            mobileTab === "lyrics"
-              ? "bg-primary text-white border-primary shadow-lg shadow-primary/30"
-              : "bg-white/10 hover:bg-white/20 text-white/80"
-          }`}
-          aria-label="Toggle Lyrics"
-        >
-          <MicVocal size={14} />
-          <span>{mobileTab === "lyrics" ? "Music" : "Lyrics"}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Mobile Lyrics Toggle */}
+          <button
+            onClick={() => setMobileTab((t) => (t === "lyrics" ? "player" : "lyrics"))}
+            className={`lg:hidden landscape:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/10 transition-all cursor-pointer text-xs font-semibold shadow-md active:scale-95 ${
+              mobileTab === "lyrics"
+                ? "bg-primary text-white border-primary shadow-lg shadow-primary/30"
+                : "bg-white/10 hover:bg-white/20 text-white/80"
+            }`}
+            aria-label="Toggle Lyrics"
+          >
+            <MicVocal size={14} />
+            <span>{mobileTab === "lyrics" ? "Music" : "Lyrics"}</span>
+          </button>
+        </div>
       </div>
 
       <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 pb-4 sm:pb-8 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-y-auto lg:overflow-hidden select-none">
@@ -491,9 +546,9 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
             key={activeSong.id}
             src={resolveUrl(activeSong.coverUrl)}
             alt={activeSong.title}
-            className="w-[68vw] h-[68vw] max-w-[310px] max-h-[310px] sm:max-w-none sm:max-h-none sm:w-80 sm:h-80 md:w-[400px] md:h-[400px] lg:w-[440px] lg:h-[440px] xl:w-[480px] xl:h-[480px] lg:max-h-none lg:max-w-none landscape:max-lg:w-28 landscape:max-lg:h-28 landscape:max-lg:sm:w-32 landscape:max-lg:sm:h-32 rounded-2xl sm:rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/15 shrink-0 animate-fade-in"
+            className="w-[86vw] h-[86vw] max-w-[360px] max-h-[360px] sm:max-w-none sm:max-h-none sm:w-80 sm:h-80 md:w-[400px] md:h-[400px] lg:w-[440px] lg:h-[440px] xl:w-[480px] xl:h-[480px] lg:max-h-none lg:max-w-none landscape:max-lg:w-28 landscape:max-lg:h-28 landscape:max-lg:sm:w-32 landscape:max-lg:sm:h-32 rounded-2xl sm:rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/15 shrink-0 animate-fade-in"
           />
-          <div className="w-full max-w-[350px] sm:max-w-[400px] lg:max-w-[440px] xl:max-w-[480px] landscape:max-lg:max-w-[340px]">
+          <div className="w-full max-w-[360px] sm:max-w-[400px] lg:max-w-[440px] xl:max-w-[480px] landscape:max-lg:max-w-[340px]">
             <div className="flex items-start justify-between gap-2 lg:gap-3">
               <div className="min-w-0 flex-1">
                 <h2 className="font-display text-base sm:text-2xl md:text-3xl font-bold text-white truncate">
@@ -545,7 +600,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 {formatTime(dur)}
               </span>
             </div>
-            <div className="relative z-20 flex items-center justify-center gap-4 sm:gap-7 mt-1.5 sm:mt-4 landscape:mt-1">
+            <div className="relative z-20 w-full flex items-center justify-between px-1.5 sm:px-3 mt-2 sm:mt-4 landscape:mt-1">
               <button
                 type="button"
                 onClick={toggleShuffle}
@@ -554,7 +609,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 }
                 aria-label="Shuffle"
               >
-                <Shuffle size={18} className="lg:w-5 lg:h-5" />
+                <Shuffle size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
               </button>
               <button
                 type="button"
@@ -563,32 +618,32 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 aria-label="Previous"
               >
                 <SkipBack
-                  size={22}
-                  className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]"
+                  size={26}
+                  className="fill-current sm:size-[28px] lg:w-[30px] lg:h-[30px]"
                 />
               </button>
               <button
                 type="button"
                 onClick={togglePlay}
-                className="w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-none"
+                className="w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-md"
                 aria-label={
                   needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                 }
               >
                 {loading && !needsPlaybackTap ? (
                   <Loader2
-                    size={20}
-                    className="animate-spin sm:size-[24px] lg:w-[30px] lg:h-[30px]"
+                    size={24}
+                    className="animate-spin sm:size-[26px] lg:w-[30px] lg:h-[30px]"
                   />
                 ) : isPlaying ? (
                   <Pause
-                    size={20}
-                    className="fill-current sm:size-[24px] lg:w-[30px] lg:h-[30px]"
+                    size={24}
+                    className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]"
                   />
                 ) : (
                   <Play
-                    size={20}
-                    className="fill-current ml-0.5 sm:size-[24px] lg:w-[30px] lg:h-[30px]"
+                    size={24}
+                    className="fill-current ml-0.5 sm:size-[26px] lg:w-[30px] lg:h-[30px]"
                   />
                 )}
               </button>
@@ -599,8 +654,8 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 aria-label="Next"
               >
                 <SkipForward
-                  size={22}
-                  className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]"
+                  size={26}
+                  className="fill-current sm:size-[28px] lg:w-[30px] lg:h-[30px]"
                 />
               </button>
               <button
@@ -614,15 +669,15 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 aria-label="Repeat"
               >
                 {repeat === "one" ? (
-                  <Repeat1 size={18} className="lg:w-5 lg:h-5" />
+                  <Repeat1 size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
                 ) : (
-                  <Repeat size={18} className="lg:w-5 lg:h-5" />
+                  <Repeat size={20} className="sm:size-[22px] lg:w-5 lg:h-5" />
                 )}
               </button>
             </div>
 
             {/* Volume Slider */}
-            <div className="w-full flex items-center gap-2 mt-2 sm:mt-4 landscape:mt-1">
+            <div className="w-full flex items-center gap-2 mt-1.5 sm:mt-3 landscape:mt-1">
               <span className="w-8 sm:w-10 flex justify-end">
                 <button
                   type="button"
@@ -638,7 +693,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 max={1}
                 step={0.01}
                 onValueChange={(v) => setVolume(v[0])}
-                className="cursor-pointer flex-1 [&>span:first-child]:h-1.5 [&>span:first-child]:rounded-full [&>span:last-child]:h-3 [&>span:last-child]:w-3"
+                className="cursor-pointer flex-1 [&>span:first-child]:h-1 [&>span:first-child]:rounded-full [&>span:last-child]:h-2.5 [&>span:last-child]:w-2.5"
               />
               <span className="w-8 sm:w-10" />
             </div>

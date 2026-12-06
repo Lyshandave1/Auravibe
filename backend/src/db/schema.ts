@@ -205,6 +205,23 @@ export const userUploads = pgTable(
   (t) => [index("idx_uploads_user_active").on(t.userId, t.isDeleted)]
 );
 
+export const followedArtists = pgTable(
+  "followed_artists",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.userId, { onDelete: "cascade" }),
+    artistName: text("artist_name").notNull(),
+    coverUrl: text("cover_url").default(""),
+    followedAt: timestamp("followed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_user_artist_unique").on(t.userId, t.artistName),
+    index("idx_followed_artists_user").on(t.userId),
+  ]
+);
+
 // ==================== 5. DISCOVERY CONTENT ====================
 export const genres = pgTable("genres", {
   id: text("id").primaryKey(),
@@ -315,6 +332,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   favorites: many(favorites),
   history: many(listeningHistory),
   uploads: many(userUploads),
+  followedArtists: many(followedArtists),
 }));
 
 export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
@@ -339,4 +357,8 @@ export const favoritesRelations = relations(favorites, ({ one }) => ({
 export const historyRelations = relations(listeningHistory, ({ one }) => ({
   user: one(users, { fields: [listeningHistory.userId], references: [users.userId] }),
   song: one(songs, { fields: [listeningHistory.songId], references: [songs.id] }),
+}));
+
+export const followedArtistsRelations = relations(followedArtists, ({ one }) => ({
+  user: one(users, { fields: [followedArtists.userId], references: [users.userId] }),
 }));

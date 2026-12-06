@@ -119,7 +119,8 @@ router.get("/content/featured-slides", getFeaturedHandler);
 // 7. Top Artists
 router.get("/music/top-artists", async (req, res) => {
   try {
-    const artists = await getTopArtists();
+    const forceRefresh = req.query.refresh === "true";
+    const artists = await getTopArtists(forceRefresh);
     return res.json(artists);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });

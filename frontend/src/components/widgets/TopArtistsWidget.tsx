@@ -5,7 +5,11 @@ import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
-import { extractSystemTopArtists, getArtistAvatarFallback } from "@/lib/artists";
+import {
+  extractSystemTopArtists,
+  getArtistAvatarFallback,
+  formatMonthlyListeners,
+} from "@/lib/artists";
 
 export interface TopArtistsWidgetProps {
   feed?: any;
@@ -13,7 +17,7 @@ export interface TopArtistsWidgetProps {
 
 export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
   const { t } = useLanguage();
-  const { history, favorites } = useData();
+  const { history, favorites, isFollowingArtist, toggleFollowArtist } = useData();
   const { playSong } = usePlayer();
   const navigate = useNavigate();
   const [backendArtists, setBackendArtists] = useState<any[]>([]);
@@ -29,57 +33,20 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
       .catch(() => {});
   }, []);
 
-  const [followedArtists, setFollowedArtists] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("av_followed_artists") || "[]");
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    const handleStorage = () => {
-      try {
-        setFollowedArtists(JSON.parse(localStorage.getItem("av_followed_artists") || "[]"));
-      } catch {}
-    };
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
-  }, []);
-
-  const isArtistFollowed = (name = "") => {
-    return followedArtists.some((a) => a?.toLowerCase().trim() === name?.toLowerCase().trim());
-  };
-
   const topArtists = useMemo(() => {
     const all = extractSystemTopArtists(backendArtists, history, favorites, feed);
-    return all.slice(0, 5);
+    return all.slice(0, 7);
   }, [backendArtists, history, favorites, feed]);
 
   const handleArtistClick = (artist: any) => {
     navigate(`/artist/${encodeURIComponent(artist.name)}`);
   };
 
-  const handleStarClick = (e: React.MouseEvent, artist: any) => {
+  const handleStarClick = async (e: React.MouseEvent, artist: any) => {
     e.stopPropagation();
     const artName = artist.name?.trim();
     if (!artName) return;
-
-    setFollowedArtists((prev) => {
-      const isCurrently = prev.some((a) => a?.toLowerCase().trim() === artName.toLowerCase());
-      const next = isCurrently
-        ? prev.filter((a) => a?.toLowerCase().trim() !== artName.toLowerCase())
-        : Array.from(
-            new Set([
-              ...prev.filter((a) => a?.toLowerCase().trim() !== artName.toLowerCase()),
-              artName,
-            ])
-          );
-      try {
-        localStorage.setItem("av_followed_artists", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    await toggleFollowArtist(artName, artist.image || artist.coverUrl || "");
   };
 
   if (!topArtists || topArtists.length === 0) {
@@ -102,7 +69,7 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
 
       <div className="space-y-3">
         {topArtists.map((artist: any, idx: number) => {
-          const isFav = isArtistFollowed(artist.name);
+          const isFav = isFollowingArtist(artist.name);
           return (
             <div
               key={artist.name}
@@ -127,7 +94,10 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
                     {artist.name}
                   </p>
                   <p className="text-[11px] text-muted-foreground font-mono truncate">
-                    {artist.listeners || `${Math.max(12, 85 - idx * 7).toFixed(1)}M listeners`}
+                    {artist.listeners ||
+                      (artist.monthlyListeners
+                        ? formatMonthlyListeners(artist.monthlyListeners)
+                        : "45.0M listeners")}
                   </p>
                 </div>
               </div>

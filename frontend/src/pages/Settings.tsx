@@ -1,5 +1,5 @@
 import React from "react";
-import { useSearchParams, Link, useNavigate } from "react-router-dom";
+import { useSearchParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useData } from "@/context/DataContext";
 import { useAuth } from "@/context/AuthContext";
@@ -56,8 +56,21 @@ function Row({ title, desc, children }: RowProps) {
 
 export default function Settings() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "appearance";
+
+  const handleBack = () => {
+    if (location.state && (location.state as any).from) {
+      navigate((location.state as any).from);
+      return;
+    }
+    if (window.history.state && window.history.state.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate("/profile");
+    }
+  };
   const { theme, setTheme } = useTheme();
   const { settings, updateSettings } = useData();
   const { user, logout, checkAuth } = useAuth();
@@ -87,6 +100,9 @@ export default function Settings() {
   };
 
   const [portalUrl, setPortalUrl] = React.useState<string | null>(null);
+  const settingsUserId = user?.userId || user?.user_id || user?.id || "";
+  const subCacheKey = settingsUserId ? `av_u_${settingsUserId}_sub` : null;
+
   const [subDetails, setSubDetails] = React.useState<{
     plan: string;
     isPro: boolean;
@@ -94,25 +110,39 @@ export default function Settings() {
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
   } | null>(() => {
+    if (!subCacheKey) return null;
     try {
-      const cached = localStorage.getItem("av_sub_cache");
+      const cached = localStorage.getItem(subCacheKey) || localStorage.getItem("av_sub_cache");
       return cached ? JSON.parse(cached) : null;
     } catch {
       return null;
     }
   });
 
+  React.useEffect(() => {
+    if (!subCacheKey) {
+      setSubDetails(null);
+    } else {
+      try {
+        const cached = localStorage.getItem(subCacheKey);
+        if (cached) setSubDetails(JSON.parse(cached));
+      } catch {}
+    }
+  }, [subCacheKey]);
+
   const fetchSubDetails = React.useCallback(async () => {
     try {
       const res = await api.get("/subscription/status");
       setSubDetails(res.data);
-      try {
-        localStorage.setItem("av_sub_cache", JSON.stringify(res.data));
-      } catch {}
+      if (subCacheKey) {
+        try {
+          localStorage.setItem(subCacheKey, JSON.stringify(res.data));
+        } catch {}
+      }
     } catch (err) {
       console.error("Error fetching sub details:", err);
     }
-  }, []);
+  }, [subCacheKey]);
 
   const handleSyncSubscription = async (showErrorToast = true) => {
     setSyncingSub(true);
@@ -214,9 +244,9 @@ export default function Settings() {
     <div data-testid="settings-page" className="w-full">
       <div className="flex items-center gap-3 mb-8">
         <button
-          onClick={() => navigate(-1)}
+          onClick={handleBack}
           data-testid="settings-back"
-          className="p-2 -ml-1 rounded-full hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          className="p-2 -ml-1 rounded-full hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
           title="Go back"
           aria-label="Back"
         >
@@ -226,7 +256,10 @@ export default function Settings() {
           {t("settings_title", "Settings")}
         </h1>
       </div>
-      <Tabs value={tab} onValueChange={(tTab) => setParams({ tab: tTab })}>
+      <Tabs
+        value={tab}
+        onValueChange={(tTab) => setParams({ tab: tTab }, { replace: true })}
+      >
         <TabsList className="bg-transparent border-b border-border w-full justify-start h-auto p-0 gap-6 rounded-none mb-6 overflow-x-auto scrollbar-hide">
           {[
             { id: "appearance", label: t("settings_appearance", "Appearance") },

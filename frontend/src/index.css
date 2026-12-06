@@ -247,6 +247,65 @@ html {
   }
 }
 
+@keyframes warm-liquid-float-1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(35px, -28px, 0) scale(1.06) rotate(5deg);
+  }
+}
+
+@keyframes warm-liquid-float-2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.04) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-35px, 22px, 0) scale(0.97) rotate(-4deg);
+  }
+}
+
+@keyframes warm-liquid-float-3 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(24px, 30px, 0) scale(1.05) rotate(3deg);
+  }
+}
+
+@keyframes warm-liquid-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(1.07);
+  }
+}
+
+.animate-warm-liquid-1 {
+  animation: warm-liquid-float-1 20s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-warm-liquid-2 {
+  animation: warm-liquid-float-2 24s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-warm-liquid-3 {
+  animation: warm-liquid-float-3 18s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-warm-liquid-breathe {
+  animation: warm-liquid-breathe 14s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .animate-aura-1 {
   animation: aura-float-1 15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
   will-change: transform;

@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { useData } from "@/context/DataContext";
 import { SongRow } from "@/components/SongRow";
 import { toast } from "sonner";
 import {
@@ -39,6 +40,47 @@ const normalizeArtistName = (str = ""): string => {
     .trim();
 };
 
+const normalizeSongTitle = (title: string): string => {
+  if (!title) return "";
+  const cleaned = title
+    .toLowerCase()
+    .replace(
+      /\s*[\(\[](?:feat\.|featuring|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|edit|bonus|original|radio|mix|collection|greatest hits|acoustic).*?[\)\]]/gi,
+      ""
+    )
+    .trim();
+  // Strip punctuation and symbols while preserving all Unicode alphanumeric characters (Latin, Japanese, Korean, Tagalog, etc.)
+  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|]/g, "");
+  return alphanumeric || cleaned;
+};
+
+const isStrictArtistMatch = (
+  trackArtist?: string,
+  targetArtist?: string,
+  trackTitle?: string
+): boolean => {
+  if (!trackArtist || !targetArtist) return false;
+  const a = trackArtist.toLowerCase().trim();
+  const t = targetArtist.toLowerCase().trim();
+  if (a === t) return true;
+
+  const delimiterRegex =
+    /,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i;
+  const parts = a.split(delimiterRegex).map((p) => p.trim());
+  if (parts.some((p) => p === t)) return true;
+
+  if (trackTitle) {
+    const featRegex = /\((?:feat\.|featuring|ft\.|with)\s+([^)]+)\)/i;
+    const match = trackTitle.match(featRegex);
+    if (match && match[1]) {
+      const featParts = match[1].toLowerCase().split(delimiterRegex).map((p) => p.trim());
+      if (featParts.some((p) => p === t)) return true;
+    }
+  }
+
+  return false;
+};
+
 const artistCache = new Map<string, { songs: Song[]; artistInfo: ArtistInfo }>();
 
 export default function ArtistProfile() {
@@ -68,40 +110,12 @@ export default function ArtistProfile() {
     });
   }, [songs, filterQuery]);
 
-  const checkFollowStatus = (artist: string): boolean => {
-    try {
-      const followed: string[] = JSON.parse(localStorage.getItem("av_followed_artists") || "[]");
-      return followed.some((a) => a?.toLowerCase().trim() === artist?.toLowerCase().trim());
-    } catch {
-      return false;
-    }
-  };
+  const { isFollowingArtist, toggleFollowArtist } = useData();
+  const isFollowing = isFollowingArtist(artistName);
 
-  const [isFollowing, setIsFollowing] = useState<boolean>(() => checkFollowStatus(artistName));
-
-  useEffect(() => {
-    setIsFollowing(checkFollowStatus(artistName));
-  }, [artistName]);
-
-  const toggleFollow = () => {
-    setIsFollowing((prev) => {
-      const next = !prev;
-      try {
-        const followed: string[] = JSON.parse(localStorage.getItem("av_followed_artists") || "[]");
-        const updated = next
-          ? Array.from(
-              new Set([
-                ...followed.filter(
-                  (a) => a?.toLowerCase().trim() !== artistName.toLowerCase().trim()
-                ),
-                artistName.trim(),
-              ])
-            )
-          : followed.filter((a) => a?.toLowerCase().trim() !== artistName.toLowerCase().trim());
-        localStorage.setItem("av_followed_artists", JSON.stringify(updated));
-      } catch {}
-      return next;
-    });
+  const toggleFollow = async () => {
+    const cover = artistInfo?.coverUrl || "";
+    await toggleFollowArtist(artistName, cover);
   };
 
   useEffect(() => {
@@ -129,105 +143,47 @@ export default function ArtistProfile() {
       setLoading(true);
     }
 
-    const normalizedName = normalizeArtistName(artistName);
-    const queries = [artistName];
-    if (normalizedName && normalizedName.toLowerCase() !== artistName.toLowerCase()) {
-      queries.push(normalizedName);
-    }
-
-    if (
-      artistName.includes("&") ||
-      artistName.includes(",") ||
-      artistName.toLowerCase().includes("feat")
-    ) {
-      const parts = artistName
-        .split(/&|,|\bfeat\.?\b|\bft\.?\b/i)
-        .map((p) => p.trim())
-        .filter((p) => p.length > 1);
-      parts.forEach((p) => {
-        if (!queries.includes(p)) queries.push(p);
-        const normP = normalizeArtistName(p);
-        if (normP && !queries.includes(normP)) queries.push(normP);
-      });
-    }
-
-    Promise.all([
-      ...queries.map((q) =>
-        api
-          .get("/music/search", { params: { q, limit: 100 } })
-          .catch(() => ({ data: { songs: [], artists: [] } }))
-      ),
-      api.get(`/music/artist/${encodeURIComponent(artistName)}`).catch(() => ({ data: null })),
-    ])
-      .then((responses) => {
+    // Fetch authoritative artist details from backend (which uses verified iTunes lookup + DB merge)
+    api
+      .get(`/music/artist/${encodeURIComponent(artistName)}`)
+      .then((res) => {
         if (!mounted) return;
+        const data = res.data;
+        if (!data) return;
 
-        const songMap = new Map<string, Song>();
-        let foundArtist: any = null;
+        // Strictly verify every single track belongs to this artist
+        const matchedTracks: Song[] = (data.topTracks || []).filter((s: Song) =>
+          isStrictArtistMatch(s.artist, artistName, s.title)
+        );
 
-        const deezerRes = responses[responses.length - 1]?.data;
-        const searchResponses = responses.slice(0, responses.length - 1);
-
-        searchResponses.forEach((res) => {
-          const resSongs: Song[] = res.data?.songs || [];
-          const resArtists: any[] = res.data?.artists || [];
-
-          if (!foundArtist) {
-            foundArtist =
-              resArtists.find(
-                (a) =>
-                  a.name?.toLowerCase() === artistName.toLowerCase() ||
-                  normalizeArtistName(a.name?.toLowerCase()) === normalizedName.toLowerCase()
-              ) || resArtists[0];
-          }
-
-          resSongs.forEach((s) => {
-            if (s && s.id && !songMap.has(s.id)) {
-              songMap.set(s.id, s);
-            }
-          });
-        });
-
-        if (deezerRes?.topTracks && Array.isArray(deezerRes.topTracks)) {
-          deezerRes.topTracks.forEach((s: Song) => {
-            if (s && s.id && !songMap.has(s.id)) {
-              songMap.set(s.id, s);
-            }
-          });
+        // Deduplicate songs by normalized title so compilation/remaster duplicates never show
+        const seenTitles = new Set<string>();
+        const verifiedTracks: Song[] = [];
+        for (const track of matchedTracks) {
+          const normKey = normalizeSongTitle(track.title);
+          if (!normKey || seenTitles.has(normKey)) continue;
+          seenTitles.add(normKey);
+          verifiedTracks.push(track);
         }
 
-        let finalSongs = Array.from(songMap.values());
-
-        finalSongs.sort((a, b) => {
-          const aArtist = a.artist?.toLowerCase() || "";
-          const bArtist = b.artist?.toLowerCase() || "";
-          const target = artistName.toLowerCase();
-          const aExact = aArtist === target ? 3 : aArtist.includes(target) ? 2 : 1;
-          const bExact = bArtist === target ? 3 : bArtist.includes(target) ? 2 : 1;
-          return bExact - aExact;
-        });
-
-        let bestCover =
-          foundArtist?.coverUrl || foundArtist?.picture || finalSongs[0]?.coverUrl || "";
-
-        if (bestCover.includes("100x100")) {
-          bestCover = bestCover.replace("100x100bb", "600x600bb").replace("100x100", "600x600");
+        let resolvedCover = data.coverUrl || data.image || verifiedTracks[0]?.coverUrl || "";
+        if (resolvedCover.includes("100x100")) {
+          resolvedCover = resolvedCover
+            .replace("100x100bb", "600x600bb")
+            .replace("100x100", "600x600");
         }
 
-        const deezerCover = deezerRes?.coverUrl || deezerRes?.image || deezerRes?.picture;
-        const resolvedCover = deezerCover || bestCover;
         const info: ArtistInfo = {
-          name: deezerRes?.name || foundArtist?.name || artistName,
+          name: data.name || artistName,
           coverUrl: resolvedCover,
-          genre: foundArtist?.genre || finalSongs[0]?.genre || "Pop / R&B",
-          nb_fan: deezerRes?.nb_fan || 0,
-          related_artists: deezerRes?.related_artists || [],
-          musicbrainz: deezerRes?.musicbrainz || {},
+          genre: data.genre || verifiedTracks[0]?.genre || "Pop / R&B",
+          nb_fan: data.nb_fan || data.monthlyListeners || 0,
+          related_artists: data.related_artists || [],
+          musicbrainz: data.musicbrainz || {},
         };
 
-        artistCache.set(cacheKey, { songs: finalSongs, artistInfo: info });
-
-        setSongs(finalSongs);
+        artistCache.set(cacheKey, { songs: verifiedTracks, artistInfo: info });
+        setSongs(verifiedTracks);
         setArtistInfo(info);
       })
       .catch(() => {
@@ -246,14 +202,10 @@ export default function ArtistProfile() {
     if (artistInfo?.nb_fan && artistInfo.nb_fan > 0) {
       return new Intl.NumberFormat().format(artistInfo.nb_fan);
     }
-    let hash = 0;
-    for (let i = 0; i < artistName.length; i++) {
-      hash = (hash << 5) - hash + artistName.charCodeAt(i);
-      hash |= 0;
-    }
-    const base = 12000000 + Math.abs(hash % 95000000);
-    return new Intl.NumberFormat().format(base);
-  }, [artistName, artistInfo?.nb_fan]);
+    const count = songs.length;
+    const est = count >= 20 ? 850000 : count >= 5 ? 120000 : count >= 1 ? 12500 : 1500;
+    return new Intl.NumberFormat().format(est);
+  }, [artistInfo?.nb_fan, songs.length]);
 
   const isCurrentArtistPlaying = useMemo(() => {
     return isPlaying && currentSong?.artist?.toLowerCase().includes(artistName.toLowerCase());
@@ -363,7 +315,7 @@ export default function ArtistProfile() {
         </div>
       </div>
 
-      <div className="py-2 flex items-center gap-4 md:gap-5 border-b border-border/40 pb-6">
+      <div className="py-2 px-0 sm:px-2 md:px-4 flex items-center gap-4 md:gap-5 border-b border-border/40 pb-6">
         <button
           onClick={() => handlePlayArtist(false)}
           className="w-14 h-14 rounded-full bg-primary text-primary-foreground hover:-translate-y-[1px] active:scale-[0.97] flex items-center justify-center shadow-none transition-all cursor-pointer"
@@ -433,7 +385,7 @@ export default function ArtistProfile() {
         </div>
       </div>
 
-      <div className="px-6 md:px-10 pt-8">
+      <div className="w-full px-0 sm:px-2 md:px-4 pt-6 md:pt-8">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
             {filterQuery ? `Songs matching "${filterQuery}"` : "Popular"}
@@ -466,10 +418,16 @@ export default function ArtistProfile() {
         ) : filteredSongs.length === 0 ? (
           <div className="py-12 text-center text-muted-foreground flex flex-col items-center justify-center">
             <SearchX size={36} className="text-muted-foreground/60 mb-2" />
-            <p className="text-sm font-medium">No songs found matching "{filterQuery}"</p>
-            <p className="text-xs text-muted-foreground/80 mt-1">
-              Try checking the spelling or searching another song title.
+            <p className="text-sm font-medium">No songs by {artistName} matching "{filterQuery}"</p>
+            <p className="text-xs text-muted-foreground/80 mt-1 max-w-sm">
+              Looking for another artist, song, or album?
             </p>
+            <button
+              onClick={() => navigate(`/search?q=${encodeURIComponent(filterQuery)}`)}
+              className="mt-4 px-4 py-2 rounded-full bg-primary text-xs font-semibold text-primary-foreground hover:scale-105 active:scale-95 transition-transform cursor-pointer shadow-md shadow-primary/20"
+            >
+              Search all artists & songs for "{filterQuery}"
+            </button>
           </div>
         ) : (
           <div className="space-y-1">

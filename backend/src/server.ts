@@ -46,6 +46,7 @@ app.use(
         !origin ||
         allowedOrigins.length === 0 ||
         allowedOrigins.includes(origin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
         /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
         /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i.test(origin)
       ) {
@@ -54,7 +55,7 @@ app.use(
       if (process.env.NODE_ENV !== "production") {
         return callback(null, true);
       }
-      return callback(new Error("Not allowed by CORS"));
+      return callback(null, false);
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],

@@ -6,16 +6,16 @@ import { v4 as uuidv4 } from "uuid";
 
 // Canonical genre descriptors (covers are populated dynamically via live API)
 const GENRE_CATALOG = [
-  { name: "Pop", slug: "pop", description: "Chart-toppers, catchy hooks, and global pop anthems", order: 1 },
-  { name: "Hip-Hop", slug: "hip-hop", description: "Hard-hitting beats, lyrical flow, and hip-hop culture", order: 2 },
-  { name: "R&B/Soul", slug: "rnb-soul", description: "Smooth melodies, neo-soul rhythms, and emotional vocals", order: 3 },
-  { name: "Rock", slug: "rock", description: "Heavy riffs, timeless anthems, and indie rock staples", order: 4 },
-  { name: "Dance", slug: "dance", description: "High-energy electronic, festival drops, and club bangers", order: 5 },
-  { name: "Alternative", slug: "alternative", description: "Moody indie sounds, raw guitars, and artistic edge", order: 6 },
-  { name: "K-Pop", slug: "k-pop", description: "High-production idols, dazzling visuals, and infectious hooks", order: 7 },
-  { name: "Jazz", slug: "jazz", description: "Improvisational brass, smooth swing, and intimate lounge moods", order: 8 },
-  { name: "Original Pilipino Music", slug: "opm", description: "Heartfelt kundiman, Manila sound, and modern Pinoy hitmakers", order: 9 },
-  { name: "Indie Hits", slug: "indie", description: "Underground gems, bedroom pop, and authentic songwriting", order: 10 },
+  { name: "Original Pilipino Music", slug: "opm", description: "Heartfelt kundiman, Manila sound, and modern Pinoy hitmakers", order: 1 },
+  { name: "Pop", slug: "pop", description: "Chart-toppers, catchy hooks, and global pop anthems", order: 2 },
+  { name: "Indie Hits", slug: "indie", description: "Underground gems, bedroom pop, and authentic songwriting", order: 3 },
+  { name: "R&B/Soul", slug: "rnb-soul", description: "Smooth melodies, neo-soul rhythms, and emotional vocals", order: 4 },
+  { name: "Hip-Hop", slug: "hip-hop", description: "Hard-hitting beats, lyrical flow, and hip-hop culture", order: 5 },
+  { name: "K-Pop", slug: "k-pop", description: "High-production idols, dazzling visuals, and infectious hooks", order: 6 },
+  { name: "Rock", slug: "rock", description: "Heavy riffs, timeless anthems, and indie rock staples", order: 7 },
+  { name: "Dance", slug: "dance", description: "High-energy electronic, festival drops, and club bangers", order: 8 },
+  { name: "Alternative", slug: "alternative", description: "Moody indie sounds, raw guitars, and artistic edge", order: 9 },
+  { name: "Jazz", slug: "jazz", description: "Improvisational brass, smooth swing, and intimate lounge moods", order: 10 },
 ];
 
 // Canonical category descriptors (covers & top artists are populated dynamically via live API)
@@ -224,6 +224,16 @@ export async function ensureSchemaTables() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_uploads_user_active ON user_uploads(user_id, is_deleted);
+
+    CREATE TABLE IF NOT EXISTS followed_artists (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      artist_name TEXT NOT NULL,
+      cover_url TEXT DEFAULT '',
+      followed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_artist_unique ON followed_artists(user_id, artist_name);
+    CREATE INDEX IF NOT EXISTS idx_followed_artists_user ON followed_artists(user_id);
 
     CREATE TABLE IF NOT EXISTS genres (
       id TEXT PRIMARY KEY,

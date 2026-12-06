@@ -1,27 +1,38 @@
 import axios, { InternalAxiosRequestConfig } from "axios";
 
 function getBackendUrl(): string {
-  const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
-
-  // 1. If a production/remote backend URL is explicitly configured, always use it
-  if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
-    return envUrl;
-  }
-
   if (typeof window !== "undefined" && window.location) {
     const { hostname, protocol, origin } = window.location;
 
-    // 2. If running on HTTPS production (e.g. Vercel) without a separate backend URL, use same-origin
-    if (protocol === "https:" && hostname !== "localhost" && hostname !== "127.0.0.1") {
-      return origin;
+    // 1. Local development (localhost / 127.0.0.1) -> always connect to local backend
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      const localOverride = (process.env.REACT_APP_LOCAL_BACKEND_URL || "").trim();
+      if (localOverride) return localOverride;
+
+      const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
+      if (envUrl && (envUrl.includes("localhost") || envUrl.includes("127.0.0.1"))) {
+        return envUrl;
+      }
+      return "http://localhost:5000";
     }
 
-    // 3. Local LAN access over HTTP (e.g. 192.168.x.x)
-    if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
+    // 2. Local LAN access (e.g. mobile testing on 192.168.x.x)
+    if (protocol === "http:" && /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
       return `http://${hostname}:5000`;
+    }
+
+    // 3. Remote/Production deployment (e.g. Vercel)
+    const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
+    if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
+      return envUrl;
+    }
+
+    if (protocol === "https:") {
+      return origin;
     }
   }
 
+  const envUrl = (process.env.REACT_APP_BACKEND_URL || "").trim().replace(/\/+$/, "");
   return envUrl || "http://localhost:5000";
 }
 

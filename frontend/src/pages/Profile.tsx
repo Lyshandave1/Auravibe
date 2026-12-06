@@ -43,7 +43,69 @@ export default function Profile() {
   const { user, setUser, logout, switchAccount } = useAuth();
   const { openPremium } = useUI();
   const { favorites, playlists, history } = useData();
-  const [stats, setStats] = useState<StatsData | null>(null);
+
+  const localStats = useMemo<StatsData>(() => {
+    if (!history || history.length === 0) {
+      return { total_plays: 0, top_artists: [], top_songs: [] };
+    }
+    const artistCounts: Record<string, number> = {};
+    for (const h of history) {
+      const art = h?.song?.artist?.trim();
+      if (art) {
+        artistCounts[art] = (artistCounts[art] || 0) + 1;
+      }
+    }
+    const top_artists = Object.entries(artistCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([artist, count]) => ({
+        name: artist,
+        artist,
+        count,
+        plays: count,
+      }));
+
+    return {
+      total_plays: history.length,
+      top_artists,
+      top_songs: [],
+    };
+  }, [history]);
+
+  const profileUserId = user?.userId || user?.user_id || user?.id || "";
+  const profileStatsKey = profileUserId ? `av_u_${profileUserId}_profile_stats` : null;
+
+  const [stats, setStats] = useState<StatsData | null>(() => {
+    if (!profileStatsKey) return null;
+    try {
+      const cached = localStorage.getItem(profileStatsKey) || localStorage.getItem("av_profile_stats_cache");
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (!profileStatsKey) {
+      setStats(null);
+    } else {
+      try {
+        const cached = localStorage.getItem(profileStatsKey);
+        if (cached) setStats(JSON.parse(cached));
+      } catch {}
+    }
+  }, [profileStatsKey]);
+
+  const displayStats = useMemo<StatsData>(() => {
+    if (stats?.top_artists && stats.top_artists.length > 0) {
+      return stats;
+    }
+    if (localStats.top_artists && localStats.top_artists.length > 0) {
+      return localStats;
+    }
+    return stats || localStats;
+  }, [stats, localStats]);
+
   const [viewAvatarOpen, setViewAvatarOpen] = useState(false);
   const [uploadingPic, setUploadingPic] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,9 +190,18 @@ export default function Profile() {
   useEffect(() => {
     api
       .get("/stats")
-      .then((r) => setStats(r.data))
+      .then((r) => {
+        if (r.data) {
+          setStats(r.data);
+          if (profileStatsKey) {
+            try {
+              localStorage.setItem(profileStatsKey, JSON.stringify(r.data));
+            } catch {}
+          }
+        }
+      })
       .catch(() => {});
-  }, [history, favorites, playlists]);
+  }, [history.length, favorites.length, playlists.length, profileStatsKey]);
 
   const recentSongs = useMemo(() => {
     const seen = new Set<string>();
@@ -286,17 +357,17 @@ export default function Profile() {
         className="hidden md:grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8"
         data-testid="profile-stats"
       >
-        <StatCard icon={Play} label="Songs played" value={stats?.total_plays ?? 0} />
+        <StatCard icon={Play} label="Songs played" value={displayStats?.total_plays ?? localStats.total_plays} />
         <StatCard icon={Star} label="Favorites" value={favorites.length} />
         <StatCard icon={ListMusic} label="Playlists" value={playlists.length} />
-        <StatCard icon={TrendingUp} label="Top artists" value={stats?.top_artists?.length ?? 0} />
+        <StatCard icon={TrendingUp} label="Top artists" value={displayStats?.top_artists?.length ?? localStats.top_artists.length} />
       </div>
 
-      {stats?.top_artists && stats.top_artists.length > 0 && (
-        <div className="mb-8 sm:mb-10">
+      {displayStats?.top_artists && displayStats.top_artists.length > 0 && (
+        <div className="mb-8 sm:mb-10 animate-fade-in">
           <h2 className="font-display text-lg sm:text-xl font-bold mb-3 sm:mb-4">Your Top Artists</h2>
           <div className="flex flex-wrap gap-2 sm:gap-2.5">
-            {stats.top_artists.map((a, i) => {
+            {displayStats.top_artists.map((a, i) => {
               const artistName = a.name || a.artist || "";
               const playCount = a.count ?? a.plays ?? 0;
               if (!artistName) return null;
@@ -328,7 +399,7 @@ export default function Profile() {
         </h2>
         <div className="bg-card/70 dark:bg-card/40 border border-border/70 rounded-2xl overflow-hidden backdrop-blur-md shadow-sm divide-y divide-border/50">
           <button
-            onClick={() => navigate("/settings")}
+            onClick={() => navigate("/settings", { state: { from: "/profile" } })}
             data-testid="profile-action-settings"
             className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-accent/60 active:bg-accent transition-colors text-left group cursor-pointer"
           >

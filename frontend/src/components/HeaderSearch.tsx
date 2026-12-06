@@ -110,7 +110,7 @@ export function HeaderSearch() {
 
   const placeholderText =
     isArtistProfile && currentArtistName
-      ? `Search songs by ${currentArtistName}...`
+      ? `Filter ${currentArtistName}'s songs, or press Enter to search all...`
       : isSectionView
         ? "Filter songs in this list or press Enter to search all..."
         : "Search songs, artists, albums, or playlists...";

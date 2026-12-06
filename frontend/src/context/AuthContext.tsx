@@ -45,15 +45,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(!user && !!localStorage.getItem("av_token"));
 
   const checkAuth = useCallback(async () => {
+    const savedToken = localStorage.getItem("av_token");
+    if (!savedToken) {
+      setUser(null);
+      localStorage.removeItem("av_user_cache");
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await api.get<User>("/auth/me");
       setUser(res.data);
       try {
         localStorage.setItem("av_user_cache", JSON.stringify(res.data));
       } catch {}
-    } catch {
-      setUser(null);
-      localStorage.removeItem("av_user_cache");
+    } catch (error: any) {
+      // ONLY log out if the backend definitively returns 401 Unauthorized (session expired or invalid)
+      if (error?.response?.status === 401) {
+        setUser(null);
+        localStorage.removeItem("av_token");
+        localStorage.removeItem("av_user_cache");
+      } else {
+        // If it was a network abort, reload cancel, or temporary timeout from spamming refresh:
+        // Keep the authenticated user state intact using the cached credentials!
+        const cached = localStorage.getItem("av_user_cache");
+        if (cached) {
+          try {
+            setUser(JSON.parse(cached));
+          } catch {}
+        }
+      }
     } finally {
       setLoading(false);
     }
