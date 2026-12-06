@@ -1338,6 +1338,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     loadAndPlay,
     fadeInCurrentTrack,
     armMobileStartWatchdog,
+    clearFader,
   ]);
 
   const playIndex = useCallback(
