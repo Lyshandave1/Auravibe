@@ -34,6 +34,8 @@ interface HeroSlide {
 }
 
 const memoryFeedByRegion = new Map<string, FeedData>();
+let eagerFeedPromise: Promise<any> | null =
+  typeof window !== "undefined" ? api.get("/music/feed").catch(() => null) : null;
 const responsiveRailItemClass = (i: number): string =>
   i === 3 ? "sm:hidden md:block" : i === 4 ? "hidden lg:block" : "";
 
@@ -67,50 +69,38 @@ export default function Home() {
       return null;
     }
   });
-  const [loading, setLoading] = useState(!feed);
-  const [feedError, setFeedError] = useState(false);
-
   const [dbFeaturedSlides, setDbFeaturedSlides] = useState<HeroSlide[]>([]);
   const [mobileCategories, setMobileCategories] = useState<any[]>(() =>
     getCachedCategoriesSync().slice(0, 10)
   );
 
-  const fetchFeedData = (attempt = 0) => {
-    setFeedError(false);
-    api
-      .get("/music/feed", { timeout: 15000 })
-      .then((r) => {
-        const feedData = r.data?.popular ? r.data : r.data?.mixes?.popular ? r.data.mixes : r.data;
-        const resolvedCc = feedData?.region?.countryCode || getActiveRegionCode();
-        if (feedData?.region?.countryCode) {
-          setActiveRegionCode(feedData.region.countryCode, feedData.region.countryName);
-        }
-        setFeed(feedData);
-        setFeedError(false);
-        memoryFeedByRegion.set(resolvedCc, feedData);
-        if (Array.isArray(feedData?.top_artists)) {
-          seedManyArtistPreviews(feedData.top_artists);
-        }
-        try {
-          localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
-        } catch {}
-        setLoading(false);
-      })
-      .catch(() => {
-        if (attempt < 1) {
-          setTimeout(() => fetchFeedData(attempt + 1), 800);
-          return;
-        }
-        setFeedError(true);
-        setLoading(false);
-      });
+  useEffect(() => {
+    const req = eagerFeedPromise || api.get("/music/feed").catch(() => null);
+    eagerFeedPromise = null;
+
+    req.then((r) => {
+      if (!r?.data) return;
+      const feedData = r.data?.popular ? r.data : r.data?.mixes?.popular ? r.data.mixes : r.data;
+      const resolvedCc = feedData?.region?.countryCode || getActiveRegionCode();
+      if (feedData?.region?.countryCode) {
+        setActiveRegionCode(feedData.region.countryCode, feedData.region.countryName);
+      }
+      setFeed(feedData);
+      memoryFeedByRegion.set(resolvedCc, feedData);
+      if (Array.isArray(feedData?.top_artists)) {
+        seedManyArtistPreviews(feedData.top_artists);
+      }
+      try {
+        localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
+      } catch {}
+    });
 
     fetchStableCategories().then((cats) => {
       if (cats.length > 0) setMobileCategories(cats.slice(0, 10));
     });
 
     api
-      .get("/music/featured", { timeout: 12000 })
+      .get("/music/featured")
       .then((r) => {
         if (Array.isArray(r.data) && r.data.length > 0) {
           const normalized = r.data.map((s: any) => ({
@@ -126,10 +116,6 @@ export default function Home() {
         }
       })
       .catch(() => {});
-  };
-
-  useEffect(() => {
-    fetchFeedData();
   }, []);
 
   const safeHistory = useMemo(() => (Array.isArray(history) ? history : []), [history]);
@@ -216,51 +202,6 @@ export default function Home() {
     const safeArtists = Array.isArray(feed?.top_artists) ? feed.top_artists : [];
     return extractSystemTopArtists(safeArtists, safeHistory, safeFavorites, feed).slice(0, 8);
   }, [feed, safeHistory, safeFavorites]);
-
-  if (loading) {
-    return (
-      <div className="w-full animate-pulse">
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-8 items-start">
-          <div className="min-w-0 space-y-10">
-            <div className="w-full rounded-2xl md:rounded-3xl bg-card/70 border border-border/40 min-h-[250px] sm:min-h-[310px] md:min-h-[420px]" />
-            <div className="space-y-4">
-              <div className="h-6 w-40 rounded-lg bg-card/70" />
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="space-y-2.5">
-                    <div className="aspect-square rounded-2xl bg-card/70" />
-                    <div className="h-3.5 w-3/4 rounded bg-card/60" />
-                    <div className="h-3 w-1/2 rounded bg-card/40" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="hidden xl:block space-y-6">
-            <div className="h-72 rounded-2xl bg-card/70 border border-border/40" />
-            <div className="h-56 rounded-2xl bg-card/70 border border-border/40" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!feed && feedError) {
-    return (
-      <div className="flex flex-col items-center justify-center py-32 text-center gap-4">
-        <p className="text-sm text-muted-foreground">Unable to load your music feed right now.</p>
-        <button
-          onClick={() => {
-            setLoading(true);
-            fetchFeedData(0);
-          }}
-          className="px-5 py-2.5 rounded-full bg-primary text-white text-xs font-semibold hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div data-testid="home-page" className="w-full">
