@@ -74,11 +74,11 @@ export const usePlayer = (): PlayerContextType => {
   return context;
 };
 
-// HTML audio is routed through a 2-Stage Apple Music Studio Mastering Web Audio API DSP chain:
-// Sub-24Hz High-Pass -> 85Hz Deep Bass Punch (+3.2 dB) -> 3.2kHz Vocal Presence (+2.2 dB) -> 10.5kHz Studio Air (+2.5 dB)
-// -> Transparent Mastering Glue Compressor (-9 dB, 1.8:1) -> +3.2x (+10.1 dB) Loudness Maximizer Make-Up Gain
-// -> -0.2 dBFS True-Peak Brickwall Ceiling Limiter.
-const DIRECT_AUDIO_BOOST = 3.2;
+// HTML audio is routed through a balanced Web Audio API Studio Mastering DSP chain:
+// Sub-24Hz High-Pass -> 80Hz Deep Bass Punch (+1.8 dB) -> 3.2kHz Vocal Presence (+1.8 dB) -> 10.5kHz Studio Air (+1.8 dB)
+// -> Transparent Mastering Glue Compressor (-3.5 dB, 1.5:1) -> +2.45x (+7.8 dB) Clean Loudness Gain Stage
+// -> -0.3 dBFS True-Peak Brickwall Ceiling Limiter (zero mid-song pumping/ducking).
+const DIRECT_AUDIO_BOOST = 2.45;
 const YOUTUBE_RESOLVER_VERSION = 10;
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
 
@@ -146,8 +146,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const audioBoostActiveRef = useRef(false);
   const masterStreamActiveVideoIdRef = useRef<string | null>(null);
   const masterStreamFailedIdsRef = useRef<Set<string>>(new Set());
-  const masterStreamConsecutiveFailuresRef = useRef<number>(0);
-  const masterStreamHostDisabledUntilRef = useRef<number>(0);
   const startYtIframePlaybackRef = useRef<
     ((song: Song, ids: string[], startSec: number, allowAudioFallback?: boolean) => void) | null
   >(null);
@@ -356,19 +354,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
     const now = ctx.currentTime || 0;
     if (quality === "low") {
-      bass.gain.setTargetAtTime(1.4, now, 0.02);
-      presence.gain.setTargetAtTime(1.0, now, 0.02);
-      air.gain.setTargetAtTime(1.2, now, 0.02);
+      bass.gain.setTargetAtTime(1.0, now, 0.02);
+      presence.gain.setTargetAtTime(0.8, now, 0.02);
+      air.gain.setTargetAtTime(0.9, now, 0.02);
     } else if (quality === "normal") {
-      bass.gain.setTargetAtTime(2.4, now, 0.02);
-      presence.gain.setTargetAtTime(1.6, now, 0.02);
-      air.gain.setTargetAtTime(2.0, now, 0.02);
+      bass.gain.setTargetAtTime(1.4, now, 0.02);
+      presence.gain.setTargetAtTime(1.2, now, 0.02);
+      air.gain.setTargetAtTime(1.4, now, 0.02);
     } else {
-      // Apple Music High-Resolution Mastering Profile ("high"):
-      // Deep punchy 85Hz bass (+3.2 dB), forward 3.2kHz vocal clarity (+2.2 dB), 10.5kHz studio air (+2.5 dB)
-      bass.gain.setTargetAtTime(3.2, now, 0.02);
-      presence.gain.setTargetAtTime(2.2, now, 0.02);
-      air.gain.setTargetAtTime(2.5, now, 0.02);
+      // Balanced Studio Mastering Profile ("high"):
+      // Controlled 80Hz punch (+1.8 dB), 3.2kHz vocal clarity (+1.8 dB), 10.5kHz air (+1.8 dB)
+      bass.gain.setTargetAtTime(1.8, now, 0.02);
+      presence.gain.setTargetAtTime(1.8, now, 0.02);
+      air.gain.setTargetAtTime(1.8, now, 0.02);
     }
   }, []);
 
@@ -382,52 +380,51 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const context = new AudioContextClass({ latencyHint: "playback" });
         const source = context.createMediaElementSource(audio);
 
-        // 1. Sub-Bass DC & Rumble Filter (High-Pass @ 24 Hz) — frees up headroom for maximum loudness
+        // 1. Sub-Bass DC & Rumble Filter (High-Pass @ 24 Hz) — frees up headroom for steady loudness
         const highpass = context.createBiquadFilter();
         highpass.type = "highpass";
         highpass.frequency.value = 24;
         highpass.Q.value = 0.707;
 
-        // 2. Apple Music Warm Punch Bass Shelf (Low-Shelf @ 85 Hz, +3.2 dB)
+        // 2. Clean Low-End Punch Bass Shelf (Low-Shelf @ 80 Hz, +1.8 dB)
         const bassShelf = context.createBiquadFilter();
         bassShelf.type = "lowshelf";
-        bassShelf.frequency.value = 85;
-        bassShelf.gain.value = 3.2;
+        bassShelf.frequency.value = 80;
+        bassShelf.gain.value = 1.8;
 
-        // 3. Vocal & Instrument Presence (Peaking @ 3200 Hz, Q 0.9, +2.2 dB)
+        // 3. Vocal & Instrument Presence (Peaking @ 3200 Hz, Q 0.9, +1.8 dB)
         const presence = context.createBiquadFilter();
         presence.type = "peaking";
         presence.frequency.value = 3200;
         presence.Q.value = 0.9;
-        presence.gain.value = 2.2;
+        presence.gain.value = 1.8;
 
-        // 4. Studio Brilliance & Air (High-Shelf @ 10500 Hz, +2.5 dB)
+        // 4. Studio Brilliance & Air (High-Shelf @ 10500 Hz, +1.8 dB)
         const airShelf = context.createBiquadFilter();
         airShelf.type = "highshelf";
         airShelf.frequency.value = 10500;
-        airShelf.gain.value = 2.5;
+        airShelf.gain.value = 1.8;
 
-        // 5. Stage-1 Transparent Mastering Glue Compressor (gentle 1.8:1 ratio @ -9 dB threshold
-        // so heavy 808 bass kicks never cause volume ducking / pumping on vocals!)
+        // 5. Stage-1 Transparent Mastering Glue Compressor (-3.5 dB threshold, gentle 1.5:1 ratio)
         const glueCompressor = context.createDynamicsCompressor();
-        glueCompressor.threshold.value = -9.0;
-        glueCompressor.knee.value = 12.0;
-        glueCompressor.ratio.value = 1.8;
-        glueCompressor.attack.value = 0.015;
-        glueCompressor.release.value = 0.085;
+        glueCompressor.threshold.value = -3.5;
+        glueCompressor.knee.value = 6.0;
+        glueCompressor.ratio.value = 1.5;
+        glueCompressor.attack.value = 0.02;
+        glueCompressor.release.value = 0.055;
 
-        // 6. Reference Loudness Maximizer Make-Up Gain Stage (+3.2x / +10.1 dB)
+        // 6. Clean Steady Loudness Gain Stage (+2.45x / +7.8 dB)
         const gain = context.createGain();
         const initialVol = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
         gain.gain.value = initialVol * DIRECT_AUDIO_BOOST;
 
-        // 7. Stage-2 True-Peak Brickwall Ceiling Limiter (@ -0.2 dBFS / 98% full-scale ceiling, fast 45ms release, zero clipping)
+        // 7. Stage-2 Transparent Peak Ceiling Limiter (@ -0.3 dBFS, soft 1 dB knee, 40ms release)
         const brickwallLimiter = context.createDynamicsCompressor();
-        brickwallLimiter.threshold.value = -0.2;
-        brickwallLimiter.knee.value = 0.0;
-        brickwallLimiter.ratio.value = 20;
-        brickwallLimiter.attack.value = 0.001;
-        brickwallLimiter.release.value = 0.045;
+        brickwallLimiter.threshold.value = -0.3;
+        brickwallLimiter.knee.value = 1.0;
+        brickwallLimiter.ratio.value = 12;
+        brickwallLimiter.attack.value = 0.002;
+        brickwallLimiter.release.value = 0.04;
 
         source.connect(highpass);
         highpass.connect(bassShelf);
@@ -937,16 +934,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     ): boolean => {
       if (!failedVid || !song) return false;
       masterStreamActiveVideoIdRef.current = null;
-      if (!masterStreamFailedIdsRef.current.has(failedVid)) {
-        masterStreamFailedIdsRef.current.add(failedVid);
-        masterStreamConsecutiveFailuresRef.current += 1;
-        if (masterStreamConsecutiveFailuresRef.current >= 2) {
-          masterStreamHostDisabledUntilRef.current = Date.now() + 15 * 60 * 1000;
-        }
-      }
+      masterStreamFailedIdsRef.current.add(failedVid);
       if (currentSongRef.current?.id !== song.id) return true;
 
-      const circuitTripped = masterStreamConsecutiveFailuresRef.current >= 2;
       const cIds: string[] =
         allIdsOverride || candidatesRef.current?.ids || (song as any)._ytIds || [];
       const allowFallback =
@@ -954,13 +944,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ? allowAudioFallbackOverride
           : ytAllowsAudioFallbackRef.current;
 
-      const nextMasterVid = circuitTripped
-        ? undefined
-        : cIds.find((id, idx) => idx < 2 && !masterStreamFailedIdsRef.current.has(id));
-      if (nextMasterVid && playViaMasterStreamRef.current) {
-        playViaMasterStreamRef.current(song, nextMasterVid, cIds, fallbackStartSec, allowFallback);
-        return true;
-      }
       if (startYtIframePlaybackRef.current && cIds.length > 0) {
         startYtIframePlaybackRef.current(song, cIds, fallbackStartSec, allowFallback);
         return true;
@@ -1232,7 +1215,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const p = audio.play();
       if (p && p.then) {
         p.then(() => {
-          masterStreamConsecutiveFailuresRef.current = 0;
           if (audioContextRef.current?.state === "suspended") {
             audioContextRef.current.resume().catch(() => {});
           }
@@ -1329,13 +1311,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Primary High-Output Engine: Play full-length direct AAC M4A studio master stream via HTML5 <audio>
-      // + 4-Band Web Audio API Apple Music Mastering DSP Chain (+3.2x Loudness Maximizer + Limiter)!
-      // If the backend host stream circuit-breaker is open, skip immediately to 0ms client YouTube IFrame playback.
-      const primaryVid =
-        Date.now() >= masterStreamHostDisabledUntilRef.current
-          ? ids.find((id) => !masterStreamFailedIdsRef.current.has(id))
-          : undefined;
+      // Primary High-Output Engine: Play full-length direct AAC M4A / 320kbps MP3 studio master stream via HTML5 <audio>
+      // + Balanced Web Audio API Studio Mastering DSP Chain (+2.45x Loudness Gain Stage + Limiter)!
+      const primaryVid = ids.find((id) => !masterStreamFailedIdsRef.current.has(id));
       if (primaryVid) {
         playViaMasterStream(song, primaryVid, ids, startSec, allowAudioFallback);
         return;
@@ -2043,9 +2021,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audioActiveSongIdRef.current === currentSongRef.current?.id &&
         resolvePendingAudioSeek(audio.currentTime || 0) !== null
       ) {
-        if (masterStreamActiveVideoIdRef.current) {
-          masterStreamConsecutiveFailuresRef.current = 0;
-        }
         setLoading(false);
       }
     };

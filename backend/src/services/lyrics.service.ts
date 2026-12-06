@@ -1,9 +1,11 @@
 import axios from "axios";
 import { db } from "../db/index.js";
 import { lyricsCache } from "../db/schema.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { LyricsResponse, SyncedLyricLine, SyncedLyricWord } from "../types.js";
 import { resolveCanonicalTrackDuration } from "./youtube.service.js";
+
+let legacyLyricsCachePurged = false;
 
 function parseTimeTag(minStr: string, secStr: string, fracStr?: string, offsetSec = 0): number {
   const min = parseInt(minStr, 10);
@@ -70,6 +72,38 @@ function isStudioCreditOrHeaderLine(
 
   // 4. Website / LRC generator watermarks
   if (/www\.|\.com|\.net|lrclib|musixmatch|megalobiz|rentanadviser|lrcgenerator/i.test(clean)) {
+    return true;
+  }
+
+  // 4b. Inline publishing, copyright, and licensing notices
+  if (
+    /\b(publishing|administered by|all rights reserved|used by permission|songs of universal|sony\/atv|warner-tamerlane|wc music|bmg|kobalt|universal music|songs llc|music llc|music inc|music corp|music publishing|courtesy of)\b/i.test(
+      clean
+    ) ||
+    /\b(bmi|ascap|sesac|gmr|prs|socan)\s*[\)\]]/i.test(clean) ||
+    /[℗©]|\(p\)\s*\d{4}|\(c\)\s*\d{4}/i.test(clean)
+  ) {
+    return true;
+  }
+
+  // 4c. Inline studio recording, engineering, and instrument credits
+  if (
+    /\b(recorded by|recorded at|mixed by|mixed at|mastered by|mastered at|engineered by|engineered at|assisted by|produced by|written by|co-written by|arranged by|program(?:med|ming) by|strings by|synth bass by|keyboards by|drums by|live drums|percussion programming|bass by|guitars? by|electric and acoustic guitars|saxophones?,\s*flute|background vocals by|backing vocals by|vocal production by|pleasure hill recording|rough customer studio|sound house recording|long pond|conway recording|electric lady studios)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+
+  // 4d. Multi-line wrapped studio/location credit fragments ending in unmatched ")"
+  if (
+    clean.includes(")") &&
+    !clean.includes("(") &&
+    (/\b(studio|recording|sound|pond|music|publishing|records|brooklyn|new york|portland|lakeland|hudson valley|los angeles|nashville|london)\b.*?\)/i.test(
+      clean
+    ) ||
+      /,\s*[A-Z]{2}\s*\)/.test(clean))
+  ) {
     return true;
   }
 
@@ -210,10 +244,11 @@ export function parseLrc(lrcText: string, trackTitle = "", artistName = ""): Syn
   synced.sort((a, b) => a.time - b.time);
   emptyLineTimestamps.sort((a, b) => a - b);
 
-  // Strip non-vocal uploader credit / title header lines
+  // Strip non-vocal uploader credit / title header lines and trailing booklet liner notes
   const normT = normalizeLyricTitle(trackTitle);
   const normA = normalizeLyricTitle(artistName);
-  const filtered = synced.filter(
+  const cleaned = stripTrailingCreditsBlock(synced, normT, normA);
+  const filtered = cleaned.filter(
     (line, idx) => !isStudioCreditOrHeaderLine(line.text || "", line.time, idx, normT, normA)
   );
 
@@ -233,6 +268,67 @@ export function parseLrc(lrcText: string, trackTitle = "", artistName = ""): Syn
   }
 
   return filtered;
+}
+
+function isLikelyLinerNoteLine(
+  txt: string,
+  time: number,
+  idx: number,
+  normT: string,
+  normA: string
+): boolean {
+  const clean = txt.trim();
+  if (!clean) return true;
+  if (isStudioCreditOrHeaderLine(clean, time, idx, normT, normA)) return true;
+  if (clean.includes(")") && !clean.includes("(")) return true;
+  if (/^[A-Z][a-zA-Z.'-]+(?:\s+[A-Z][a-zA-Z.'-]+)*\s+at\s+[A-Z]/.test(clean)) return true;
+  if (/^[A-Za-z0-9 ,.'&/-]+\s+(?:Records|Recording|Music|Publishing)\b/i.test(clean)) return true;
+  return false;
+}
+
+function stripTrailingCreditsBlock(
+  lines: SyncedLyricLine[],
+  normT: string,
+  normA: string
+): SyncedLyricLine[] {
+  if (lines.length < 4) return lines;
+  const minStartIdx = Math.floor(lines.length * 0.5);
+
+  for (let i = minStartIdx; i < lines.length; i++) {
+    const txt = (lines[i].text || "").trim();
+    if (!isStudioCreditOrHeaderLine(txt, lines[i].time, i, normT, normA)) continue;
+
+    // Require either: all remaining lines look like credits/continuations,
+    // or at least 2 credit lines appear from this point onward and none look like normal chorus vocals.
+    const tail = lines.slice(i);
+    const linerCount = tail.filter((l, offset) =>
+      isLikelyLinerNoteLine(l.text || "", l.time, i + offset, normT, normA)
+    ).length;
+    if (linerCount === tail.length || (tail.length >= 2 && linerCount >= Math.ceil(tail.length * 0.75))) {
+      return lines.slice(0, i);
+    }
+  }
+  return lines;
+}
+
+function sanitizePlainLyrics(plainText: string, trackTitle = "", artistName = ""): string {
+  if (!plainText) return "";
+  const normT = normalizeLyricTitle(trackTitle);
+  const normA = normalizeLyricTitle(artistName);
+  const rawLines = decodeHtmlEntities(plainText)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const pseudoSynced: SyncedLyricLine[] = rawLines.map((text, idx) => ({
+    time: idx,
+    t: idx,
+    text,
+  }));
+  const stripped = stripTrailingCreditsBlock(pseudoSynced, normT, normA);
+  return stripped
+    .filter((l, idx) => !isStudioCreditOrHeaderLine(l.text || "", 999, idx + 10, normT, normA))
+    .map((l) => l.text)
+    .join("\n");
 }
 
 function normalizeLyricTitle(str = ""): string {
@@ -352,10 +448,7 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
     const fullText = cleanWords.map((w) => w.text).join(" ").trim();
     if (!fullText) continue;
 
-    // Skip credit lines or pure artist/title header tags
-    if (isStudioCreditOrHeaderLine(fullText, lineStartSec, synced.length, normT, normA)) {
-      continue;
-    }
+    if (!fullText) continue;
 
     synced.push({
       time: lineStartSec,
@@ -366,7 +459,10 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
     } as any);
   }
 
-  return synced;
+  const trimmedTail = stripTrailingCreditsBlock(synced, normT, normA);
+  return trimmedTail.filter(
+    (line, idx) => !isStudioCreditOrHeaderLine(line.text || "", line.time, idx, normT, normA)
+  );
 }
 
 interface NetEaseFetchResult {
@@ -659,7 +755,16 @@ export async function fetchLyrics(
 ): Promise<LyricsResponse> {
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
-  const key = `v6:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const key = `v7:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+
+  if (!legacyLyricsCachePurged) {
+    legacyLyricsCachePurged = true;
+    try {
+      await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v7:%'`);
+    } catch {
+      // Ignore cleanup error
+    }
+  }
 
   if (!refresh && inFlightLyricsRequests.has(key)) {
     return inFlightLyricsRequests.get(key)!;
@@ -1020,9 +1125,10 @@ async function fetchLyricsInternal(
       if (best) {
         const data = best.item;
         const syncedLrc = best.parsedSynced;
-        const plain =
+        const rawPlain =
           data.plainLyrics ||
           (syncedLrc.length > 0 ? syncedLrc.map((l) => l.text).join("\n") : "");
+        const plain = sanitizePlainLyrics(rawPlain, title, cleanArtist);
         const found = syncedLrc.length > 0 || plain.length > 0;
         const lrcDuration = Number(data.duration) > 0 ? Number(data.duration) : undefined;
         const providerSource = data._provider || "lrclib";

@@ -254,7 +254,7 @@ const inFlightLyricsFrontend = new Map<string, Promise<LyricsResponse | null>>()
 
 function getLyricsCacheKey(song?: Song | null): string {
   if (!song) return "";
-  return `v5::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
+  return `v6::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
 }
 
 export function prefetchLyricsForSong(song?: Song | null): Promise<LyricsResponse | null> {
