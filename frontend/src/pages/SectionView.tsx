@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { api, resolveUrl } from "@/lib/api";
+import { api, resolveUrl, getActiveRegionCode, setActiveRegionCode } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import { SongList } from "@/components/SongList";
+import { MixCard } from "@/components/cards/MixCard";
 import { Button } from "@/components/ui/button";
 import {
   Play,
@@ -17,9 +18,17 @@ import {
   Star,
   Radio,
   Users,
+  User,
+  Disc3,
 } from "lucide-react";
-import { extractSystemTopArtists, ArtistEntry } from "@/lib/artists";
-import { Song, FeedData, Artist } from "@/types";
+import {
+  extractSystemTopArtists,
+  ArtistEntry,
+  getOfficialArtistPortrait,
+  prefetchArtistProfile,
+  seedManyArtistPreviews,
+} from "@/lib/artists";
+import { Song, FeedData, Artist, HomeFeedMix } from "@/types";
 
 interface SectionConfig {
   title: string;
@@ -28,6 +37,7 @@ interface SectionConfig {
   query?: string;
   feedKey?: keyof FeedData;
   isArtistsView?: boolean;
+  isMixesOverview?: boolean;
 }
 
 const SECTION_CONFIGS: Record<string, SectionConfig> = {
@@ -35,22 +45,28 @@ const SECTION_CONFIGS: Record<string, SectionConfig> = {
     title: "Popular Right Now",
     subtitle: "The most played and trending hits across all genres",
     icon: Flame,
-    query: "top hits 2024 pop",
+    query: "top hits",
     feedKey: "popular",
   },
   recommended: {
     title: "Recommended",
     subtitle: "Curated selections based on your music taste",
     icon: Sparkles,
-    query: "recommended acoustic r&b pop",
+    query: "recommended pop r&b",
     feedKey: "recommended",
   },
   new: {
     title: "Best New Songs",
     subtitle: "Discover brand new music and latest releases",
     icon: Star,
-    query: "new releases latest music",
+    query: "new releases latest hits",
     feedKey: "new_releases",
+  },
+  "made-for-you": {
+    title: "Made For You",
+    subtitle: "Genre-verified mixes crafted for every mood",
+    icon: Disc3,
+    isMixesOverview: true,
   },
   "top-artists": {
     title: "Top Artists",
@@ -62,9 +78,25 @@ const SECTION_CONFIGS: Record<string, SectionConfig> = {
     title: "Most Played",
     subtitle: "Your heavy rotation on repeat",
     icon: Flame,
-    query: "top hits 2024 pop",
+    query: "top hits",
     feedKey: "popular",
   },
+};
+
+const loadStoredFeedFallback = (): FeedData | null => {
+  try {
+    const cc = getActiveRegionCode();
+    localStorage.removeItem(`av_home_feed_v13_${cc}`);
+    localStorage.removeItem(`av_home_feed_v14_${cc}`);
+    localStorage.removeItem(`av_home_feed_v15_${cc}`);
+    localStorage.removeItem(`av_home_feed_v16_${cc}`);
+    const raw = localStorage.getItem(`av_home_feed_v17_${cc}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.popular ? parsed : null;
+  } catch {
+    return null;
+  }
 };
 
 const sectionMemoryCache = new Map<string, any>();
@@ -99,26 +131,67 @@ export default function SectionView() {
     return null;
   }, [type, history]);
 
-  const config: SectionConfig = (type && SECTION_CONFIGS[type]) || {
-    title: type ? type.charAt(0).toUpperCase() + type.slice(1).replace("-", " ") : "Collection",
-    subtitle: "Explore popular music tracks",
-    icon: Radio,
-    query: type || "music",
-  };
+  const storedFeed = useMemo(() => loadStoredFeedFallback(), []);
+  const [feedData, setFeedData] = useState<FeedData | null>(storedFeed);
+
+  const matchedMix = useMemo<HomeFeedMix | null>(() => {
+    if (!type.startsWith("mix-")) return null;
+    const mixes = feedData?.mixes || storedFeed?.mixes || [];
+    return (
+      mixes.find((m) => (m.id || "").toLowerCase().replace(/_/g, "-") === type) || null
+    );
+  }, [type, feedData, storedFeed]);
+
+  const config: SectionConfig = useMemo(() => {
+    if (matchedMix) {
+      return {
+        title: matchedMix.title,
+        subtitle: matchedMix.description || `${matchedMix.genre} chart-toppers & essentials`,
+        icon: Disc3,
+        query: `${matchedMix.genre} hits`,
+      };
+    }
+    if (type && SECTION_CONFIGS[type]) {
+      return SECTION_CONFIGS[type];
+    }
+    const cleanLabel = type
+      ? type
+          .replace(/^mix-/, "")
+          .split("-")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ")
+      : "Collection";
+    return {
+      title: type.startsWith("mix-") ? `${cleanLabel} Mix` : cleanLabel,
+      subtitle: "Explore curated music tracks",
+      icon: Radio,
+      query: cleanLabel || "music",
+    };
+  }, [type, matchedMix]);
 
   const subtitle =
     type === "most-played" && history && history.length > 0
       ? t("most_played_subtitle", "Your heavy rotation on repeat")
       : config.subtitle;
 
-  const cached = type ? sectionMemoryCache.get(type) : null;
-  const [songs, setSongs] = useState<Song[]>(cached || []);
+  const initialSeedSongs = useMemo<Song[]>(() => {
+    const fromMem = type ? sectionMemoryCache.get(`${getActiveRegionCode()}:${type}`) : null;
+    if (Array.isArray(fromMem) && fromMem.length > 0) return fromMem;
+    if (matchedMix?.songs?.length) return matchedMix.songs;
+    if (config.feedKey && storedFeed && Array.isArray((storedFeed as any)[config.feedKey])) {
+      return (storedFeed as any)[config.feedKey];
+    }
+    return [];
+  }, [type, matchedMix, config.feedKey, storedFeed]);
+
+  const [songs, setSongs] = useState<Song[]>(initialSeedSongs);
   const [loading, setLoading] = useState(
-    !cached && (!computedMostPlayed || computedMostPlayed.length === 0)
+    initialSeedSongs.length === 0 &&
+      !config.isMixesOverview &&
+      (!computedMostPlayed || computedMostPlayed.length === 0)
   );
-  const [feedData, setFeedData] = useState<FeedData | null>(null);
   const [backendArtists, setBackendArtists] = useState<Artist[]>(
-    () => sectionMemoryCache.get("backend-top-artists") || []
+    () => sectionMemoryCache.get(`${getActiveRegionCode()}:backend-top-artists`) || []
   );
 
   useEffect(() => {
@@ -138,9 +211,13 @@ export default function SectionView() {
       }
     }
 
-    const existing = sectionMemoryCache.get(type);
+    const memKey = `${getActiveRegionCode()}:${type}`;
+    const existing = sectionMemoryCache.get(memKey);
     if (existing && existing.length > 0) {
       setSongs(existing);
+      setLoading(false);
+    } else if (initialSeedSongs.length > 0) {
+      setSongs(initialSeedSongs);
       setLoading(false);
     } else {
       setLoading(true);
@@ -165,20 +242,45 @@ export default function SectionView() {
             ? rawFeed.mixes
             : rawFeed;
         setFeedData(feed);
+        const resolvedCc = feed?.region?.countryCode || getActiveRegionCode();
+        if (feed?.region?.countryCode) {
+          setActiveRegionCode(feed.region.countryCode, feed.region.countryName);
+        }
+        try {
+          if (feed?.popular?.length) {
+            localStorage.setItem(`av_home_feed_v17_${resolvedCc}`, JSON.stringify(feed));
+          }
+        } catch {}
+        if (Array.isArray(feed?.top_artists)) {
+          seedManyArtistPreviews(feed.top_artists);
+        }
+
+        if (config.isMixesOverview) {
+          setLoading(false);
+          return;
+        }
 
         let list: Song[] = [];
-        if (config.feedKey && (feed as any)[config.feedKey]?.length > 0) {
+        if (type.startsWith("mix-") && Array.isArray(feed?.mixes)) {
+          const foundMix = feed.mixes.find(
+            (m) => (m.id || "").toLowerCase().replace(/_/g, "-") === type
+          );
+          if (foundMix?.songs?.length) {
+            list = foundMix.songs;
+          }
+        } else if (config.feedKey && (feed as any)[config.feedKey]?.length > 0) {
           list = (feed as any)[config.feedKey];
         }
 
         if (config.isArtistsView && results[1]?.data) {
           const loadedArtists = results[1].data;
-          sectionMemoryCache.set("backend-top-artists", loadedArtists);
+          seedManyArtistPreviews(loadedArtists);
+          sectionMemoryCache.set(`${resolvedCc}:backend-top-artists`, loadedArtists);
           setBackendArtists(loadedArtists);
         } else if (list.length < 20 && !config.isArtistsView) {
           try {
             const searchRes = await api.get("/music/search", {
-              params: { q: config.query, limit: 50 },
+              params: { q: config.query, limit: 60 },
             });
             if (searchRes.data?.songs?.length > 0) {
               list = searchRes.data.songs;
@@ -186,17 +288,17 @@ export default function SectionView() {
           } catch {}
         }
 
-        if (mounted) {
-          sectionMemoryCache.set(type, list);
+        if (mounted && list.length > 0) {
+          sectionMemoryCache.set(`${resolvedCc}:${type}`, list);
           setSongs(list);
         }
       })
       .catch(async () => {
         if (!mounted) return;
         try {
-          if (!config.isArtistsView) {
+          if (!config.isArtistsView && !config.isMixesOverview) {
             const searchRes = await api.get("/music/search", {
-              params: { q: config.query, limit: 50 },
+              params: { q: config.query, limit: 60 },
             });
             if (mounted && searchRes.data?.songs) {
               sectionMemoryCache.set(type, searchRes.data.songs);
@@ -212,7 +314,15 @@ export default function SectionView() {
     return () => {
       mounted = false;
     };
-  }, [type, config.feedKey, config.query, config.isArtistsView, computedMostPlayed]);
+  }, [
+    type,
+    config.feedKey,
+    config.query,
+    config.isArtistsView,
+    config.isMixesOverview,
+    computedMostPlayed,
+    initialSeedSongs,
+  ]);
 
   const topArtistsList = useMemo(() => {
     if (!config.isArtistsView) return [];
@@ -316,6 +426,17 @@ export default function SectionView() {
     });
   }, [effectiveSongs, filterQuery]);
 
+  const filteredMixes = useMemo<HomeFeedMix[]>(() => {
+    const allMixes = feedData?.mixes || storedFeed?.mixes || [];
+    if (!filterQuery) return allMixes;
+    return allMixes.filter(
+      (m) =>
+        m.title?.toLowerCase().includes(filterQuery) ||
+        m.genre?.toLowerCase().includes(filterQuery) ||
+        m.description?.toLowerCase().includes(filterQuery)
+    );
+  }, [feedData, storedFeed, filterQuery]);
+
   const isCurrentSectionPlaying = useMemo(() => {
     return isPlaying && filteredSongs.some((s) => s.id === currentSong?.id);
   }, [isPlaying, filteredSongs, currentSong]);
@@ -354,13 +475,15 @@ export default function SectionView() {
                   ? `${filteredArtists.length} ${
                       filteredArtists.length === 1 ? "artist" : "artists"
                     }`
-                  : `${filteredSongs.length} ${filteredSongs.length === 1 ? "song" : "songs"}`}
+                  : config.isMixesOverview
+                    ? `${filteredMixes.length} ${filteredMixes.length === 1 ? "mix" : "mixes"}`
+                    : `${filteredSongs.length} ${filteredSongs.length === 1 ? "song" : "songs"}`}
               </span>
             </p>
           </div>
 
-          {!config.isArtistsView && (
-            <div className="flex items-center gap-2.5 shrink-0">
+          {!config.isArtistsView && !config.isMixesOverview && (
+            <div className="flex items-center gap-2.5 shrink-0 ml-10 sm:ml-11 md:ml-0">
               <Button
                 onClick={() => handlePlayAll(false)}
                 className="rounded-full gap-2 px-5 h-9 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-xs hover:scale-105 transition-all cursor-pointer"
@@ -387,7 +510,20 @@ export default function SectionView() {
         </div>
       </div>
 
-      {config.isArtistsView ? (
+      {config.isMixesOverview ? (
+        loading && filteredMixes.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-28 gap-3">
+            <Loader2 className="animate-spin text-primary" size={32} />
+            <p className="text-xs text-muted-foreground font-mono">Loading personalized mixes...</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4 md:gap-5 pt-2">
+            {filteredMixes.map((mix) => (
+              <MixCard key={mix.id} mix={mix} testid={`section-mix-${mix.id}`} />
+            ))}
+          </div>
+        )
+      ) : config.isArtistsView ? (
         (loading && topArtistsList.length === 0) ||
         (searchingArtists && filteredArtists.length === 0) ? (
           <div className="flex flex-col items-center justify-center py-28 gap-3">
@@ -402,40 +538,48 @@ export default function SectionView() {
             <p className="text-muted-foreground text-sm">No artists match your search filter</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 pt-2">
-            {filteredArtists.map((artist, idx) => (
-              <div
-                key={artist.name}
-                onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
-                className="group flex flex-col items-center text-center cursor-pointer p-3.5 rounded-2xl bg-card/40 hover:bg-card/80 border border-border/50 hover:border-border transition-all duration-300 hover:scale-105 hover:shadow-lg select-none"
-              >
-                <div className="relative aspect-square w-full rounded-full overflow-hidden bg-elevated shadow-md mb-3">
-                  <img
-                    src={
-                      resolveUrl(artist.coverUrl) ||
-                      "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=400&q=80"
-                    }
-                    alt={artist.name}
-                    loading="lazy"
-                    draggable={false}
-                    onError={(e) => {
-                      e.currentTarget.src =
-                        "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=400&q=80";
-                    }}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 pointer-events-none"
-                  />
-                  <div className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/75 backdrop-blur-md flex items-center justify-center text-[11px] font-mono font-bold text-white border border-white/10 shadow-xs">
-                    {artist.rank || idx + 1}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6 pt-2">
+            {filteredArtists.map((artist, idx) => {
+              const artSrc = resolveUrl(
+                getOfficialArtistPortrait(artist.name) || artist.coverUrl || ""
+              );
+              return (
+                <div
+                  key={artist.name}
+                  onMouseEnter={() => prefetchArtistProfile(artist.name, artist)}
+                  onTouchStart={() => prefetchArtistProfile(artist.name, artist)}
+                  onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
+                  className="group flex flex-col items-center text-center cursor-pointer p-3.5 rounded-2xl bg-card/40 hover:bg-card/80 border border-border/50 hover:border-border transition-all duration-300 hover:scale-105 hover:shadow-lg select-none touch-manipulation"
+                >
+                  <div className="relative aspect-square w-full rounded-full overflow-hidden bg-elevated shadow-md mb-3 flex items-center justify-center">
+                    {artSrc ? (
+                      <img
+                        src={artSrc}
+                        alt={artist.name}
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLElement).style.display = "none";
+                        }}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 pointer-events-none"
+                      />
+                    ) : (
+                      <User size={34} className="text-muted-foreground/45" />
+                    )}
+                    <div className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/75 backdrop-blur-md flex items-center justify-center text-[11px] font-mono font-bold text-white border border-white/10 shadow-xs">
+                      {artist.rank || idx + 1}
+                    </div>
                   </div>
+                  <h3 className="font-semibold text-sm text-foreground truncate w-full group-hover:text-primary transition-colors">
+                    {artist.name}
+                  </h3>
+                  <p className="text-xs text-muted-foreground truncate w-full mt-0.5 font-medium">
+                    {artist.listeners || artist.genre || "Artist"}
+                  </p>
                 </div>
-                <h3 className="font-semibold text-sm text-foreground truncate w-full group-hover:text-primary transition-colors">
-                  {artist.name}
-                </h3>
-                <p className="text-xs text-muted-foreground truncate w-full mt-0.5 font-medium">
-                  {artist.listeners || artist.genre || "Artist"}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       ) : loading && songs.length === 0 ? (

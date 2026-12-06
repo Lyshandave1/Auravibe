@@ -17,6 +17,7 @@ export const SongSchema = z.object({
   license: z.string().optional().default(""),
   sourceUrl: z.string().optional().default(""),
   lyrics: z.string().optional().default(""),
+  releaseDate: z.string().optional(),
   _ytIds: z.array(z.string()).optional(),
 });
 

@@ -26,13 +26,10 @@ export default function Login() {
   return (
     <div className="min-h-dvh bg-background flex flex-col md:flex-row" data-testid="login-page">
       {/* Left: brand / art */}
-      <div className="relative hidden md:flex md:w-1/2 items-center justify-center overflow-hidden bg-black">
-        <img
-          src="https://images.unsplash.com/photo-1459749411175-04bf5292ceea?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200"
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover opacity-50"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
+      <div className="relative hidden md:flex md:w-1/2 items-center justify-center overflow-hidden bg-gradient-to-br from-[#2a0a18] via-[#120d1d] to-[#08080c]">
+        <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-primary/25 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-purple-600/20 blur-3xl pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
         <div className="relative z-10 px-16">
           <Logo size="lg" showTagline={false} className="mb-6" />
           <h1 className="font-display text-5xl font-bold text-white leading-tight">

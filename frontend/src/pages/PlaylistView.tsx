@@ -454,14 +454,18 @@ export default function PlaylistView() {
                   className="flex items-center justify-between p-2.5 rounded-xl bg-card/30 hover:bg-accent/60 border border-border/40 transition-colors group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={
-                        resolveUrl(song.coverUrl) ||
-                        "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80"
-                      }
-                      alt=""
-                      className="w-11 h-11 rounded-lg object-cover shrink-0 shadow-sm"
-                    />
+                    <div className="w-11 h-11 rounded-lg overflow-hidden bg-elevated flex items-center justify-center shrink-0 shadow-sm">
+                      {resolveUrl(song.coverUrl) ? (
+                        <img
+                          src={resolveUrl(song.coverUrl)}
+                          alt=""
+                          onError={(e) => {
+                            (e.currentTarget as HTMLElement).style.display = "none";
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : null}
+                    </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold truncate text-foreground group-hover:text-primary transition-colors">
                         {song.title}

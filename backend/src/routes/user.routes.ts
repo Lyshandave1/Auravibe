@@ -16,6 +16,8 @@ import { v4 as uuidv4 } from "uuid";
 import multer from "multer";
 import path from "path";
 import { getUploadsPath, streamLocalFile } from "../services/storage.service.js";
+import { resolveManyArtistPortraits } from "../services/music.service.js";
+import { resolveRequestRegion } from "./music.routes.js";
 
 const router = Router();
 
@@ -199,13 +201,41 @@ router.get("/artists/followed", authenticateToken, async (req: AuthenticatedRequ
       where: eq(followedArtists.userId, userId),
       orderBy: [desc(followedArtists.followedAt)],
     });
+
+    const needsPortraitLookup = list
+      .filter(
+        (a) =>
+          !a.coverUrl ||
+          /toy\s*story|unsplash\.com|^data:/i.test(a.coverUrl) ||
+          !a.coverUrl.includes("dzcdn.net/images/artist/")
+      )
+      .map((a) => a.artistName);
+
+    const region = needsPortraitLookup.length > 0 ? await resolveRequestRegion(req) : undefined;
+    const portraits =
+      needsPortraitLookup.length > 0
+        ? await resolveManyArtistPortraits(needsPortraitLookup, region).catch(
+            () => ({} as Record<string, string>)
+          )
+        : {};
+
     return res.json(
-      list.map((a) => ({
-        id: a.id,
-        name: a.artistName,
-        coverUrl: a.coverUrl || "",
-        followedAt: a.followedAt,
-      }))
+      list.map((a) => {
+        const officialImg =
+          portraits[a.artistName] || portraits[a.artistName.toLowerCase()] || a.coverUrl || "";
+        if (officialImg && officialImg !== a.coverUrl) {
+          db.update(followedArtists)
+            .set({ coverUrl: officialImg })
+            .where(eq(followedArtists.id, a.id))
+            .catch(() => {});
+        }
+        return {
+          id: a.id,
+          name: a.artistName,
+          coverUrl: officialImg,
+          followedAt: a.followedAt,
+        };
+      })
     );
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });

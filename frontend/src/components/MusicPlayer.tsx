@@ -16,6 +16,7 @@ import {
   MicVocal,
   ChevronDown,
   MoreHorizontal,
+  Music2,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useData } from "@/context/DataContext";
@@ -26,8 +27,6 @@ import { extractPaletteFromImage } from "@/lib/colorExtractor";
 import { Lyrics } from "@/components/Lyrics";
 import { SongActions } from "@/components/SongActions";
 import { Song } from "@/types";
-
-const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
 
 export function MusicPlayer() {
   const {
@@ -214,15 +213,21 @@ export function MusicPlayer() {
             >
               {currentSong ? (
                 <>
-                  <img
-                    src={resolveUrl(currentSong.coverUrl) || FALLBACK}
-                    alt=""
-                    onError={(e) => {
-                      e.currentTarget.src = FALLBACK;
-                    }}
-                    className="w-10 h-10 md:w-11 md:h-11 rounded-lg object-cover shrink-0 shadow-md hover:opacity-90 transition-opacity"
-                    data-testid="player-artwork"
-                  />
+                  <div className="w-10 h-10 md:w-11 md:h-11 rounded-lg overflow-hidden shrink-0 shadow-md bg-elevated flex items-center justify-center">
+                    {resolveUrl(currentSong.coverUrl) ? (
+                      <img
+                        src={resolveUrl(currentSong.coverUrl)}
+                        alt=""
+                        onError={(e) => {
+                          (e.currentTarget as HTMLElement).style.display = "none";
+                        }}
+                        className="w-full h-full object-cover hover:opacity-90 transition-opacity"
+                        data-testid="player-artwork"
+                      />
+                    ) : (
+                      <Music2 size={18} className="text-muted-foreground/60" />
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <p
                       className="text-sm font-semibold truncate text-foreground"

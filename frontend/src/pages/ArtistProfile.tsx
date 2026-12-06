@@ -1,9 +1,17 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { api, resolveUrl } from "@/lib/api";
+import { resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useData } from "@/context/DataContext";
 import { SongRow } from "@/components/SongRow";
+import {
+  ArtistProfileData,
+  getCachedArtistProfile,
+  getArtistPreview,
+  getOfficialArtistPortrait,
+  fetchAndCacheArtistProfile,
+  prefetchArtistProfile,
+} from "@/lib/artists";
 import { toast } from "sonner";
 import {
   Play,
@@ -16,105 +24,9 @@ import {
   Copy,
   Radio,
   Share2,
+  User,
 } from "lucide-react";
 import { Song } from "@/types";
-
-interface ArtistInfo {
-  name: string;
-  coverUrl: string;
-  genre: string;
-  nb_fan?: number;
-  related_artists?: Array<{ name: string; coverUrl?: string }>;
-  musicbrainz?: {
-    country?: string;
-    tags?: string[];
-  };
-}
-
-const normalizeSongTitle = (title: string): string => {
-  if (!title) return "";
-  const cleaned = title
-    .toLowerCase()
-    .replace(
-      /\s*[\(\[](?:feat\.?|featuring|ft\.?|with|remastered|remaster|live|mono|stereo|anniversary|deluxe|version|ver\.?|edit|bonus|original|ost|soundtrack|from\s+|radio|mix|collection|greatest hits|acoustic|explicit|clean).*?[\)\]]/gi,
-      ""
-    )
-    .replace(/\s*-\s*(?:single|ep|remastered.*|live.*|acoustic.*|version.*|edit.*)$/gi, "")
-    .trim();
-  // Strip punctuation and symbols while preserving all Unicode alphanumeric characters (Latin, Japanese, Korean, Tagalog, etc.)
-  const alphanumeric = cleaned.replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|’‘“”]/g, "");
-  return alphanumeric || cleaned;
-};
-
-const normalizeArtistKey = (name?: string): string => {
-  if (!name) return "";
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[-_.'’`]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-};
-
-const isSingleArtistNameMatch = (candidate: string, target: string): boolean => {
-  const cNorm = normalizeArtistKey(candidate);
-  const tNorm = normalizeArtistKey(target);
-  if (!cNorm || !tNorm) return false;
-  if (cNorm === tNorm) return true;
-  const cCompact = cNorm.replace(/\s+/g, "");
-  const tCompact = tNorm.replace(/\s+/g, "");
-  if (cCompact.length >= 4 && cCompact === tCompact) return true;
-  return false;
-};
-
-const isStrictArtistMatch = (
-  trackArtist?: string,
-  targetArtist?: string,
-  trackTitle?: string
-): boolean => {
-  if (!trackArtist || !targetArtist) return false;
-  if (isSingleArtistNameMatch(trackArtist, targetArtist)) return true;
-
-  const delimiterRegex =
-    /,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i;
-  const parts = trackArtist
-    .replace(/[\(\[\)\]]/g, " ")
-    .split(delimiterRegex)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
-
-  if (trackTitle) {
-    const bracketMatches = Array.from(
-      trackTitle.matchAll(/[\(\[](?:feat\.?|featuring|ft\.?|with)\s+([^\)\]]+)[\)\]]/gi)
-    );
-    for (const match of bracketMatches) {
-      if (match[1]) {
-        const featParts = match[1]
-          .split(delimiterRegex)
-          .map((p) => p.trim())
-          .filter(Boolean);
-        if (featParts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
-      }
-    }
-
-    const inlineFeatMatch = trackTitle.match(
-      /\b(?:feat\.?|featuring|ft\.?)\s+([^\(\[\)\]-]+)/i
-    );
-    if (inlineFeatMatch && inlineFeatMatch[1]) {
-      const featParts = inlineFeatMatch[1]
-        .split(delimiterRegex)
-        .map((p) => p.trim())
-        .filter(Boolean);
-      if (featParts.some((p) => isSingleArtistNameMatch(p, targetArtist))) return true;
-    }
-  }
-
-  return false;
-};
-
-const artistCache = new Map<string, { songs: Song[]; artistInfo: ArtistInfo }>();
 
 export default function ArtistProfile() {
   const { name } = useParams<{ name: string }>();
@@ -125,11 +37,23 @@ export default function ArtistProfile() {
   const { playCollection, currentSong, isPlaying, togglePlay } = usePlayer();
   const navigate = useNavigate();
 
-  const rawCache = artistCache.get(artistName.toLowerCase());
-  const cachedData = rawCache && rawCache.songs && rawCache.songs.length > 0 ? rawCache : null;
+  const cachedData = getCachedArtistProfile(artistName);
+  const previewData = getArtistPreview(artistName);
+
   const [loading, setLoading] = useState(!cachedData);
   const [songs, setSongs] = useState<Song[]>(cachedData?.songs || []);
-  const [artistInfo, setArtistInfo] = useState<ArtistInfo | null>(cachedData?.artistInfo || null);
+  const [artistInfo, setArtistInfo] = useState<ArtistProfileData | null>(() => {
+    if (cachedData?.artistInfo) return cachedData.artistInfo;
+    if (previewData) {
+      return {
+        name: previewData.name || artistName,
+        coverUrl: previewData.coverUrl || "",
+        genre: previewData.genre || "",
+        nb_fan: previewData.nb_fan,
+      };
+    }
+    return null;
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -162,64 +86,40 @@ export default function ArtistProfile() {
 
   useEffect(() => {
     let mounted = true;
-    const cacheKey = artistName.toLowerCase();
-    const rawExisting = artistCache.get(cacheKey);
-    const existing =
-      rawExisting && rawExisting.songs && rawExisting.songs.length > 0 ? rawExisting : null;
+    const existing = getCachedArtistProfile(artistName);
+    const preview = getArtistPreview(artistName);
 
     if (existing) {
       setSongs(existing.songs);
       setArtistInfo(existing.artistInfo);
       setLoading(false);
-    } else {
-      setLoading(true);
+      return () => {
+        mounted = false;
+      };
     }
 
-    // Fetch authoritative artist details from backend (which uses verified iTunes lookup + DB merge)
-    api
-      .get(`/music/artist/${encodeURIComponent(artistName)}`)
-      .then((res) => {
+    setSongs([]);
+    setArtistInfo(
+      preview
+        ? {
+            name: preview.name || artistName,
+            coverUrl: preview.coverUrl || "",
+            genre: preview.genre || "",
+            nb_fan: preview.nb_fan,
+          }
+        : null
+    );
+    setLoading(true);
+
+    fetchAndCacheArtistProfile(artistName)
+      .then((entry) => {
         if (!mounted) return;
-        const data = res.data;
-        if (!data) return;
-
-        // Strictly verify every single track belongs to this artist
-        const matchedTracks: Song[] = (data.topTracks || []).filter((s: Song) =>
-          isStrictArtistMatch(s.artist, artistName, s.title)
-        );
-
-        // Deduplicate songs by normalized title so compilation/remaster duplicates never show
-        const seenTitles = new Set<string>();
-        const verifiedTracks: Song[] = [];
-        for (const track of matchedTracks) {
-          const normKey = normalizeSongTitle(track.title);
-          if (!normKey || seenTitles.has(normKey)) continue;
-          seenTitles.add(normKey);
-          verifiedTracks.push(track);
+        if (entry) {
+          setSongs(entry.songs);
+          setArtistInfo(entry.artistInfo);
+        } else {
+          setSongs([]);
         }
-
-        let resolvedCover = data.coverUrl || data.image || verifiedTracks[0]?.coverUrl || "";
-        if (resolvedCover.includes("100x100")) {
-          resolvedCover = resolvedCover
-            .replace("100x100bb", "600x600bb")
-            .replace("100x100", "600x600");
-        }
-
-        const info: ArtistInfo = {
-          name: data.name || artistName,
-          coverUrl: resolvedCover,
-          genre: data.genre || verifiedTracks[0]?.genre || "Pop / R&B",
-          nb_fan: data.nb_fan || data.monthlyListeners || 0,
-          related_artists: data.related_artists || [],
-          musicbrainz: data.musicbrainz || {},
-        };
-
-        artistCache.set(cacheKey, { songs: verifiedTracks, artistInfo: info });
-        setSongs(verifiedTracks);
-        setArtistInfo(info);
-      })
-      .catch(() => {
-        if (mounted && !existing) setSongs([]);
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -234,10 +134,8 @@ export default function ArtistProfile() {
     if (artistInfo?.nb_fan && artistInfo.nb_fan > 0) {
       return new Intl.NumberFormat().format(artistInfo.nb_fan);
     }
-    const count = songs.length;
-    const est = count >= 20 ? 850000 : count >= 5 ? 120000 : count >= 1 ? 12500 : 1500;
-    return new Intl.NumberFormat().format(est);
-  }, [artistInfo?.nb_fan, songs.length]);
+    return null;
+  }, [artistInfo?.nb_fan]);
 
   const isCurrentArtistPlaying = useMemo(() => {
     return isPlaying && currentSong?.artist?.toLowerCase().includes(artistName.toLowerCase());
@@ -270,7 +168,8 @@ export default function ArtistProfile() {
     setMenuOpen(false);
   };
 
-  const displayCover = artistInfo?.coverUrl || songs[0]?.coverUrl || "";
+  const displayCover =
+    getOfficialArtistPortrait(artistName) || artistInfo?.coverUrl || songs[0]?.coverUrl || "";
 
   if (!loading && (!songs || songs.length === 0)) {
     return (
@@ -294,19 +193,21 @@ export default function ArtistProfile() {
 
   return (
     <div className="animate-fade-in pb-16 space-y-6">
-      <div className="relative rounded-3xl overflow-hidden min-h-[300px] md:h-[340px] flex flex-col justify-end p-6 md:p-10 bg-gradient-to-r from-[#1c1218] via-[#121217] to-[#0c0c10] border border-border/60 shadow-lg">
+      <div className="relative rounded-3xl overflow-hidden min-h-[280px] sm:min-h-[300px] md:h-[340px] flex flex-col justify-end p-5 sm:p-6 md:p-10 bg-gradient-to-r from-[#1c1218] via-[#121217] to-[#0c0c10] border border-border/60 shadow-lg">
         <div className="absolute inset-0 overflow-hidden">
-          <img
-            src={resolveUrl(displayCover)}
-            alt={artistInfo?.name || artistName}
-            className="w-full h-full object-cover object-center opacity-45 md:opacity-60 scale-105 blur-xs transition-all duration-700"
-          />
+          {displayCover && (
+            <img
+              src={resolveUrl(displayCover)}
+              alt={artistInfo?.name || artistName}
+              className="w-full h-full object-cover object-center opacity-45 md:opacity-60 scale-105 blur-xs transition-all duration-500"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/90 via-black/60 to-black/20" />
         </div>
 
         <button
           onClick={() => navigate(-1)}
-          className="absolute top-5 left-5 md:top-6 md:left-6 z-20 w-10 h-10 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-md flex items-center justify-center text-white transition-all cursor-pointer shadow-md"
+          className="absolute top-4 left-4 sm:top-5 sm:left-5 md:top-6 md:left-6 z-20 w-10 h-10 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-md flex items-center justify-center text-white transition-all cursor-pointer shadow-md"
           aria-label="Back"
         >
           <ChevronLeft size={22} />
@@ -320,14 +221,22 @@ export default function ArtistProfile() {
             </span>
           </div>
 
-          <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-black text-white tracking-tight drop-shadow-lg leading-tight">
+          <h1 className="font-display text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-tight drop-shadow-lg leading-tight">
             {artistInfo?.name || artistName}
           </h1>
 
-          <p className="text-sm md:text-base font-medium text-white/85 drop-shadow-xs pt-1">
-            <span className="font-bold text-white">{monthlyListeners}</span> monthly listeners
+          <p className="text-sm md:text-base font-medium text-white/85 drop-shadow-xs pt-1 min-h-[24px] flex items-center gap-2 flex-wrap">
+            {monthlyListeners ? (
+              <span>
+                <span className="font-bold text-white">{monthlyListeners}</span> monthly listeners
+              </span>
+            ) : loading ? (
+              <span className="inline-block h-4 w-44 rounded-md bg-white/15 animate-pulse" />
+            ) : (
+              <span>{artistInfo?.genre || `${songs.length} tracks`}</span>
+            )}
             {artistInfo?.musicbrainz?.country && (
-              <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-white/15 text-white/90">
+              <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-white/15 text-white/90">
                 {artistInfo.musicbrainz.country}
               </span>
             )}
@@ -482,25 +391,41 @@ export default function ArtistProfile() {
               Fans Also Like
             </h2>
             <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-4 -mx-1 px-1">
-              {artistInfo.related_artists.map((rel, idx) => (
-                <div
-                  key={idx}
-                  onClick={() => navigate(`/artist/${encodeURIComponent(rel.name)}`)}
-                  className="flex flex-col items-center gap-2.5 p-3 rounded-2xl hover:bg-card/80 transition-all cursor-pointer group shrink-0 w-36"
-                >
-                  <div className="w-28 h-28 rounded-full overflow-hidden shadow-md group-hover:scale-105 transition-transform bg-muted border border-border/60">
-                    <img
-                      src={resolveUrl(rel.coverUrl)}
-                      alt={rel.name}
-                      className="w-full h-full object-cover"
-                    />
+              {artistInfo.related_artists.map((rel, idx) => {
+                const relCover = resolveUrl(
+                  getOfficialArtistPortrait(rel.name) || rel.coverUrl || ""
+                );
+                return (
+                  <div
+                    key={idx}
+                    onMouseEnter={() => prefetchArtistProfile(rel.name, rel)}
+                    onTouchStart={() => prefetchArtistProfile(rel.name, rel)}
+                    onClick={() => navigate(`/artist/${encodeURIComponent(rel.name)}`)}
+                    className="flex flex-col items-center gap-2.5 p-3 rounded-2xl hover:bg-card/80 transition-all cursor-pointer group shrink-0 w-36"
+                  >
+                    <div className="w-28 h-28 rounded-full overflow-hidden shadow-md group-hover:scale-105 transition-transform bg-muted border border-border/60 flex items-center justify-center">
+                      {relCover ? (
+                        <img
+                          src={relCover}
+                          alt={rel.name}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLElement).style.display = "none";
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <User size={28} className="text-muted-foreground/45" />
+                      )}
+                    </div>
+                    <span className="font-display font-semibold text-sm text-foreground text-center line-clamp-1 group-hover:text-primary transition-colors">
+                      {rel.name}
+                    </span>
+                    <span className="text-[11px] font-mono text-muted-foreground">Artist</span>
                   </div>
-                  <span className="font-display font-semibold text-sm text-foreground text-center line-clamp-1 group-hover:text-primary transition-colors">
-                    {rel.name}
-                  </span>
-                  <span className="text-[11px] font-mono text-muted-foreground">Artist</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

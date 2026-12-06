@@ -1,5 +1,7 @@
+import { useState } from "react";
+import { User } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
-import { getArtistAvatarFallback } from "@/lib/artists";
+import { getOfficialArtistPortrait, prefetchArtistProfile } from "@/lib/artists";
 
 export interface ArtistCardProps {
   artist: {
@@ -10,10 +12,15 @@ export interface ArtistCardProps {
     picture?: string;
     avatar?: string;
     imageUrl?: string;
+    genre?: string;
+    listeners?: string;
+    nb_fan?: number;
+    monthlyListeners?: number;
   };
   onClick?: () => void;
   testid?: string;
   className?: string;
+  compactCarousel?: boolean;
 }
 
 export function ArtistCard({
@@ -21,33 +28,53 @@ export function ArtistCard({
   onClick,
   testid = "artist-card",
   className = "",
+  compactCarousel = false,
 }: ArtistCardProps) {
-  const fallback = getArtistAvatarFallback(artist?.name || "Artist");
-  const imgSrc =
-    artist?.coverUrl || artist?.image || artist?.picture || artist?.avatar || artist?.imageUrl;
+  const [imgFailed, setImgFailed] = useState(false);
+  const officialSrc = getOfficialArtistPortrait(artist?.name);
+  const rawSrc =
+    officialSrc ||
+    artist?.coverUrl ||
+    artist?.image ||
+    artist?.picture ||
+    artist?.avatar ||
+    artist?.imageUrl ||
+    "";
+  const resolvedSrc = !imgFailed && rawSrc ? resolveUrl(rawSrc) : "";
+
+  const sizeClass = compactCarousel
+    ? "w-[124px] sm:w-[144px] shrink-0"
+    : "w-full max-w-[172px] mx-auto";
 
   return (
     <div
-      className={`group w-[132px] sm:w-[152px] md:w-[168px] shrink-0 select-none cursor-pointer text-center ${className}`}
+      className={`group ${sizeClass} select-none cursor-pointer text-center touch-manipulation ${className}`}
       data-testid={testid}
+      onMouseEnter={() => prefetchArtistProfile(artist.name, artist)}
+      onTouchStart={() => prefetchArtistProfile(artist.name, artist)}
       onClick={onClick}
     >
-      <div className="relative rounded-full overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated mx-auto select-none">
-        <img
-          src={resolveUrl(imgSrc) || fallback}
-          alt={artist.name}
-          loading="lazy"
-          draggable={false}
-          onError={(e) => {
-            const target = e.currentTarget as HTMLImageElement;
-            target.onerror = null;
-            target.src = fallback;
-          }}
-          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none select-none"
-        />
+      <div className="relative rounded-full overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated mx-auto select-none flex items-center justify-center border border-border/30">
+        {resolvedSrc ? (
+          <img
+            src={resolvedSrc}
+            alt={artist.name}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none select-none"
+          />
+        ) : (
+          <User size={36} className="text-muted-foreground/45" />
+        )}
       </div>
-      <p className="mt-3 text-sm font-semibold truncate text-foreground">{artist.name}</p>
-      <p className="text-xs text-muted-foreground truncate mt-0.5">Artist</p>
+      <p className="mt-3 text-sm font-semibold truncate text-foreground group-hover:text-primary transition-colors">
+        {artist.name}
+      </p>
+      <p className="text-xs text-muted-foreground truncate mt-0.5">
+        {artist.listeners || artist.genre || "Artist"}
+      </p>
     </div>
   );
 }

@@ -1,11 +1,17 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import {
+  api,
+  getActiveRegionCode,
+  getCachedCategoriesSync,
+  fetchStableCategories,
+} from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { ArtistCard } from "@/components/cards/ArtistCard";
 import { SongList } from "@/components/SongList";
 import { Rail } from "@/components/Rail";
+import { seedManyArtistPreviews } from "@/lib/artists";
 import { X, Loader2, SearchX, Search as SearchIcon } from "lucide-react";
 import { Song, Artist, Album } from "@/types";
 
@@ -19,22 +25,6 @@ interface CategoryItem {
   order?: number;
 }
 
-const loadDiscoveredCategoryArts = (): Record<string, { coverUrl: string; topArtist: string }> => {
-  try {
-    const raw = JSON.parse(localStorage.getItem("av_discovered_category_arts") || "{}");
-    const cleaned: Record<string, { coverUrl: string; topArtist: string }> = {};
-    for (const [k, v] of Object.entries(raw as Record<string, any>)) {
-      if (v?.coverUrl && !v.coverUrl.includes("unsplash.com") && v.topArtist !== "Manuel Turizo") {
-        cleaned[k] = v;
-      }
-    }
-    return cleaned;
-  } catch {
-    return {};
-  }
-};
-
-let discoveredCategoryArts = loadDiscoveredCategoryArts();
 const searchMemoryCache = new Map<string, SearchResults>();
 
 const deduplicateClientSongs = (songs: Song[] = []): Song[] => {
@@ -74,13 +64,15 @@ export default function Search() {
   const { user } = useAuth();
   const [urlParams, setUrlParams] = useSearchParams();
   const initialQuery = urlParams.get("q") || "";
-  const initialCached = searchMemoryCache.get(initialQuery.toLowerCase().trim());
+  const regionCode = getActiveRegionCode();
+  const initialCached = searchMemoryCache.get(
+    `${regionCode}:${initialQuery.toLowerCase().trim()}`
+  );
 
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResults | null>(initialCached || null);
   const [loading, setLoading] = useState(Boolean(initialQuery && !initialCached));
   const [searched, setSearched] = useState(Boolean(initialQuery));
-  const [categoryArts, setCategoryArts] = useState(discoveredCategoryArts);
 
   const getHistoryKey = useCallback(() => {
     return user?.user_id ? `av_search_history_${user.user_id}` : "av_search_history_guest";
@@ -106,62 +98,47 @@ export default function Search() {
 
   const { t } = useLanguage();
   const currentSearchTermRef = useRef("");
+  const searchAbortRef = useRef<AbortController | null>(null);
 
-  const [dbCategories, setDbCategories] = useState<CategoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("av_categories");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const [dbCategories, setDbCategories] = useState<CategoryItem[]>(() =>
+    getCachedCategoriesSync()
+  );
+  const [loadingCategories, setLoadingCategories] = useState(
+    () => getCachedCategoriesSync().length === 0
+  );
+
+  // Lookup map so Recently Searched chips matching a Category ALWAYS display the exact same cover as the Category card!
+  const categoryCoverByLowerName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of dbCategories) {
+      if (c?.name && c.coverUrl && !c.coverUrl.includes("unsplash.com")) {
+        map.set(c.name.toLowerCase().trim(), c.coverUrl);
       }
-    } catch {}
-    return [];
-  });
-  const dbCategoriesRef = useRef(dbCategories);
-  dbCategoriesRef.current = dbCategories;
-  const [loadingCategories, setLoadingCategories] = useState(() => {
-    try {
-      const saved = localStorage.getItem("av_categories");
-      return !saved || JSON.parse(saved).length === 0;
-    } catch {
-      return true;
     }
-  });
+    return map;
+  }, [dbCategories]);
 
   useEffect(() => {
     let mounted = true;
-    api
-      .get("/music/categories")
-      .then((res) => {
-        if (!mounted || !Array.isArray(res.data) || res.data.length === 0) return;
-        const validCats = res.data.filter((c: any) => c && c.name);
-        setDbCategories(validCats);
-        try {
-          localStorage.setItem("av_categories", JSON.stringify(validCats));
-        } catch {}
-        const arts = { ...discoveredCategoryArts };
-        for (const cat of validCats) {
-          if (cat.coverUrl && !cat.coverUrl.includes("unsplash.com") && cat.name) {
-            arts[cat.name] = {
-              coverUrl: cat.coverUrl,
-              topArtist: cat.topArtist || "",
-            };
-          }
+    fetchStableCategories()
+      .then((cats) => {
+        if (mounted && cats.length > 0) {
+          setDbCategories(cats);
         }
-        discoveredCategoryArts = arts;
-        try {
-          localStorage.setItem("av_discovered_category_arts", JSON.stringify(arts));
-        } catch {}
-        setCategoryArts(arts);
       })
-      .catch(() => {})
       .finally(() => {
         if (mounted) setLoadingCategories(false);
       });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [regionCode]);
 
   const saveRecent = useCallback(
     (term: RecentItem, image: string | null = null) => {
@@ -195,101 +172,69 @@ export default function Search() {
     [getHistoryKey]
   );
 
-  const runSearch = useCallback(
-    async (term: string) => {
-      const cleanTerm = term ? term.trim() : "";
-      const cacheKey = cleanTerm.toLowerCase();
-      currentSearchTermRef.current = cacheKey;
+  const runSearch = useCallback(async (term: string) => {
+    const cleanTerm = term ? term.trim() : "";
+    const cacheKey = `${getActiveRegionCode()}:${cleanTerm.toLowerCase()}`;
+    currentSearchTermRef.current = cacheKey;
 
-      if (!cleanTerm) {
-        setResults(null);
-        setSearched(false);
-        setLoading(false);
-        return;
-      }
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
 
-      const existing = searchMemoryCache.get(cacheKey);
-      if (existing) {
-        setResults(existing);
-        setSearched(true);
-        setLoading(false);
-        return;
-      }
+    if (!cleanTerm) {
+      setResults(null);
+      setSearched(false);
+      setLoading(false);
+      return;
+    }
 
-      setLoading(true);
+    const existing = searchMemoryCache.get(cacheKey);
+    if (existing) {
+      setResults(existing);
       setSearched(true);
-      try {
-        const res = await api.get("/music/search", {
-          params: { q: cleanTerm, limit: 60 },
-        });
-        if (currentSearchTermRef.current === cacheKey) {
-          const cleanedData: SearchResults = {
-            ...res.data,
-            songs: deduplicateClientSongs(res.data?.songs || []),
-          };
-          searchMemoryCache.set(cacheKey, cleanedData);
-          setResults(cleanedData);
+      setLoading(false);
+      return;
+    }
 
-          // Dynamic Sync: Keep category card image synchronized with the #1 search result
-          if (res.data?.songs?.length > 0) {
-            const topSong = res.data.songs[0];
-            const topArtist = res.data.artists?.[0];
-            const topCover = topSong.coverUrl || (topArtist as any)?.image;
-            const topArtistName = topArtist?.name || topSong.artist;
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
 
-            if (topCover) {
-              setDbCategories((prev) => {
-                const found = prev.find(
-                  (c) => c.name.toLowerCase() === cleanTerm.toLowerCase()
-                );
-                if (found && (found.coverUrl !== topCover || found.topArtist !== topArtistName)) {
-                  const updated = prev.map((c) =>
-                    c.name.toLowerCase() === cleanTerm.toLowerCase()
-                      ? { ...c, coverUrl: topCover, topArtist: topArtistName }
-                      : c
-                  );
-                  try {
-                    localStorage.setItem("av_categories", JSON.stringify(updated));
-                  } catch {}
-                  return updated;
-                }
-                return prev;
-              });
-
-              setCategoryArts((prev) => {
-                const matchingCat = dbCategoriesRef.current.find(
-                  (c) => c.name.toLowerCase() === cleanTerm.toLowerCase()
-                );
-                if (matchingCat) {
-                  const next = {
-                    ...prev,
-                    [matchingCat.name]: {
-                      coverUrl: topCover,
-                      topArtist: topArtistName || "",
-                    },
-                  };
-                  try {
-                    localStorage.setItem("av_discovered_category_arts", JSON.stringify(next));
-                  } catch {}
-                  return next;
-                }
-                return prev;
-              });
-            }
-          }
+    setLoading(true);
+    setSearched(true);
+    try {
+      const res = await api.get("/music/search", {
+        params: { q: cleanTerm, limit: 60 },
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted && currentSearchTermRef.current === cacheKey) {
+        const cleanedData: SearchResults = {
+          ...res.data,
+          songs: deduplicateClientSongs(res.data?.songs || []),
+        };
+        if (Array.isArray(res.data?.artists)) {
+          seedManyArtistPreviews(res.data.artists, true);
         }
-      } catch {
-        if (currentSearchTermRef.current === cacheKey) {
-          setResults({ songs: [], artists: [], albums: [] });
-        }
-      } finally {
-        if (currentSearchTermRef.current === cacheKey) {
-          setLoading(false);
-        }
+        searchMemoryCache.set(cacheKey, cleanedData);
+        setResults(cleanedData);
       }
-    },
-    []
-  );
+    } catch (err: any) {
+      if (
+        controller.signal.aborted ||
+        err?.code === "ERR_CANCELED" ||
+        err?.name === "CanceledError"
+      ) {
+        return;
+      }
+      if (currentSearchTermRef.current === cacheKey) {
+        setResults({ songs: [], artists: [], albums: [] });
+      }
+    } finally {
+      if (!controller.signal.aborted && currentSearchTermRef.current === cacheKey) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const q = (urlParams.get("q") || "").trim();
@@ -299,9 +244,13 @@ export default function Search() {
 
   const submit = (term: RecentItem, image: string | null = null) => {
     const termStr = typeof term === "string" ? term : term.term;
+    const canonicalCatImg = categoryCoverByLowerName.get(termStr.toLowerCase().trim()) || null;
     setQuery(termStr);
     setUrlParams({ q: termStr });
-    saveRecent(termStr, image || (typeof term === "object" ? term.image : null));
+    saveRecent(
+      termStr,
+      canonicalCatImg || image || (typeof term === "object" ? term.image : null)
+    );
   };
 
   const clearRecent = () => {
@@ -351,10 +300,11 @@ export default function Search() {
               <div className="flex flex-wrap gap-2">
                 {recent.map((item, index) => {
                   const term = typeof item === "string" ? item : item.term;
+                  const canonicalCatCover = categoryCoverByLowerName.get(
+                    term.toLowerCase().trim()
+                  );
                   const rawImg =
-                    typeof item === "object" && item.image
-                      ? item.image
-                      : categoryArts[term]?.coverUrl;
+                    canonicalCatCover || (typeof item === "object" && item.image ? item.image : "");
                   const image = rawImg && !rawImg.includes("unsplash.com") ? rawImg : undefined;
 
                   return (
@@ -367,6 +317,7 @@ export default function Search() {
                         <img
                           src={image}
                           alt={term}
+                          decoding="async"
                           className="h-7 w-7 rounded object-cover bg-muted shrink-0"
                         />
                       ) : (
@@ -398,7 +349,7 @@ export default function Search() {
             {t("categories", "Categories")}
           </h2>
           {loadingCategories && dbCategories.length === 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4 w-full">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4 w-full">
               {Array.from({ length: 15 }).map((_, i) => (
                 <div
                   key={i}
@@ -407,12 +358,10 @@ export default function Search() {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4 w-full">
-              {dbCategories.map((c) => {
-                const artData = categoryArts[c.name];
-                const rawCover = c.coverUrl || artData?.coverUrl;
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4 w-full">
+              {dbCategories.map((c, idx) => {
                 const coverSrc =
-                  rawCover && !rawCover.includes("unsplash.com") ? rawCover : undefined;
+                  c.coverUrl && !c.coverUrl.includes("unsplash.com") ? c.coverUrl : undefined;
 
                 return (
                   <button
@@ -421,19 +370,21 @@ export default function Search() {
                     data-testid={`category-${c.name.toLowerCase()}`}
                     className={`group relative h-28 sm:h-36 md:h-40 rounded-xl sm:rounded-2xl overflow-hidden text-left shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all bg-gradient-to-br ${
                       c.color || "from-neutral-800 to-zinc-900"
-                    } cursor-pointer`}
+                    } cursor-pointer touch-manipulation`}
                   >
                     {coverSrc && (
                       <img
                         src={coverSrc}
                         alt={c.name}
+                        loading={idx < 10 ? "eager" : "lazy"}
+                        decoding="async"
                         onError={(e) => {
                           e.currentTarget.style.display = "none";
                         }}
-                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
                       />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
                     <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-3.5 text-white z-10">
                       <span className="font-display text-sm sm:text-base md:text-lg font-bold drop-shadow-md tracking-tight leading-tight line-clamp-2 block">
                         {c.name}
@@ -482,7 +433,7 @@ export default function Search() {
                   key={a.name}
                   artist={a}
                   testid={`search-artist-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={i === 3 ? "sm:hidden md:block" : i === 4 ? "hidden lg:block" : ""}
                   onClick={() => {
                     saveRecent(a.name, (a as any).image || a.coverUrl);
                     navigate(`/artist/${encodeURIComponent(a.name)}`);

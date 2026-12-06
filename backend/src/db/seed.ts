@@ -1,5 +1,5 @@
 import { db } from "./index.js";
-import { genres, categories, featuredSlides } from "./schema.js";
+import { genres, categories, featuredSlides, feedCache } from "./schema.js";
 import { eq, sql } from "drizzle-orm";
 import axios from "axios";
 import { v4 as uuidv4 } from "uuid";
@@ -335,19 +335,42 @@ export async function ensureSchemaTables() {
   `);
 }
 
+let seedArtworkPromise: Promise<void> = Promise.resolve();
+
+export function waitForSeedArtworkDone(): Promise<void> {
+  return seedArtworkPromise;
+}
+
 export async function seedInitialData() {
   console.log("Checking schema and seed data in PostgreSQL...");
   await ensureSchemaTables();
 
-  // Eagerly purge stale pre-v8 cached lyrics, YouTube IDs, search/artist caches, and legacy home feed on boot
-  // so Railway deployments serve 100% clean data immediately on the very first request
+  // Eagerly purge stale pre-v9 cached searches, pre-v7 category caches, and legacy home/artist caches on boot
+  // so deployments serve 100% clean dynamic data immediately on the very first request
   await Promise.all([
     db.execute(sql`DELETE FROM lyrics_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
     db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
-    db.execute(sql`DELETE FROM search_cache`).catch(() => {}),
-    db.execute(sql`DELETE FROM artist_cache`).catch(() => {}),
-    db.execute(sql`DELETE FROM feed_cache WHERE id != 'home_feed_full_v10'`).catch(() => {}),
+    db.execute(sql`DELETE FROM search_cache WHERE key NOT LIKE 'search_v12:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM artist_cache WHERE name_key NOT LIKE 'artist_v10:%'`).catch(() => {}),
+    db
+      .execute(
+        sql`DELETE FROM feed_cache WHERE id NOT LIKE 'home_feed_full_v17:%' AND id NOT LIKE 'dynamic_categories_v8:%' AND id NOT LIKE 'meta:%'`
+      )
+      .catch(() => {}),
+    db.execute(sql`DELETE FROM top_artists_cache WHERE id NOT LIKE 'top_artists_v12:%'`).catch(() => {}),
   ]);
+
+  // One-time migration: clear legacy static/compilation category covers so dynamic #1 lead-artist covers populate cleanly
+  let needsOneTimeCategoryReset = false;
+  try {
+    const marker = await db.query.feedCache.findFirst({
+      where: eq(feedCache.id, "meta:artwork_seed_v8"),
+    });
+    if (!marker) {
+      needsOneTimeCategoryReset = true;
+      await db.execute(sql`UPDATE categories SET cover_url = '', top_artist = ''`).catch(() => {});
+    }
+  } catch {}
 
   // Seed Genres without overwriting dynamic API artwork
   for (const g of GENRE_CATALOG) {
@@ -396,95 +419,106 @@ export async function seedInitialData() {
       });
   }
 
-  // Enrich missing dynamic artwork asynchronously in the background so server startup is instantaneous
-  void enrichDynamicCatalogArtwork().catch((err) =>
+  // Enrich missing dynamic artwork asynchronously and expose completion promise so boot pre-warm paces cleanly
+  seedArtworkPromise = enrichDynamicCatalogArtwork(needsOneTimeCategoryReset).catch((err) =>
     console.warn("Background catalog artwork enrichment warning:", err?.message)
   );
 
   console.log("Default seeds populated successfully.");
 }
 
-async function enrichDynamicCatalogArtwork() {
-  // Ensure all categories have dynamic artwork from the live API without waiting for clicks
-  for (const c of CATEGORY_CATALOG) {
-    const existing = await db.query.categories.findFirst({
-      where: eq(categories.name, c.name),
-    });
-    if (!existing || !existing.coverUrl || !existing.topArtist || existing.coverUrl.includes("unsplash.com")) {
-      try {
-        let genreTerm = `${c.name} hits`;
-        const clean = c.name.toLowerCase();
-        if (clean.includes("radio")) genreTerm = "today top hits radio";
-        else if (clean === "opm" || clean.includes("pilipino")) genreTerm = "opm hits";
-        else if (clean.includes("hip-hop") || clean.includes("hip hop")) genreTerm = "hip hop hits";
-        else if (clean.includes("r&b")) genreTerm = "r&b hits";
-        else if (clean === "pop") genreTerm = "pop hits";
+async function enrichDynamicCatalogArtwork(markMigrationDone = false) {
+  const blockedCoverMetaRegex =
+    /\b(?:kids|children|nursery|lullaby|baby|toddler|relaxing guitar|sleep music|white noise|karaoke|tribute|soundtrack|golden love songs|nonoy zuniga|bounce patrol|cocomelon|greatest hits|compilation|best of|various artists|remastered 2011|acoustic hits|mga kantang|oldies|toy story)\b/i;
 
-        const res = await axios.get("https://itunes.apple.com/search", {
-          params: { term: genreTerm, country: "PH", media: "music", entity: "song", limit: 1 },
-          timeout: 4000,
-        });
-        const top = res.data?.results?.[0];
-        if (top) {
-          const coverUrl = (top.artworkUrl100 || "")
-            .replace("100x100bb.jpg", "600x600bb.jpg")
-            .replace("100x100bb.png", "600x600bb.png");
-          const topArtist = top.artistName || "";
-          await db
-            .update(categories)
-            .set({ coverUrl, topArtist })
-            .where(eq(categories.name, c.name));
-        }
-      } catch {}
+  const pickCleanArtworkTrack = (results: any[], usedCovers: Set<string>): any | null => {
+    for (const item of results) {
+      if (!item?.artworkUrl100 || !item?.artistName || !item?.trackName) continue;
+      const genre = String(item.primaryGenreName || "");
+      const meta = `${item.trackName} ${item.collectionName || ""} ${item.artistName} ${genre}`;
+      if (/children|karaoke|spoken/i.test(genre) || blockedCoverMetaRegex.test(meta)) continue;
+      const hiRes = String(item.artworkUrl100)
+        .replace("100x100bb.jpg", "600x600bb.jpg")
+        .replace("100x100bb.png", "600x600bb.png");
+      if (usedCovers.has(hiRes)) continue;
+      return { ...item, hiRes };
     }
-  }
+    return null;
+  };
 
-  // Ensure all genres have dynamic live artwork from Apple iTunes API (zero hardcoded images)
+  const pickCleanDeezerTrack = (results: any[], usedCovers: Set<string>): any | null => {
+    for (const dt of results) {
+      const hiRes = dt?.album?.cover_xl || dt?.album?.cover_big || "";
+      const artistName = dt?.artist?.name || "";
+      const trackName = dt?.title || "";
+      const colName = dt?.album?.title || "";
+      if (!hiRes || !artistName || !trackName) continue;
+      const meta = `${trackName} ${colName} ${artistName}`;
+      if (blockedCoverMetaRegex.test(meta)) continue;
+      if (usedCovers.has(hiRes)) continue;
+      return { hiRes, artistName, trackName };
+    }
+    return null;
+  };
+
+  const fetchCleanArtwork = async (
+    queryTerm: string,
+    fallbackTerm: string,
+    usedCovers: Set<string>
+  ): Promise<{ hiRes: string; artistName: string; trackName: string } | null> => {
+    // 1. Try Deezer first (600 req/min quota — immune to shared cloud datacenter IP 429 blocks on Railway!)
+    for (const q of [queryTerm, fallbackTerm]) {
+      if (!q) continue;
+      const dzRes = await axios
+        .get("https://api.deezer.com/search", {
+          params: { q, limit: 20 },
+          timeout: 4000,
+        })
+        .catch(() => null);
+      const dzChosen = pickCleanDeezerTrack(dzRes?.data?.data || [], usedCovers);
+      if (dzChosen) return dzChosen;
+    }
+
+    // 2. Fallback to Apple iTunes PH Store
+    const itRes = await axios
+      .get("https://itunes.apple.com/search", {
+        params: { term: queryTerm, country: "PH", media: "music", entity: "song", limit: 20 },
+        timeout: 4500,
+      })
+      .catch(() => null);
+    return pickCleanArtworkTrack(itRes?.data?.results || [], usedCovers);
+  };
+
+  // Category covers & #1 lead artists are computed dynamically from live regional charts & category pools in getLocalizedCategories()
+  const usedGenreCovers = new Set<string>();
   for (const g of GENRE_CATALOG) {
-    const existing = await db.query.genres.findFirst({
-      where: eq(genres.slug, g.slug),
-    });
-    if (!existing || !existing.coverUrl || existing.coverUrl.includes("unsplash.com")) {
-      try {
-        const res = await axios.get("https://itunes.apple.com/search", {
-          params: { term: `${g.name} hits`, country: "PH", media: "music", entity: "song", limit: 1 },
-          timeout: 4000,
-        });
-        const top = res.data?.results?.[0];
-        if (top) {
-          const coverUrl = (top.artworkUrl100 || "")
-            .replace("100x100bb.jpg", "600x600bb.jpg")
-            .replace("100x100bb.png", "600x600bb.png");
-          await db
-            .update(genres)
-            .set({ coverUrl })
-            .where(eq(genres.slug, g.slug));
-        }
-      } catch {}
-    }
+    try {
+      const term =
+        g.slug === "opm"
+          ? "OPM Pinoy Hits"
+          : g.slug === "hip-hop"
+            ? "Pinoy Rap Hits"
+            : g.slug === "indie"
+              ? "OPM Indie Pop"
+              : `${g.name} Hits`;
+      const chosen = await fetchCleanArtwork(term, g.name, usedGenreCovers);
+      if (chosen) {
+        usedGenreCovers.add(chosen.hiRes);
+        await db.update(genres).set({ coverUrl: chosen.hiRes }).where(eq(genres.slug, g.slug));
+      }
+      await new Promise((r) => setTimeout(r, 110));
+    } catch {}
   }
 
-  // Dynamically Seed Featured Slides from live Apple iTunes API (zero hardcoded images)
+  const usedSlideCovers = new Set<string>();
   for (const f of FEATURED_SLIDE_BLUEPRINTS) {
-    const existingSlide = await db.query.featuredSlides.findFirst({
-      where: eq(featuredSlides.id, f.id),
-    });
-    if (existingSlide && existingSlide.imageUrl && !existingSlide.imageUrl.includes("unsplash.com")) {
-      continue;
-    }
     try {
-      const res = await axios.get("https://itunes.apple.com/search", {
-        params: { term: f.query, country: "PH", media: "music", entity: "song", limit: 1 },
-        timeout: 4000,
-      });
-      const top = res.data?.results?.[0];
-      if (top) {
-        const imageUrl = (top.artworkUrl100 || "")
-          .replace("100x100bb.jpg", "600x600bb.jpg")
-          .replace("100x100bb.png", "600x600bb.png");
-        const title = top.trackName || f.fallbackTitle;
-        const subtitle = top.artistName || f.fallbackArtist;
-        const description = `Stream the latest hit "${title}" by ${subtitle} on Music.`;
+      const chosen = await fetchCleanArtwork(f.query, f.fallbackTitle, usedSlideCovers);
+      if (chosen) {
+        usedSlideCovers.add(chosen.hiRes);
+        const title = chosen.trackName || f.fallbackTitle;
+        const subtitle = chosen.artistName || f.fallbackArtist;
+        const description = `Stream "${title}" by ${subtitle} on Auravibe.`;
 
         await db
           .insert(featuredSlides)
@@ -494,7 +528,7 @@ async function enrichDynamicCatalogArtwork() {
             subtitle,
             badge: f.badge,
             description,
-            imageUrl,
+            imageUrl: chosen.hiRes,
             actionUrl: subtitle,
             order: f.order,
             active: true,
@@ -506,7 +540,7 @@ async function enrichDynamicCatalogArtwork() {
               subtitle,
               badge: f.badge,
               description,
-              imageUrl,
+              imageUrl: chosen.hiRes,
               actionUrl: subtitle,
               order: f.order,
               active: true,
@@ -516,6 +550,17 @@ async function enrichDynamicCatalogArtwork() {
     } catch (err: any) {
       console.warn(`Dynamic slide fetch warning for ${f.id}:`, err?.message);
     }
+  }
+
+  if (markMigrationDone) {
+    await db
+      .insert(feedCache)
+      .values({ id: "meta:artwork_seed_v8", mixes: { version: 8 }, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: feedCache.id,
+        set: { mixes: { version: 8 }, updatedAt: new Date() },
+      })
+      .catch(() => {});
   }
 }
 

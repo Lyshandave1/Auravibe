@@ -1,13 +1,15 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Star, ChevronRight } from "lucide-react";
+import { Star, ChevronRight, User } from "lucide-react";
 import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import {
   extractSystemTopArtists,
-  getArtistAvatarFallback,
+  getOfficialArtistPortrait,
   formatMonthlyListeners,
+  prefetchArtistProfile,
+  seedManyArtistPreviews,
 } from "@/lib/artists";
 
 export interface TopArtistsWidgetProps {
@@ -36,7 +38,14 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
     return all.slice(0, 7);
   }, [backendArtists, history, favorites, feed]);
 
+  useEffect(() => {
+    if (topArtists.length > 0) {
+      seedManyArtistPreviews(topArtists);
+    }
+  }, [topArtists]);
+
   const handleArtistClick = (artist: any) => {
+    prefetchArtistProfile(artist.name, artist);
     navigate(`/artist/${encodeURIComponent(artist.name)}`);
   };
 
@@ -71,6 +80,8 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
           return (
             <div
               key={artist.name}
+              onMouseEnter={() => prefetchArtistProfile(artist.name, artist)}
+              onTouchStart={() => prefetchArtistProfile(artist.name, artist)}
               onClick={() => handleArtistClick(artist)}
               className="flex items-center justify-between gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all cursor-pointer group"
             >
@@ -78,24 +89,30 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
                 <span className="text-xs font-mono font-semibold text-muted-foreground w-3.5 text-center shrink-0">
                   {artist.rank || idx + 1}
                 </span>
-                <img
-                  src={artist.coverUrl || getArtistAvatarFallback(artist.name)}
-                  alt={artist.name}
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = getArtistAvatarFallback(artist.name);
-                  }}
-                  className="w-10 h-10 rounded-full object-cover shrink-0 shadow-xs border border-border/40 group-hover:scale-105 transition-transform"
-                />
+                <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 shadow-xs border border-border/40 bg-elevated flex items-center justify-center group-hover:scale-105 transition-transform">
+                  {getOfficialArtistPortrait(artist.name) || artist.coverUrl ? (
+                    <img
+                      src={getOfficialArtistPortrait(artist.name) || artist.coverUrl}
+                      alt={artist.name}
+                      decoding="async"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = "none";
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User size={18} className="text-muted-foreground/50" />
+                  )}
+                </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                     {artist.name}
                   </p>
                   <p className="text-[11px] text-muted-foreground font-mono truncate">
                     {artist.listeners ||
-                      (artist.monthlyListeners
-                        ? formatMonthlyListeners(artist.monthlyListeners)
-                        : "45.0M listeners")}
+                      formatMonthlyListeners(artist.monthlyListeners) ||
+                      artist.genre ||
+                      "Artist"}
                   </p>
                 </div>
               </div>

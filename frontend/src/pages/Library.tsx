@@ -16,7 +16,12 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Plus, Upload, Play, Shuffle, Music2 } from "lucide-react";
-import { api, resolveUrl } from "@/lib/api";
+import { resolveUrl } from "@/lib/api";
+import {
+  extractPrimaryArtistNameClient,
+  getOfficialArtistPortrait,
+  fetchOfficialArtistPortraits,
+} from "@/lib/artists";
 import { Song } from "@/types";
 
 export default function Library() {
@@ -38,13 +43,7 @@ export default function Library() {
   const [sort, setSort] = useState("added");
   const navigate = useNavigate();
 
-  const [artistCovers, setArtistCovers] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("av_artist_covers_cache") || "{}");
-    } catch {
-      return {};
-    }
-  });
+  const [artistCovers, setArtistCovers] = useState<Record<string, string>>({});
 
   const TABS = [
     { id: "recent", label: t("library_recently_played", "Recently Played") },
@@ -113,23 +112,30 @@ export default function Library() {
     return Array.from(map.values());
   }, [librarySongs]);
 
+  // Build clean primary artist list and NEVER use a song's album cover (e.g., Toy Story 5 / single art) as the artist's portrait!
   const artists = useMemo(() => {
     const map = new Map<string, { name: string; coverUrl?: string }>();
     librarySongs.forEach((s) => {
-      const key = s.artist?.toLowerCase().trim();
+      const primary = extractPrimaryArtistNameClient(s.artist);
+      const key = primary.toLowerCase().trim();
       if (key && !map.has(key)) {
-        map.set(key, { name: s.artist, coverUrl: s.coverUrl });
+        const official = getOfficialArtistPortrait(primary) || artistCovers[key] || "";
+        map.set(key, { name: primary, coverUrl: official });
       }
     });
 
     (followedArtists || []).forEach((art) => {
-      const key = art?.name?.toLowerCase().trim();
-      if (key && !map.has(key)) {
-        const cover = art.coverUrl || artistCovers[key] || "";
+      const primary = extractPrimaryArtistNameClient(art?.name);
+      const key = primary.toLowerCase().trim();
+      if (!key) return;
+      const official = getOfficialArtistPortrait(primary) || artistCovers[key] || "";
+      if (!map.has(key)) {
         map.set(key, {
-          name: art.name,
-          coverUrl: cover || "",
+          name: primary,
+          coverUrl: official,
         });
+      } else if (official && !map.get(key)!.coverUrl) {
+        map.set(key, { name: map.get(key)!.name, coverUrl: official });
       }
     });
     return Array.from(map.values());
@@ -138,82 +144,29 @@ export default function Library() {
   const attemptedArtistCoversRef = React.useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (tab !== "artists" || artists.length === 0) return;
+    if (artists.length === 0) return;
 
-    const missing = artists.filter((a) => {
-      const key = a.name.toLowerCase().trim();
-      return (
-        !artistCovers[key] &&
-        !a.coverUrl &&
-        !attemptedArtistCoversRef.current.has(key)
-      );
-    });
+    const missingNames = artists
+      .filter((a) => {
+        const key = a.name.toLowerCase().trim();
+        return !a.coverUrl && !attemptedArtistCoversRef.current.has(key);
+      })
+      .map((a) => a.name);
 
-    if (missing.length === 0) return;
+    if (missingNames.length === 0) return;
 
-    missing.forEach((a) => attemptedArtistCoversRef.current.add(a.name.toLowerCase().trim()));
+    missingNames.forEach((n) => attemptedArtistCoversRef.current.add(n.toLowerCase().trim()));
 
     let mounted = true;
-    Promise.all(
-      missing.map(async (art) => {
-        try {
-          const res = await api.get("/music/search", {
-            params: { q: art.name, limit: 10 },
-          });
-          const artistMatches: any[] = res.data?.artists || [];
-          const bestArtistImg =
-            artistMatches[0]?.imageUrl ||
-            artistMatches[0]?.picture ||
-            artistMatches[0]?.image ||
-            artistMatches[0]?.coverUrl ||
-            "";
-          if (bestArtistImg) {
-            return {
-              key: art.name.toLowerCase().trim(),
-              coverUrl: bestArtistImg,
-            };
-          }
-
-          const songs: Song[] = res.data?.songs || [];
-          const matched =
-            songs.find(
-              (s) =>
-                s.artist?.toLowerCase().includes(art.name.toLowerCase()) ||
-                art.name.toLowerCase().includes(s.artist?.toLowerCase())
-            ) || songs[0];
-
-          if (matched && matched.coverUrl) {
-            return {
-              key: art.name.toLowerCase().trim(),
-              coverUrl: matched.coverUrl,
-            };
-          }
-        } catch {}
-        return null;
-      })
-    ).then((results) => {
-      if (!mounted) return;
-      const updates: Record<string, string> = {};
-      results.forEach((r) => {
-        if (r && r.key && r.coverUrl) {
-          updates[r.key] = r.coverUrl;
-        }
-      });
-      if (Object.keys(updates).length > 0) {
-        setArtistCovers((prev) => {
-          const next = { ...prev, ...updates };
-          try {
-            localStorage.setItem("av_artist_covers_cache", JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-      }
+    fetchOfficialArtistPortraits(missingNames).then((resolvedMap) => {
+      if (!mounted || Object.keys(resolvedMap).length === 0) return;
+      setArtistCovers((prev) => ({ ...prev, ...resolvedMap }));
     });
 
     return () => {
       mounted = false;
     };
-  }, [tab, artists, artistCovers]);
+  }, [artists]);
 
   return (
     <div data-testid="library-page" className="w-full">
@@ -372,7 +325,7 @@ export default function Library() {
           {albums.length === 0 ? (
             <EmptyState icon={Music2} text="No albums in your library yet" />
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4">
               {albums.map((al, i) => (
                 <div
                   key={al.name}
@@ -380,15 +333,17 @@ export default function Library() {
                   onClick={() => playCollection(al.songs, 0, false)}
                   data-testid={`library-album-${i}`}
                 >
-                  <div className="relative rounded-xl overflow-hidden aspect-square shadow-lg">
+                  <div className="relative rounded-lg sm:rounded-xl overflow-hidden aspect-square shadow-md bg-card">
                     <img
                       src={resolveUrl(al.coverUrl)}
                       alt={al.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
-                  <p className="mt-2 text-sm font-semibold truncate">{al.name}</p>
-                  <p className="text-xs text-muted-foreground truncate">{al.artist}</p>
+                  <p className="mt-1.5 sm:mt-2 text-xs sm:text-[13px] font-semibold truncate">{al.name}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">{al.artist}</p>
                 </div>
               ))}
             </div>

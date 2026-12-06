@@ -23,17 +23,44 @@ export function HeaderSearch() {
 
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isFocusedRef = useRef(false);
+  const isComposingRef = useRef(false);
+  const lastKeystrokeAtRef = useRef(0);
+  const lastPathnameRef = useRef(location.pathname);
+  const lastDispatchedParamRef = useRef<string | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (isArtistProfile || isSectionView) {
-      setQuery(searchParams.get("filter") || "");
-    } else if (location.pathname === "/search") {
-      setQuery(searchParams.get("q") || "");
-    } else {
+    const pathnameChanged = lastPathnameRef.current !== location.pathname;
+    lastPathnameRef.current = location.pathname;
+
+    if (!isArtistProfile && !isSectionView && location.pathname !== "/search") {
+      lastDispatchedParamRef.current = null;
       setQuery("");
+      return;
     }
+
+    const urlVal =
+      isArtistProfile || isSectionView
+        ? searchParams.get("filter") || ""
+        : searchParams.get("q") || "";
+
+    // Ignore URL updates triggered by our own debounced keystrokes so typing "naha" NEVER snaps back to "nah"
+    if (lastDispatchedParamRef.current !== null && urlVal === lastDispatchedParamRef.current) {
+      lastDispatchedParamRef.current = null;
+      return;
+    }
+
+    // Never overwrite the live input while the user is actively typing or IME-composing on the same route
+    const activelyTyping =
+      !pathnameChanged &&
+      (isComposingRef.current ||
+        (isFocusedRef.current && Date.now() - lastKeystrokeAtRef.current < 850));
+    if (activelyTyping) {
+      return;
+    }
+
+    setQuery(urlVal);
   }, [searchParams, location.pathname, isArtistProfile, isSectionView]);
 
   useEffect(() => {
@@ -53,44 +80,77 @@ export function HeaderSearch() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setQuery(val);
-
+  const scheduleUrlSync = (rawVal: string) => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    const trimmed = rawVal.trim();
 
     if (isArtistProfile || isSectionView) {
-      if (val.trim()) {
-        navigate(`${location.pathname}?filter=${encodeURIComponent(val.trim())}`, {
-          replace: true,
-        });
-      } else {
-        navigate(location.pathname, { replace: true });
-      }
-    } else if (location.pathname === "/search") {
       debounceTimerRef.current = setTimeout(() => {
-        if (val.trim()) {
-          navigate(`/search?q=${encodeURIComponent(val.trim())}`, { replace: true });
+        lastDispatchedParamRef.current = trimmed;
+        if (trimmed) {
+          navigate(`${location.pathname}?filter=${encodeURIComponent(trimmed)}`, {
+            replace: true,
+          });
+        } else {
+          navigate(location.pathname, { replace: true });
+        }
+      }, 140);
+      return;
+    }
+
+    if (location.pathname === "/search") {
+      debounceTimerRef.current = setTimeout(() => {
+        const currentUrlQ =
+          typeof window !== "undefined"
+            ? (new URLSearchParams(window.location.search).get("q") || "").trim()
+            : "";
+        if (trimmed === currentUrlQ) return;
+
+        lastDispatchedParamRef.current = trimmed;
+        if (trimmed) {
+          // Push 1 history entry when leaving Categories (/search -> /search?q=...), then replace while refining
+          const shouldReplace = Boolean(currentUrlQ);
+          navigate(`/search?q=${encodeURIComponent(trimmed)}`, { replace: shouldReplace });
         } else {
           navigate("/search", { replace: true });
         }
-      }, 150);
-    } else {
-      if (val.trim()) {
-        debounceTimerRef.current = setTimeout(() => {
-          navigate(`/search?q=${encodeURIComponent(val.trim())}`);
-        }, 150);
-      }
+      }, 220);
+      return;
     }
+
+    if (trimmed) {
+      debounceTimerRef.current = setTimeout(() => {
+        lastDispatchedParamRef.current = trimmed;
+        navigate(`/search?q=${encodeURIComponent(trimmed)}`);
+      }, 220);
+    }
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    lastKeystrokeAtRef.current = Date.now();
+    setQuery(val);
+
+    if (isComposingRef.current) return;
+    scheduleUrlSync(val);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    if (query.trim()) {
-      navigate(`/search?q=${encodeURIComponent(query.trim())}`);
+    const trimmed = query.trim();
+    if (trimmed) {
+      const currentUrlQ =
+        location.pathname === "/search" && typeof window !== "undefined"
+          ? (new URLSearchParams(window.location.search).get("q") || "").trim()
+          : "";
+      lastDispatchedParamRef.current = trimmed;
+      navigate(`/search?q=${encodeURIComponent(trimmed)}`, {
+        replace: location.pathname === "/search" && Boolean(currentUrlQ),
+      });
       inputRef.current?.blur();
     } else if (location.pathname === "/search") {
+      lastDispatchedParamRef.current = "";
       navigate("/search", { replace: true });
     } else if (isArtistProfile || isSectionView) {
       inputRef.current?.blur();
@@ -99,6 +159,9 @@ export function HeaderSearch() {
 
   const handleClear = () => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    isComposingRef.current = false;
+    lastKeystrokeAtRef.current = 0;
+    lastDispatchedParamRef.current = "";
     setQuery("");
     if (isArtistProfile || isSectionView) {
       navigate(location.pathname, { replace: true });
@@ -126,12 +189,33 @@ export function HeaderSearch() {
       <input
         ref={inputRef}
         type="text"
+        inputMode="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
         value={query}
         onChange={handleChange}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
+        onCompositionStart={() => {
+          isComposingRef.current = true;
+        }}
+        onCompositionEnd={(e) => {
+          isComposingRef.current = false;
+          lastKeystrokeAtRef.current = Date.now();
+          scheduleUrlSync(e.currentTarget.value);
+        }}
+        onFocus={() => {
+          isFocusedRef.current = true;
+          setIsFocused(true);
+        }}
+        onBlur={() => {
+          isFocusedRef.current = false;
+          isComposingRef.current = false;
+          setIsFocused(false);
+        }}
         placeholder={placeholderText}
-        className={`w-full h-11 pl-11 pr-11 rounded-full text-sm bg-black/[0.05] dark:bg-white/[0.07] border text-foreground placeholder:text-muted-foreground/80 focus:outline-none transition-all ${
+        className={`w-full h-11 pl-11 pr-11 rounded-full text-base md:text-sm bg-black/[0.05] dark:bg-white/[0.07] border text-foreground placeholder:text-muted-foreground/80 focus:outline-none transition-all ${
           isFocused
             ? "border-primary/80 bg-black/[0.07] dark:bg-white/[0.1] shadow-[0_0_15px_rgba(255,51,102,0.15)]"
             : "border-black/10 dark:border-white/10 hover:border-black/20 dark:hover:border-white/20"

@@ -35,22 +35,24 @@ export function Rail({
 
   return (
     <section className="mb-10" data-testid={testid}>
-      <div className="flex items-center justify-between mb-4 pr-1">
-        <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
+      <div className="flex items-center justify-between gap-2 mb-4 pr-1">
+        <div className="min-w-0">
+          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
             {title}
           </h2>
-          {subtitle && <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>}
+          {subtitle && <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 truncate">{subtitle}</p>}
         </div>
-        <button
-          onClick={handleSeeAll}
-          data-testid={`${testid}-see-all`}
-          className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors cursor-pointer"
-        >
-          {t("see_all", "See all")} <ChevronRight size={13} />
-        </button>
+        {(seeAllHref || onSeeAll) && (
+          <button
+            onClick={handleSeeAll}
+            data-testid={`${testid}-see-all`}
+            className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors cursor-pointer shrink-0 py-1 touch-manipulation"
+          >
+            {t("see_all", "See all")} <ChevronRight size={13} />
+          </button>
+        )}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 md:gap-5 w-full min-w-0">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 w-full min-w-0">
         {children}
       </div>
     </section>

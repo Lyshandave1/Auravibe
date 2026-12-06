@@ -2,11 +2,15 @@ import { Router } from "express";
 import https from "https";
 import {
   getHomeFeed,
-  searchItunes,
   searchCatalog,
   getTopArtists,
   searchArtistsCatalog,
   getArtistDetails,
+  getLocalizedCategories,
+  resolveManyArtistPortraits,
+  normalizeRegion,
+  RegionInfo,
+  DEFAULT_REGION,
 } from "../services/music.service.js";
 import {
   resolveYoutubeVideos,
@@ -22,11 +26,139 @@ import axios from "axios";
 const router = Router();
 const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
 
+// Dynamic Geo-IP & Timezone Region Resolver (1-hour cache + in-flight deduplication per IP)
+type ResolvedRegionPayload = RegionInfo & { country: string; country_code: string };
+const geoIpCache = new Map<string, { data: ResolvedRegionPayload; expiresAt: number }>();
+const inFlightGeoLookups = new Map<string, Promise<ResolvedRegionPayload>>();
+
+function inferCountryCodeFromTimezone(tzHeader?: string): string | null {
+  const tz = (tzHeader || "").trim();
+  if (!tz) return null;
+  if (/Manila|Philippines/i.test(tz)) return "PH";
+  if (/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Detroit|Indiana|Anchorage|Honolulu)/i.test(tz))
+    return "US";
+  if (/^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax)/i.test(tz)) return "CA";
+  if (/^Europe\/London/i.test(tz)) return "GB";
+  if (/^Asia\/Tokyo/i.test(tz)) return "JP";
+  if (/^Asia\/Seoul/i.test(tz)) return "KR";
+  if (/^Asia\/Singapore/i.test(tz)) return "SG";
+  if (/^Australia\//i.test(tz)) return "AU";
+  if (/^Europe\/Paris/i.test(tz)) return "FR";
+  if (/^Europe\/Berlin/i.test(tz)) return "DE";
+  if (/^America\/Sao_Paulo/i.test(tz)) return "BR";
+  if (/^America\/Mexico_City/i.test(tz)) return "MX";
+  return null;
+}
+
+export async function resolveRequestRegion(req: any): Promise<ResolvedRegionPayload> {
+  // 1. Explicit query parameter override (?country=US or ?cc=US)
+  const queryOverride = String(req.query?.country || req.query?.cc || "").trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(queryOverride)) {
+    const r = normalizeRegion(queryOverride);
+    return { ...r, country: r.countryName, country_code: r.countryCode };
+  }
+
+  // 2. Production CDN Edge Country Header (Cloudflare / Vercel)
+  const edgeCountry = String(
+    req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || ""
+  )
+    .trim()
+    .toUpperCase();
+  if (/^[A-Z]{2}$/.test(edgeCountry) && edgeCountry !== "XX" && edgeCountry !== "T1") {
+    const r = normalizeRegion(edgeCountry);
+    return { ...r, country: r.countryName, country_code: r.countryCode };
+  }
+
+  // 3. Client Public IP (Railway X-Forwarded-For) or Localhost Host ISP Lookup
+  const rawForwarded = req.headers["x-forwarded-for"];
+  const rawIp =
+    typeof rawForwarded === "string"
+      ? rawForwarded.split(",")[0].trim()
+      : Array.isArray(rawForwarded) && rawForwarded[0]
+        ? String(rawForwarded[0]).split(",")[0].trim()
+        : req.socket?.remoteAddress || "";
+  const cleanIp = rawIp.replace(/^::ffff:/i, "");
+  const safeIp = /^[0-9a-fA-F.:]{3,45}$/.test(cleanIp) ? cleanIp : "";
+
+  const isPrivateOrLoopback =
+    !safeIp ||
+    safeIp === "::1" ||
+    safeIp === "127.0.0.1" ||
+    safeIp.startsWith("10.") ||
+    safeIp.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(safeIp);
+
+  const tzCountry = inferCountryCodeFromTimezone(String(req.headers["x-client-timezone"] || ""));
+  const cacheKey = isPrivateOrLoopback ? `__host__:${tzCountry || "auto"}` : safeIp;
+  const now = Date.now();
+  const cached = geoIpCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  const activeLookup = inFlightGeoLookups.get(cacheKey);
+  if (activeLookup) return activeLookup;
+
+  const lookupPromise = (async (): Promise<ResolvedRegionPayload> => {
+    try {
+      // Primary: Cloud-friendly HTTPS Geo-IP lookup for public client IPs on Railway
+      if (!isPrivateOrLoopback) {
+        const httpsGeo = await axios
+          .get(`https://api.country.is/${encodeURIComponent(safeIp)}`, { timeout: 1600 })
+          .catch(() => null);
+        const cc = String(httpsGeo?.data?.country || "").trim().toUpperCase();
+        if (/^[A-Z]{2}$/.test(cc) && cc !== "XX") {
+          const r = normalizeRegion(cc);
+          const payload = { ...r, country: r.countryName, country_code: r.countryCode };
+          geoIpCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 60 * 60 * 1000 });
+          return payload;
+        }
+      }
+
+      // Secondary: ip-api.com (handles localhost host ISP + city metadata)
+      const lookupUrl = isPrivateOrLoopback
+        ? "http://ip-api.com/json/?fields=country,countryCode,city"
+        : `http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`;
+      const geo = await axios.get(lookupUrl, { timeout: 1800 }).catch(() => null);
+      if (geo?.data?.countryCode) {
+        const r = normalizeRegion({
+          countryCode: geo.data.countryCode,
+          countryName: geo.data.country,
+          city: geo.data.city || "",
+        });
+        const payload = { ...r, country: r.countryName, country_code: r.countryCode };
+        geoIpCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 60 * 60 * 1000 });
+        return payload;
+      }
+    } catch {}
+
+    // Tertiary: Client IANA Timezone header (sent automatically by api.ts)
+    if (tzCountry) {
+      const r = normalizeRegion(tzCountry);
+      const payload = { ...r, country: r.countryName, country_code: r.countryCode };
+      geoIpCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 });
+      return payload;
+    }
+
+    return {
+      ...DEFAULT_REGION,
+      country: DEFAULT_REGION.countryName,
+      country_code: DEFAULT_REGION.countryCode,
+    };
+  })().finally(() => {
+    inFlightGeoLookups.delete(cacheKey);
+  });
+
+  inFlightGeoLookups.set(cacheKey, lookupPromise);
+  return lookupPromise;
+}
+
 // 1. Home Feed (supports /music/feed, /content/feed, and /feed)
 router.get(["/music/feed", "/content/feed", "/feed"], async (req, res) => {
   try {
     const refresh = req.query.refresh === "true";
-    const feed = await getHomeFeed(refresh);
+    const region = await resolveRequestRegion(req);
+    const feed = await getHomeFeed(refresh, region);
     return res.json(feed);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -40,7 +172,8 @@ router.get("/music/search", async (req, res) => {
     const limit = parseInt(req.query.limit as string, 10) || 50;
     if (!q) return res.json({ songs: [], artists: [], albums: [] });
 
-    const results = await searchCatalog(q, limit);
+    const region = await resolveRequestRegion(req);
+    const results = await searchCatalog(q, limit, region);
     return res.json(results);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -51,21 +184,33 @@ router.get("/music/search", async (req, res) => {
 router.get("/music/genre/:genre", async (req, res) => {
   try {
     const { genre } = req.params;
-    const tracks = await searchItunes(genre, 30);
-    return res.json(tracks);
+    const limit = Math.min(80, Math.max(40, parseInt(req.query.limit as string, 10) || 60));
+    const region = await resolveRequestRegion(req);
+    const result = await searchCatalog(genre, limit, region);
+    return res.json(result.songs || []);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
   }
 });
 
 // 4. Genres List (supports /music/genres, /genres, /content/genres)
-const getGenresHandler = async (_req: any, res: any) => {
+const getGenresHandler = async (req: any, res: any) => {
   try {
+    const region = await resolveRequestRegion(req);
     const list = await db.query.genres.findMany({
       where: eq(genres.active, true),
       orderBy: [asc(genres.order)],
     });
-    return res.json(list);
+    const localized = list.map((g) =>
+      (g.slug === "opm" || /pilipino/i.test(g.name)) && region.countryCode !== "PH"
+        ? {
+            ...g,
+            name: `${region.countryName} Hits`,
+            description: `Chartbusters and local favorites across ${region.countryName}`,
+          }
+        : g
+    );
+    return res.json(localized);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
   }
@@ -75,11 +220,11 @@ router.get("/genres", getGenresHandler);
 router.get("/content/genres", getGenresHandler);
 
 // 5. Categories List (supports /music/categories, /categories, /content/categories)
-const getCategoriesHandler = async (_req: any, res: any) => {
+const getCategoriesHandler = async (req: any, res: any) => {
   try {
-    const list = await db.query.categories.findMany({
-      orderBy: [asc(categories.order)],
-    });
+    const refresh = req.query.refresh === "true";
+    const region = await resolveRequestRegion(req);
+    const list = await getLocalizedCategories(region, refresh);
     return res.json(list);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -90,14 +235,45 @@ router.get("/categories", getCategoriesHandler);
 router.get("/content/categories", getCategoriesHandler);
 
 // 6. Featured Slides (supports /music/featured, /featured, /content/featured-slides)
-const getFeaturedHandler = async (_req: any, res: any) => {
+const getFeaturedHandler = async (req: any, res: any) => {
   try {
+    const region = await resolveRequestRegion(req);
     const slides = await db.query.featuredSlides.findMany({
       where: eq(featuredSlides.active, true),
       orderBy: [asc(featuredSlides.order)],
     });
 
+    let regionalLeadSong: any = null;
+    if (region.countryCode !== "PH") {
+      const regionalFeed = await getHomeFeed(false, region).catch(() => null);
+      regionalLeadSong = regionalFeed?.popular?.[0] || null;
+    }
+
     const mapped = slides.map((s) => {
+      const isLocalHero = s.id === "hero_trending_opm" || /\bopm\b/i.test(s.badge || "");
+      if (isLocalHero && region.countryCode !== "PH" && regionalLeadSong) {
+        const title = regionalLeadSong.title;
+        const subtitle = regionalLeadSong.artist;
+        const badge = `TRENDING IN ${region.countryName.toUpperCase()}`;
+        const description = `Stream "${title}" by ${subtitle} on Auravibe.`;
+        const cover = regionalLeadSong.coverUrl || s.imageUrl || "";
+        return {
+          id: s.id,
+          tag: badge,
+          title,
+          artistCallout: subtitle,
+          description,
+          searchTerm: subtitle,
+          cover,
+          imageUrl: cover,
+          badge,
+          subtitle,
+          actionUrl: subtitle,
+          order: s.order,
+          active: s.active,
+        };
+      }
+
       const cleanSubtitle = (s.subtitle || "").replace(/\?\?\?/g, "—");
       return {
         id: s.id,
@@ -127,24 +303,42 @@ router.get("/content/featured-slides", getFeaturedHandler);
 // 7. Top Artists (supports optional ?q= query for live on-demand artist discovery)
 router.get("/music/top-artists", async (req, res) => {
   try {
+    const region = await resolveRequestRegion(req);
     const q = ((req.query.q as string) || (req.query.query as string) || "").trim();
     if (q) {
-      const searchedArtists = await searchArtistsCatalog(q, 24);
+      const searchedArtists = await searchArtistsCatalog(q, 24, region);
       return res.json(searchedArtists);
     }
     const forceRefresh = req.query.refresh === "true";
-    const artists = await getTopArtists(forceRefresh);
+    const artists = await getTopArtists(forceRefresh, region);
     return res.json(artists);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
   }
 });
 
-// 8. Artist Profile Details
+// 8. Artist Profile Details & Batch Official Artist Portraits
+router.get("/music/artists/portraits", async (req, res) => {
+  try {
+    const rawNames = String(req.query.names || "").trim();
+    if (!rawNames) return res.json({});
+    const names = rawNames
+      .split(",")
+      .map((s) => decodeURIComponent(s.trim()))
+      .filter(Boolean);
+    const region = await resolveRequestRegion(req);
+    const map = await resolveManyArtistPortraits(names, region);
+    return res.json(map);
+  } catch (error: any) {
+    return res.status(500).json({ detail: error.message });
+  }
+});
+
 router.get("/music/artist/:name", async (req, res) => {
   try {
     const { name } = req.params;
-    const details = await getArtistDetails(decodeURIComponent(name));
+    const region = await resolveRequestRegion(req);
+    const details = await getArtistDetails(decodeURIComponent(name), region);
     return res.json(details);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });
@@ -387,73 +581,14 @@ router.get("/music/navidrome/:cover_id/cover", (_req, res) => {
   return res.status(501).json({ detail: "Navidrome instance not configured" });
 });
 
-// 13. Geo Location via Client IP (fast-paths local/private IPs & caches public IP lookups)
-const geoIpCache = new Map<
-  string,
-  { data: { country: string; country_code: string; city: string }; expiresAt: number }
->();
-const DEFAULT_GEO = { country: "Philippines", country_code: "PH", city: "Manila" };
-
+// 13. Geo Location via Client IP / Edge Header / Timezone
 router.get("/geo/location", async (req, res) => {
-  try {
-    const edgeCountry = String(
-      req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || ""
-    )
-      .trim()
-      .toUpperCase();
-    if (/^[A-Z]{2}$/.test(edgeCountry) && edgeCountry !== "XX" && edgeCountry !== "T1") {
-      if (edgeCountry === "PH") return res.json(DEFAULT_GEO);
-      let countryName = edgeCountry;
-      try {
-        countryName =
-          new Intl.DisplayNames(["en"], { type: "region" }).of(edgeCountry) || edgeCountry;
-      } catch {}
-      return res.json({ country: countryName, country_code: edgeCountry, city: "" });
-    }
-
-    const rawForwarded = req.headers["x-forwarded-for"];
-    const rawIp =
-      typeof rawForwarded === "string"
-        ? rawForwarded.split(",")[0].trim()
-        : req.socket.remoteAddress || "";
-    const safeIp = /^[0-9a-fA-F.:]{3,45}$/.test(rawIp) ? rawIp : "";
-
-    const isPrivateOrLoopback =
-      !safeIp ||
-      safeIp === "::1" ||
-      safeIp === "127.0.0.1" ||
-      safeIp.startsWith("::ffff:127.") ||
-      safeIp.startsWith("10.") ||
-      safeIp.startsWith("192.168.") ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(safeIp);
-
-    if (isPrivateOrLoopback) {
-      return res.json(DEFAULT_GEO);
-    }
-
-    const now = Date.now();
-    const cached = geoIpCache.get(safeIp);
-    if (cached && cached.expiresAt > now) {
-      return res.json(cached.data);
-    }
-
-    const geo = await axios
-      .get(
-        `http://ip-api.com/json/${encodeURIComponent(safeIp)}?fields=country,countryCode,city`,
-        { timeout: 2500 }
-      )
-      .catch(() => null);
-    if (geo?.data?.country) {
-      const payload = {
-        country: geo.data.country,
-        country_code: geo.data.countryCode || "",
-        city: geo.data.city || "",
-      };
-      geoIpCache.set(safeIp, { data: payload, expiresAt: now + 60 * 60 * 1000 });
-      return res.json(payload);
-    }
-  } catch {}
-  return res.json(DEFAULT_GEO);
+  const geo = await resolveRequestRegion(req);
+  return res.json({
+    country: geo.countryName,
+    country_code: geo.countryCode,
+    city: geo.city || "",
+  });
 });
 
 export default router;

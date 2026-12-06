@@ -1199,11 +1199,16 @@ async function fetchLyricsInternal(
       }
     }
 
-    // Fallback secondary search if pool is still empty and title had parentheticals/featuring
-    if (poolMap.size === 0 && cleanTitle.toLowerCase() !== title.toLowerCase()) {
+    // Fallback secondary search if pool is still empty (handles parentheticals or diacritic/stylized names like DENȲ)
+    const asciiArtist = cleanArtist.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (
+      poolMap.size === 0 &&
+      (cleanTitle.toLowerCase() !== title.toLowerCase() || asciiArtist !== cleanArtist)
+    ) {
       const altSearch = await axios
         .get("https://lrclib.net/api/search", {
-          params: { q: `${artist} ${cleanTitle}` },
+          params: { q: `${asciiArtist} ${cleanTitle}` },
+          headers: LRCLIB_HEADERS,
           timeout: 2500,
         })
         .catch(() => null);

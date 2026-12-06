@@ -1,6 +1,13 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, resolveUrl } from "@/lib/api";
+import {
+  api,
+  resolveUrl,
+  getActiveRegionCode,
+  setActiveRegionCode,
+  getCachedCategoriesSync,
+  fetchStableCategories,
+} from "@/lib/api";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -11,7 +18,7 @@ import { ArtistCard } from "@/components/cards/ArtistCard";
 import { Play, Loader2, ArrowRight } from "lucide-react";
 import { TopArtistsWidget } from "@/components/widgets/TopArtistsWidget";
 import { GenresWidget } from "@/components/widgets/GenresWidget";
-import { extractSystemTopArtists } from "@/lib/artists";
+import { extractSystemTopArtists, seedManyArtistPreviews } from "@/lib/artists";
 import { Song, FeedData } from "@/types";
 
 interface HeroSlide {
@@ -26,20 +33,32 @@ interface HeroSlide {
   isPersonal?: boolean;
 }
 
-let memoryFeed: FeedData | null = null;
+const memoryFeedByRegion = new Map<string, FeedData>();
+const responsiveRailItemClass = (i: number): string =>
+  i === 3 ? "sm:hidden md:block" : i === 4 ? "hidden lg:block" : "";
 
 export default function Home() {
   const { history, favorites } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const initialRegion = getActiveRegionCode();
+
   const [feed, setFeed] = useState<FeedData | null>(() => {
-    if (memoryFeed?.popular && memoryFeed.popular.length > 0) return memoryFeed;
+    const mem = memoryFeedByRegion.get(initialRegion);
+    if (mem?.popular && mem.popular.length >= 35) return mem;
     try {
-      const stored = localStorage.getItem("av_home_feed");
+      localStorage.removeItem("av_home_feed");
+      localStorage.removeItem("av_home_feed_v11");
+      localStorage.removeItem("av_home_feed_v12");
+      localStorage.removeItem(`av_home_feed_v13_${initialRegion}`);
+      localStorage.removeItem(`av_home_feed_v14_${initialRegion}`);
+      localStorage.removeItem(`av_home_feed_v15_${initialRegion}`);
+      localStorage.removeItem(`av_home_feed_v16_${initialRegion}`);
+      const stored = localStorage.getItem(`av_home_feed_v17_${initialRegion}`);
       if (!stored) return null;
       const parsed = JSON.parse(stored);
-      if (parsed?.popular && Array.isArray(parsed.popular) && parsed.popular.length > 0) {
+      if (parsed?.popular && Array.isArray(parsed.popular) && parsed.popular.length >= 35) {
         return parsed;
       }
       return null;
@@ -47,23 +66,37 @@ export default function Home() {
       return null;
     }
   });
-  const [loading, setLoading] = useState(!feed && !memoryFeed);
+  const [loading, setLoading] = useState(!feed);
 
   const [dbFeaturedSlides, setDbFeaturedSlides] = useState<HeroSlide[]>([]);
+  const [mobileCategories, setMobileCategories] = useState<any[]>(() =>
+    getCachedCategoriesSync().slice(0, 10)
+  );
 
   const fetchFeedData = () => {
     api
       .get("/music/feed")
       .then((r) => {
         const feedData = r.data?.popular ? r.data : r.data?.mixes?.popular ? r.data.mixes : r.data;
+        const resolvedCc = feedData?.region?.countryCode || getActiveRegionCode();
+        if (feedData?.region?.countryCode) {
+          setActiveRegionCode(feedData.region.countryCode, feedData.region.countryName);
+        }
         setFeed(feedData);
-        memoryFeed = feedData;
+        memoryFeedByRegion.set(resolvedCc, feedData);
+        if (Array.isArray(feedData?.top_artists)) {
+          seedManyArtistPreviews(feedData.top_artists);
+        }
         try {
-          localStorage.setItem("av_home_feed", JSON.stringify(feedData));
+          localStorage.setItem(`av_home_feed_v17_${resolvedCc}`, JSON.stringify(feedData));
         } catch {}
       })
       .catch(() => {})
       .finally(() => setLoading(false));
+
+    fetchStableCategories().then((cats) => {
+      if (cats.length > 0) setMobileCategories(cats.slice(0, 10));
+    });
 
     api
       .get("/music/featured")
@@ -308,14 +341,62 @@ export default function Home() {
                   {t("see_all", "See all")} <ArrowRight size={13} />
                 </button>
               </div>
-              <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1">
+              <div className="flex gap-3.5 sm:gap-4 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1">
                 {topArtists.map((artist, idx) => (
                   <ArtistCard
                     key={artist.name}
                     artist={artist}
+                    compactCarousel
                     testid={`top-artist-mobile-${idx}`}
                     onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
                   />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Mobile & Tablet Localized Categories Strip */}
+          {mobileCategories.length > 0 && (
+            <div className="block xl:hidden mb-8" data-testid="rail-categories-mobile">
+              <div className="flex items-center justify-between mb-3.5 pr-1">
+                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                  {t("categories", "Categories")}
+                </h2>
+                <button
+                  onClick={() => navigate("/search")}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors cursor-pointer py-1 touch-manipulation"
+                >
+                  {t("see_all", "See all")} <ArrowRight size={13} />
+                </button>
+              </div>
+              <div className="flex gap-3 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1">
+                {mobileCategories.map((cat) => (
+                  <button
+                    key={cat.name}
+                    onClick={() => navigate(`/search?q=${encodeURIComponent(cat.name)}`)}
+                    className={`group relative w-[144px] sm:w-[164px] h-[88px] sm:h-[96px] shrink-0 rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${
+                      cat.color || "from-rose-600 to-purple-700"
+                    } active:scale-[0.98] transition-transform cursor-pointer touch-manipulation`}
+                  >
+                    {cat.coverUrl && (
+                      <img
+                        src={cat.coverUrl}
+                        alt={cat.name}
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLElement).style.display = "none";
+                        }}
+                        className="absolute inset-0 w-full h-full object-cover object-[center_22%]"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/10" />
+                    <div className="absolute inset-x-0 bottom-0 p-2.5 z-10">
+                      <span className="font-display text-xs sm:text-sm font-bold leading-tight line-clamp-2 block drop-shadow-md">
+                        {cat.name}
+                      </span>
+                    </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -340,7 +421,7 @@ export default function Home() {
                   list={mostPlayedSongs}
                   index={i}
                   testid={`most-played-card-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={responsiveRailItemClass(i)}
                 />
               ))}
             </Rail>
@@ -351,7 +432,7 @@ export default function Home() {
             <Rail
               title={t("made_for_you", "Made For You")}
               subtitle={t("mixes_subtitle", "Mixes tailored to your taste")}
-              seeAllHref="/search"
+              seeAllHref="/section/made-for-you"
               testid="rail-mixes"
             >
               {feed.mixes.slice(0, 5).map((m, i) => (
@@ -359,7 +440,7 @@ export default function Home() {
                   key={m.id}
                   mix={m}
                   testid={`mix-${m.id}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={responsiveRailItemClass(i)}
                 />
               ))}
             </Rail>
@@ -379,7 +460,7 @@ export default function Home() {
                   list={feed.popular}
                   index={i}
                   testid={`popular-card-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={responsiveRailItemClass(i)}
                 />
               ))}
             </Rail>
@@ -399,7 +480,7 @@ export default function Home() {
                   list={feed.recommended}
                   index={i}
                   testid={`recommended-card-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={responsiveRailItemClass(i)}
                 />
               ))}
             </Rail>
@@ -419,7 +500,7 @@ export default function Home() {
                   list={feed.new_releases}
                   index={i}
                   testid={`new-card-${i}`}
-                  className={i === 4 ? "hidden lg:block" : ""}
+                  className={responsiveRailItemClass(i)}
                 />
               ))}
             </Rail>

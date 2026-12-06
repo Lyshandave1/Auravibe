@@ -4,9 +4,7 @@ import { usePlayer } from "@/context/PlayerContext";
 import { useUI } from "@/context/UIContext";
 import { resolveUrl } from "@/lib/api";
 import { Song } from "@/types/api";
-import { Play, Pause, X, Trash2, GripVertical, ChevronUp, ChevronDown } from "lucide-react";
-
-const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
+import { Play, Pause, X, Trash2, GripVertical, ChevronUp, ChevronDown, Music2 } from "lucide-react";
 
 export function QueuePanel() {
   const {
@@ -141,17 +139,21 @@ function QueueItem({
       )}
       <button
         onClick={onPlay}
-        className="relative shrink-0 cursor-pointer"
+        className="relative w-11 h-11 rounded-md overflow-hidden bg-elevated flex items-center justify-center shrink-0 cursor-pointer"
         data-testid={`${testid}-play`}
       >
-        <img
-          src={resolveUrl(song.coverUrl) || FALLBACK}
-          alt=""
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = FALLBACK;
-          }}
-          className="w-11 h-11 rounded-md object-cover"
-        />
+        {resolveUrl(song.coverUrl) ? (
+          <img
+            src={resolveUrl(song.coverUrl)}
+            alt=""
+            onError={(e) => {
+              (e.currentTarget as HTMLElement).style.display = "none";
+            }}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <Music2 size={16} className="text-muted-foreground/60" />
+        )}
         <span className="absolute inset-0 bg-black/40 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
           {isCurrent && isPlaying ? (
             <Pause size={16} className="text-white fill-white" />

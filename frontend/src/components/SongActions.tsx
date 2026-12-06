@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { usePlayer } from "@/context/PlayerContext";
+import { prefetchArtistProfile } from "@/lib/artists";
 import { Song } from "@/types";
 
 export interface SongActionsProps {
@@ -108,9 +109,14 @@ export function SongActions({
         {song.artist && (
           <DropdownMenuItem
             data-testid="menu-go-artist"
+            onMouseEnter={() => {
+              const targetArtist = extractPrimaryArtistForNav(song.artist);
+              prefetchArtistProfile(targetArtist, { genre: song.genre });
+            }}
             onClick={() => {
               onNavigate?.();
               const targetArtist = extractPrimaryArtistForNav(song.artist);
+              prefetchArtistProfile(targetArtist, { genre: song.genre });
               navigate(`/artist/${encodeURIComponent(targetArtist)}`);
             }}
             className="gap-2.5 cursor-pointer rounded-lg"

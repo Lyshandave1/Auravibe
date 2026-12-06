@@ -1,10 +1,9 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Play, Music2 } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { Playlist } from "@/types/api";
-
-const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=400&q=80";
 
 export interface PlaylistCardProps {
   playlist: Playlist;
@@ -14,24 +13,25 @@ export interface PlaylistCardProps {
 export function PlaylistCard({ playlist, testid = "playlist-card" }: PlaylistCardProps) {
   const navigate = useNavigate();
   const { playCollection } = usePlayer();
+  const [imgFailed, setImgFailed] = useState(false);
   const cover = playlist.cover_url || playlist.coverUrl || playlist.songs?.[0]?.coverUrl;
+  const resolvedCover = !imgFailed && cover ? resolveUrl(cover) : "";
   const count = playlist.songs?.length ?? playlist.song_count ?? 0;
 
   return (
     <div
-      className="group w-[168px] shrink-0 select-none cursor-pointer"
+      className="group w-full select-none cursor-pointer touch-manipulation"
       data-testid={testid}
       onClick={() => navigate(`/playlist/${playlist.id}`)}
     >
       <div className="relative rounded-xl overflow-hidden shadow-lg shadow-black/20 aspect-square bg-elevated flex items-center justify-center">
-        {cover ? (
+        {resolvedCover ? (
           <img
-            src={resolveUrl(cover)}
+            src={resolvedCover}
             alt={playlist.name || "Playlist"}
             loading="lazy"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = FALLBACK;
-            }}
+            decoding="async"
+            onError={() => setImgFailed(true)}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (

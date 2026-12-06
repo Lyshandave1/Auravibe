@@ -1,12 +1,11 @@
-import { Play, Pause, Star } from "lucide-react";
+import { useState } from "react";
+import { Play, Pause, Star, Music2 } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
 import { useData } from "@/context/DataContext";
 import { formatTime } from "@/lib/format";
 import { SongActions } from "@/components/SongActions";
 import { Song } from "@/types/api";
-
-const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
 
 export interface SongRowProps {
   song: Song;
@@ -33,6 +32,7 @@ export function SongRow({
 }: SongRowProps) {
   const { playSong, currentSong, isPlaying, togglePlay } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
+  const [imgError, setImgError] = useState(false);
   const isCurrent = currentSong?.id === song.id;
   const liked = isFavorite(song.id);
   const isFullTrack =
@@ -89,15 +89,19 @@ export function SongRow({
       </div>
 
       <div className="flex items-center gap-3 min-w-0">
-        <img
-          src={resolveUrl(song.coverUrl) || FALLBACK}
-          alt=""
-          loading="lazy"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src = FALLBACK;
-          }}
-          className="w-10 h-10 rounded-md object-cover shrink-0"
-        />
+        {song.coverUrl && !imgError ? (
+          <img
+            src={resolveUrl(song.coverUrl)}
+            alt=""
+            loading="lazy"
+            onError={() => setImgError(true)}
+            className="w-10 h-10 rounded-md object-cover shrink-0 bg-elevated"
+          />
+        ) : (
+          <div className="w-10 h-10 rounded-md bg-gradient-to-br from-primary/25 to-muted flex items-center justify-center shrink-0">
+            <Music2 size={16} className="text-muted-foreground" />
+          </div>
+        )}
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <p
@@ -114,13 +118,13 @@ export function SongRow({
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground truncate md:hidden">{song.artist}</p>
+          <p className="text-xs text-muted-foreground truncate">{song.artist}</p>
         </div>
       </div>
 
       {showAlbum && (
         <p className="hidden md:block text-sm text-muted-foreground truncate">
-          {song.album || song.artist}
+          {song.album || "Single"}
         </p>
       )}
 
@@ -140,8 +144,8 @@ export function SongRow({
         <Star size={19} className={liked ? "fill-primary text-primary" : ""} />
       </button>
 
-      <div className="flex items-center gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
-        <span className="hidden md:block text-xs text-muted-foreground tabular-nums w-9 text-right">
+      <div className="flex items-center gap-1.5 justify-end shrink-0" onClick={(e) => e.stopPropagation()}>
+        <span className="text-[11px] md:text-xs text-muted-foreground tabular-nums w-9 text-right">
           {song.duration ? formatTime(song.duration) : isFullTrack ? "--:--" : "0:30"}
         </span>
         <SongActions

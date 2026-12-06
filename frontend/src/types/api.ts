@@ -14,6 +14,7 @@ export interface Song {
   license?: string;
   sourceUrl?: string;
   lyrics?: string;
+  releaseDate?: string;
   _ytIds?: string[];
   added_at?: string;
   addedAt?: string;
@@ -102,6 +103,8 @@ export interface HomeFeedMix {
   id: string;
   title: string;
   genre: string;
+  description?: string;
+  cover?: string;
   songs: Song[];
 }
 
@@ -109,11 +112,14 @@ export interface Artist {
   id?: string;
   name: string;
   image?: string;
+  imageUrl?: string;
   picture?: string;
   coverUrl?: string;
   genre?: string;
   rank?: number;
   listeners?: string;
+  nb_fan?: number;
+  monthlyListeners?: number;
 }
 
 export interface Album {
@@ -127,6 +133,7 @@ export interface Album {
 }
 
 export interface FeedData {
+  region?: { countryCode: string; countryName: string };
   popular?: Song[];
   recommended?: Song[];
   new_releases?: Song[];

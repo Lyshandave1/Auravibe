@@ -9,6 +9,7 @@ import lyricsRoutes from "./routes/lyrics.routes.js";
 import subscriptionRoutes from "./routes/subscription.routes.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
 import { seedInitialData } from "./db/seed.js";
+import { startBackgroundCatalogPrewarm } from "./services/music.service.js";
 import {
   securityHeadersAndFileGuard,
   createRateLimiter,
@@ -60,7 +61,14 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Session-Id", "Stripe-Signature", "Range"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Session-Id",
+      "Stripe-Signature",
+      "Range",
+      "X-Client-Timezone",
+    ],
     exposedHeaders: ["Content-Length", "Content-Range", "Accept-Ranges"],
   })
 );
@@ -121,6 +129,7 @@ async function startServer() {
     app.listen(PORT, () => {
       console.log(`🎵 Auravibe Backend running on port ${PORT}`);
       console.log(`📡 API Base: http://localhost:${PORT}/api`);
+      startBackgroundCatalogPrewarm();
     });
   } catch (error) {
     console.error("Failed to start server:", error);

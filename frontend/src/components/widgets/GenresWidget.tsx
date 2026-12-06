@@ -1,7 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
-import { api } from "@/lib/api";
+import {
+  getActiveRegionCode,
+  getCachedCategoriesSync,
+  fetchStableCategories,
+} from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 
 const GENRE_COLORS: Record<string, string> = {
@@ -31,18 +35,20 @@ export interface GenresWidgetProps {
 export function GenresWidget(_props: GenresWidgetProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const [categoryData, setCategoryData] = useState<any[]>([]);
+  const regionCode = getActiveRegionCode();
+  const [categoryData, setCategoryData] = useState<any[]>(() => getCachedCategoriesSync());
 
   useEffect(() => {
-    api
-      .get("/music/categories")
-      .then((res) => {
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          setCategoryData(res.data);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    let mounted = true;
+    fetchStableCategories().then((cats) => {
+      if (mounted && cats.length > 0) {
+        setCategoryData(cats);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [regionCode]);
 
   const displayCategories = useMemo(() => {
     if (categoryData && categoryData.length > 0) {
@@ -88,7 +94,7 @@ export function GenresWidget(_props: GenresWidgetProps) {
                 onError={(e) => {
                   (e.currentTarget as HTMLElement).style.display = "none";
                 }}
-                className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
@@ -96,11 +102,6 @@ export function GenresWidget(_props: GenresWidgetProps) {
               <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
                 {genre.name}
               </span>
-              {genre.topArtist && (
-                <span className="text-[10px] text-white/75 truncate block mt-0.5 font-medium">
-                  {genre.topArtist}
-                </span>
-              )}
             </div>
           </button>
         ))}

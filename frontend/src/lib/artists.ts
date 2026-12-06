@@ -1,3 +1,4 @@
+import { api, getActiveRegionCode } from "@/lib/api";
 import { Song } from "@/types/api";
 
 export interface ArtistEntry {
@@ -11,79 +12,299 @@ export interface ArtistEntry {
   monthlyListeners?: number;
 }
 
-/**
- * Format raw monthly listener numbers to clean human-readable text (e.g. 114.2M listeners, 4.8M listeners)
- */
+export interface ArtistProfileData {
+  name: string;
+  coverUrl: string;
+  genre: string;
+  nb_fan?: number;
+  isOfficialPortrait?: boolean;
+  related_artists?: Array<{ name: string; coverUrl?: string }>;
+  musicbrainz?: {
+    country?: string;
+    tags?: string[];
+  };
+}
+
+export interface CachedArtistEntry {
+  songs: Song[];
+  artistInfo: ArtistProfileData;
+}
+
+const fullArtistCache = new Map<string, CachedArtistEntry>();
+const previewArtistStore = new Map<string, Partial<ArtistProfileData>>();
+const officialPortraitStore = new Map<string, string>();
+const inFlightPrefetches = new Map<string, Promise<CachedArtistEntry | null>>();
+
+let portraitsHydratedForRegion = "";
+
+function ensurePortraitsHydrated(): void {
+  const cc = getActiveRegionCode();
+  if (portraitsHydratedForRegion === cc) return;
+  portraitsHydratedForRegion = cc;
+  try {
+    localStorage.removeItem("av_artist_covers_cache");
+    localStorage.removeItem(`av_official_artist_portraits_v5_${cc}`);
+    const raw = localStorage.getItem(`av_official_artist_portraits_v6_${cc}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && typeof v === "string") {
+          officialPortraitStore.set(k, v);
+        }
+      }
+    }
+  } catch {}
+}
+
+function persistOfficialPortraits(): void {
+  const cc = getActiveRegionCode();
+  const prefix = `v9_${cc}_`;
+  const dump: Record<string, string> = {};
+  officialPortraitStore.forEach((v, k) => {
+    if (k.startsWith(prefix) && v) {
+      dump[k] = v;
+    }
+  });
+  try {
+    localStorage.setItem(`av_official_artist_portraits_v6_${cc}`, JSON.stringify(dump));
+  } catch {}
+}
+
+export function extractPrimaryArtistNameClient(artistField?: string): string {
+  if (!artistField) return "";
+  const raw = artistField.trim();
+  if (/^\S+&\S+$/.test(raw)) return raw;
+  const parts = raw
+    .split(/,\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts[0] || raw;
+}
+
 export function formatMonthlyListeners(num?: number): string {
-  if (!num || isNaN(num) || num <= 0) return "1.2K listeners";
-  if (num >= 1000000) {
-    return `${(num / 1000000).toFixed(1)}M listeners`;
-  }
-  if (num >= 1000) {
-    return `${Math.round(num / 1000)}K listeners`;
-  }
+  if (!num || isNaN(num) || num <= 0) return "";
+  if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M listeners`;
+  if (num >= 1000) return `${Math.round(num / 1000)}K listeners`;
   return `${num} listeners`;
 }
 
-/**
- * Generates a crisp, colorful vector avatar for an artist as an inline SVG data URI.
- * Guarantees zero 404s and a premium look even if external artwork fails to load.
- */
-export function getArtistAvatarFallback(name = "Artist"): string {
-  const initial = encodeURIComponent((name?.trim().charAt(0) || "A").toUpperCase());
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160'><defs><linearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%236366f1'/><stop offset='50%25' stop-color='%23ec4899'/><stop offset='100%25' stop-color='%23f43f5e'/></linearGradient></defs><rect width='160' height='160' rx='80' fill='url(%23g)'/><text x='80' y='98' fill='%23ffffff' font-size='68' font-weight='700' text-anchor='middle' font-family='system-ui, -apple-system, sans-serif'>${initial}</text></svg>`;
-  return `data:image/svg+xml,${svg}`;
+const getArtistKey = (name?: string): string => {
+  const primary = extractPrimaryArtistNameClient(name);
+  const base = (primary || name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[\s\-_.,!?'"()[\]{}:;/\\~`@#$%^&*+=<>|’‘“”]/g, "");
+  return base ? `v9_${getActiveRegionCode()}_${base}` : "";
+};
+
+export function getOfficialArtistPortrait(name?: string): string {
+  ensurePortraitsHydrated();
+  const key = getArtistKey(name);
+  if (!key) return "";
+  return officialPortraitStore.get(key) || fullArtistCache.get(key)?.artistInfo?.coverUrl || "";
 }
 
-/**
- * Helper to dynamically load verified top artists from backend (/music/top-artists)
- * with authentic, bug-free monthly listeners.
- */
+export function setOfficialArtistPortrait(name?: string, url?: string): void {
+  if (!name || !url || url.startsWith("data:")) return;
+  ensurePortraitsHydrated();
+  const key = getArtistKey(name);
+  if (!key) return;
+  officialPortraitStore.set(key, url);
+}
+
+export async function fetchOfficialArtistPortraits(
+  names: string[]
+): Promise<Record<string, string>> {
+  ensurePortraitsHydrated();
+  const cleanNames = Array.from(
+    new Set(
+      (names || [])
+        .map((n) => extractPrimaryArtistNameClient(n))
+        .filter((n) => n.length >= 1)
+    )
+  );
+  const out: Record<string, string> = {};
+  const missing: string[] = [];
+
+  for (const n of cleanNames) {
+    const cached = getOfficialArtistPortrait(n);
+    if (cached) {
+      out[n.toLowerCase()] = cached;
+    } else {
+      missing.push(n);
+    }
+  }
+
+  if (missing.length === 0) return out;
+
+  for (let i = 0; i < missing.length; i += 25) {
+    const chunk = missing.slice(i, i + 25);
+    try {
+      const res = await api.get("/music/artists/portraits", {
+        params: { names: chunk.join(",") },
+      });
+      const data = (res.data || {}) as Record<string, string>;
+      for (const n of chunk) {
+        const resolved = data[n] || data[n.toLowerCase()] || "";
+        if (resolved) {
+          setOfficialArtistPortrait(n, resolved);
+          out[n.toLowerCase()] = resolved;
+          seedArtistPreview({ name: n, coverUrl: resolved }, true);
+        }
+      }
+    } catch {}
+  }
+
+  persistOfficialPortraits();
+  return out;
+}
+
+export function seedArtistPreview(artist: any, isOfficial = false): void {
+  if (!artist?.name) return;
+  ensurePortraitsHydrated();
+  const key = getArtistKey(artist.name);
+  if (!key) return;
+  const prev = previewArtistStore.get(key) || {};
+  const rawCover =
+    artist.coverUrl || artist.image || artist.imageUrl || artist.picture || artist.avatar || "";
+  const validCover =
+    rawCover && !rawCover.startsWith("data:") && !rawCover.includes("unsplash.com")
+      ? rawCover
+      : "";
+
+  if (isOfficial && validCover) {
+    officialPortraitStore.set(key, validCover);
+  }
+
+  const official = officialPortraitStore.get(key) || "";
+  const chosenCover = official || (prev.isOfficialPortrait ? prev.coverUrl : validCover) || prev.coverUrl || "";
+  const fans = artist.monthlyListeners || artist.nb_fan || prev.nb_fan || 0;
+
+  previewArtistStore.set(key, {
+    name: artist.name || prev.name,
+    coverUrl: chosenCover,
+    genre: artist.genre || prev.genre || "",
+    nb_fan: fans > 0 ? fans : undefined,
+    isOfficialPortrait: Boolean(official || isOfficial || prev.isOfficialPortrait),
+  });
+}
+
+export function seedManyArtistPreviews(artists: any[] = [], isOfficial = true): void {
+  if (!Array.isArray(artists)) return;
+  artists.forEach((a) => seedArtistPreview(a, isOfficial));
+  if (isOfficial && artists.length > 0) persistOfficialPortraits();
+}
+
+export function getArtistPreview(name: string): Partial<ArtistProfileData> | null {
+  ensurePortraitsHydrated();
+  const key = getArtistKey(name);
+  if (!key) return null;
+  const prev = previewArtistStore.get(key);
+  const official = officialPortraitStore.get(key);
+  if (official) {
+    return { ...(prev || { name }), coverUrl: official, isOfficialPortrait: true };
+  }
+  return prev || null;
+}
+
+export function getCachedArtistProfile(name: string): CachedArtistEntry | null {
+  const hit = fullArtistCache.get(getArtistKey(name));
+  return hit && hit.songs?.length > 0 ? hit : null;
+}
+
+export function fetchAndCacheArtistProfile(artistName: string): Promise<CachedArtistEntry | null> {
+  const clean = (artistName || "").trim();
+  if (!clean) return Promise.resolve(null);
+  const key = getArtistKey(clean);
+
+  const cached = getCachedArtistProfile(clean);
+  if (cached) return Promise.resolve(cached);
+
+  const active = inFlightPrefetches.get(key);
+  if (active) return active;
+
+  const req = api
+    .get(`/music/artist/${encodeURIComponent(clean)}`)
+    .then((res) => {
+      const data = res.data;
+      if (!data) return null;
+      const tracks: Song[] = Array.isArray(data.topTracks) ? data.topTracks : [];
+      const resolvedCover = (data.coverUrl || data.image || tracks[0]?.coverUrl || "").replace(
+        /\/\d+x\d+bb\./,
+        "/600x600bb."
+      );
+      const info: ArtistProfileData = {
+        name: data.name || clean,
+        coverUrl: resolvedCover,
+        genre: data.genre || tracks[0]?.genre || "",
+        nb_fan: data.nb_fan || data.monthlyListeners || 0,
+        isOfficialPortrait: true,
+        related_artists: data.related_artists || [],
+        musicbrainz: data.musicbrainz || {},
+      };
+      const entry: CachedArtistEntry = { songs: tracks, artistInfo: info };
+      if (tracks.length > 0) fullArtistCache.set(key, entry);
+      if (resolvedCover) {
+        setOfficialArtistPortrait(info.name, resolvedCover);
+        setOfficialArtistPortrait(clean, resolvedCover);
+        persistOfficialPortraits();
+      }
+      seedArtistPreview(
+        {
+          name: info.name,
+          coverUrl: info.coverUrl,
+          genre: info.genre,
+          monthlyListeners: info.nb_fan,
+        },
+        true
+      );
+      return entry;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightPrefetches.delete(key);
+    });
+
+  inFlightPrefetches.set(key, req);
+  return req;
+}
+
+export function prefetchArtistProfile(artistName?: string, previewMeta?: any): void {
+  if (!artistName) return;
+  if (previewMeta) seedArtistPreview({ ...previewMeta, name: previewMeta.name || artistName }, false);
+  if (!getCachedArtistProfile(artistName)) void fetchAndCacheArtistProfile(artistName);
+}
+
 export function extractSystemTopArtists(
   backendArtists: any[] = [],
   _history: any[] = [],
   _favorites: any[] = [],
   feed: any = null
 ): ArtistEntry[] {
-  // 1. Authoritative Backend Top Artists from API (/music/top-artists)
-  if (Array.isArray(backendArtists) && backendArtists.length > 0) {
-    return backendArtists.map((art, idx) => {
-      const name = art.name || "Artist";
-      const listeners =
-        art.listenersFormatted ||
-        art.listeners ||
-        (art.monthlyListeners ? formatMonthlyListeners(art.monthlyListeners) : "45.0M listeners");
+  const source =
+    Array.isArray(backendArtists) && backendArtists.length > 0
+      ? backendArtists
+      : Array.isArray(feed?.top_artists)
+        ? feed.top_artists
+        : [];
 
-      return {
-        name,
-        coverUrl: art.coverUrl || art.image || getArtistAvatarFallback(name),
-        genre: art.genre || "Pop",
-        score: Math.max(1, 100 - idx),
-        rank: art.rank || idx + 1,
-        listeners,
-        monthlyListeners: art.monthlyListeners,
-        sampleSong: art.sampleSong || null,
-      };
-    });
-  }
-
-  // 2. Feed fallback if available
-  const topList = feed?.top_artists || [];
-  if (Array.isArray(topList) && topList.length > 0) {
-    return topList.map((art: any, idx: number) => ({
-      name: art.name || "Artist",
-      coverUrl: art.coverUrl || art.image || getArtistAvatarFallback(art.name),
-      genre: art.genre || "Pop",
-      score: 100 - idx,
+  return source.map((art: any, idx: number) => {
+    const name = art.name || "";
+    const official = getOfficialArtistPortrait(name);
+    const cover = official || art.coverUrl || art.image || "";
+    if (cover) setOfficialArtistPortrait(name, cover);
+    const listeners =
+      art.listenersFormatted || art.listeners || formatMonthlyListeners(art.monthlyListeners);
+    return {
+      name,
+      coverUrl: cover,
+      genre: art.genre || "",
+      score: Math.max(1, 100 - idx),
       rank: art.rank || idx + 1,
-      listeners:
-        art.listenersFormatted ||
-        art.listeners ||
-        formatMonthlyListeners(art.monthlyListeners),
-      monthlyListeners: art.monthlyListeners,
+      listeners,
+      monthlyListeners: art.monthlyListeners || 0,
       sampleSong: art.sampleSong || null,
-    }));
-  }
-
-  return [];
+    };
+  });
 }
