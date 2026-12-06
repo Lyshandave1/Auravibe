@@ -366,23 +366,23 @@ export default function Settings() {
             </div>
           ) : user.isPro || user.plan === "premium" ? (
             <div className="max-w-2xl">
-              <div className="p-6 sm:p-7 rounded-3xl bg-card border border-border/80 relative overflow-hidden shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-                      <Crown className="w-6 h-6 fill-primary/20 text-primary" />
+              <div className="p-5 sm:p-7 rounded-3xl bg-card border border-border/80 relative overflow-hidden shadow-sm">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 sm:gap-5">
+                  <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
+                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+                      <Crown className="w-5 h-5 sm:w-6 sm:h-6 fill-primary/20 text-primary" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h3 className="font-display text-xl font-bold text-foreground">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                        <h3 className="font-display text-lg sm:text-xl font-bold text-foreground whitespace-nowrap">
                           Auravibe PRO
                         </h3>
                         {subDetails?.cancelAtPeriodEnd ? (
-                          <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25">
+                          <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25 whitespace-nowrap shrink-0">
                             Cancels {formatPeriodEndDate(subDetails.currentPeriodEnd)}
                           </span>
                         ) : subDetails ? (
-                          <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                          <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20 whitespace-nowrap shrink-0">
                             Active
                           </span>
                         ) : null}
@@ -398,7 +398,7 @@ export default function Settings() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-col items-end gap-1.5 shrink-0 self-start sm:self-auto">
+                  <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0 self-start sm:self-auto">
                     {portalUrl ? (
                       <a
                         href={portalUrl}

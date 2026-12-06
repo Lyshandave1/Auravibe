@@ -513,11 +513,11 @@ export default function Upgrade() {
               <div className="p-5 sm:p-7 rounded-3xl bg-card/60 border border-border/70 shadow-sm space-y-5 relative overflow-hidden">
                 {/* Header inside card */}
                 <div className="pb-3 border-b border-border/40">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-foreground whitespace-nowrap">
                       Auravibe PRO
                     </h2>
-                    <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/20">
+                    <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/20 whitespace-nowrap shrink-0">
                       RECOMMENDED
                     </span>
                   </div>
