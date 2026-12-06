@@ -7,21 +7,9 @@ import {
   User as FirebaseUser,
 } from "firebase/auth";
 
-// Resolve authDomain: in production on custom domain or Vercel, use same-origin to prevent
-// cross-origin storage partitioning and Brave Shields / Safari ITP blocks via Vercel proxy rewrite
-const resolveAuthDomain = (): string => {
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    if (host && host !== "localhost" && host !== "127.0.0.1") {
-      return window.location.host;
-    }
-  }
-  return process.env.REACT_APP_FIREBASE_AUTH_DOMAIN || "auravibe-72bbd.firebaseapp.com";
-};
-
 export const firebaseConfig = {
   apiKey: process.env.REACT_APP_FIREBASE_API_KEY || "AIzaSyDb7R6aX4r1KecZClHRETzoV7J7kbrGKxk",
-  authDomain: resolveAuthDomain(),
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN || "auravibe-72bbd.firebaseapp.com",
   projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID || "auravibe-72bbd",
   storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET || "auravibe-72bbd.firebasestorage.app",
   messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID || "711929477090",
