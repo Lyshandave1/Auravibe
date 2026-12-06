@@ -219,8 +219,8 @@ export default function Profile() {
         <StatCard icon={TrendingUp} label="Top artists" value={stats?.top_artists?.length ?? 0} />
       </div>
 
-      {/* Mobile & Desktop Quick Account Actions */}
-      <div className="mb-10" data-testid="profile-account-actions">
+      {/* Mobile-only Quick Account Actions */}
+      <div className="md:hidden mb-10" data-testid="profile-account-actions">
         <h2 className="font-display text-lg md:text-xl font-bold mb-3 flex items-center gap-2">
           {t("account_actions", "Account & Settings")}
         </h2>

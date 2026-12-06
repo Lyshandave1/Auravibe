@@ -200,24 +200,34 @@ function NowPlaying({ song, initialTab = "player", onClose }) {
       {/* Apple Music style flowing ambient dynamic color aura */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
         <div
-          className="absolute -top-[20%] -left-[15%] w-[90vw] h-[90vw] max-w-[1000px] max-h-[1000px] rounded-full blur-[120px] opacity-75 animate-aura-1"
+          className="absolute -top-[20%] -left-[15%] w-[90vw] h-[90vw] max-w-[1000px] max-h-[1000px] rounded-full opacity-75 animate-aura-1"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            filter: "saturate(1.8) contrast(1.2)",
+            filter: "blur(120px) saturate(1.8) contrast(1.2)",
           }}
         />
         <div
-          className="absolute -bottom-[20%] -right-[15%] w-[95vw] h-[95vw] max-w-[1050px] max-h-[1050px] rounded-full blur-[140px] opacity-70 animate-aura-2"
+          className="absolute -bottom-[20%] -right-[15%] w-[95vw] h-[95vw] max-w-[1050px] max-h-[1050px] rounded-full opacity-70 animate-aura-2"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            filter: "saturate(2) contrast(1.2)",
+            filter: "blur(140px) saturate(2) contrast(1.2)",
           }}
         />
-        <div className="absolute inset-0 bg-black/35 backdrop-blur-[60px]" />
+        <div
+          className="absolute left-[24%] top-[18%] w-[62vw] h-[62vw] max-w-[760px] max-h-[760px] rounded-full opacity-45 mix-blend-screen animate-aura-3"
+          style={{
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            filter: "blur(110px) saturate(2.2) brightness(1.15)",
+          }}
+        />
+        <div className="absolute inset-[-18%] animate-ambient-sheen opacity-50 mix-blend-soft-light bg-[radial-gradient(circle_at_25%_30%,rgba(255,255,255,0.3),transparent_24%),radial-gradient(circle_at_75%_68%,rgba(255,255,255,0.18),transparent_28%)]" />
+        <div className="absolute inset-0 bg-black/30 backdrop-blur-[42px]" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/50" />
       </div>
 
@@ -282,7 +292,7 @@ function NowPlaying({ song, initialTab = "player", onClose }) {
             <div className="relative z-20 flex items-center justify-center gap-4 sm:gap-7 mt-1.5 sm:mt-4 landscape:mt-1">
               <button type="button" onClick={toggleShuffle} className={shuffle ? "text-primary" : "text-white/60 hover:text-white transition-colors"} aria-label="Shuffle"><Shuffle size={18} className="lg:w-5 lg:h-5" /></button>
               <button type="button" onClick={prev} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Previous"><SkipBack size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>
-              <button type="button" onClick={togglePlay} className={`w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-[0_4px_20px_rgba(255,255,255,0.3)] ${needsPlaybackTap ? "ring-4 ring-amber-300/80 animate-pulse" : ""}`} aria-label={needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"}>
+              <button type="button" onClick={togglePlay} className={`w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-none ${needsPlaybackTap ? "ring-4 ring-amber-300/80 animate-pulse" : ""}`} aria-label={needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"}>
                 {loading && !needsPlaybackTap ? <Loader2 size={20} className="animate-spin sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : isPlaying ? <Pause size={20} className="fill-current sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : <Play size={20} className="fill-current ml-0.5 sm:size-[24px] lg:w-[30px] lg:h-[30px]" />}
               </button>
               <button type="button" onClick={() => next(false)} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Next"><SkipForward size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="logo-gradient" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF3366" />
+      <stop offset="1" stop-color="#FF6584" />
+    </linearGradient>
+  </defs>
+  <g fill="url(#logo-gradient)" stroke="#FF3366" stroke-width="0.5">
+    <circle cx="12" cy="50" r="4" />
+    <rect x="24" y="33" width="7" height="34" rx="3.5" />
+    <rect x="37" y="18" width="7" height="64" rx="3.5" />
+    <rect x="50" y="28" width="7" height="44" rx="3.5" />
+    <rect x="63" y="22" width="7" height="56" rx="3.5" />
+    <rect x="76" y="36" width="7" height="28" rx="3.5" />
+    <circle cx="90" cy="50" r="4" />
+  </g>
+</svg>
