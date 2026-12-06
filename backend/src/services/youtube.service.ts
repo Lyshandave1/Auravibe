@@ -8,9 +8,25 @@ import NodeCache from "node-cache";
 
 const execFileAsync = promisify(execFile);
 
-// Cache direct googlevideo.com high-bitrate audio URLs for 3 hours (they expire in ~6 hours)
+// Cache direct googlevideo.com / NetEase 320kbps URLs (3h) and SoundCloud fMP4 Buffers (30m, capped at 20 tracks in RAM)
 const streamUrlCache = new NodeCache({ stdTTL: 10800, checkperiod: 600 });
-const inFlightStreamResolvers = new Map<string, Promise<string | null>>();
+const directAudioBufferCache = new NodeCache({ stdTTL: 1800, checkperiod: 300, maxKeys: 20 });
+const videoMetaCache = new NodeCache({ stdTTL: 86400, checkperiod: 1200 });
+
+export interface ResolvedDirectAudioStream {
+  kind: "url" | "buffer";
+  url?: string;
+  buffer?: Buffer;
+  contentType: string;
+}
+
+export interface TrackStreamMeta {
+  title?: string;
+  artist?: string;
+  duration?: number;
+}
+
+const inFlightStreamResolvers = new Map<string, Promise<ResolvedDirectAudioStream | null>>();
 
 // Cached YouTube session (VISITOR_DATA + cookies) for Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms per track)
 interface YoutubeVisitorSession {
@@ -20,6 +36,7 @@ interface YoutubeVisitorSession {
 }
 let cachedVisitorSession: YoutubeVisitorSession | null = null;
 let inFlightVisitorSession: Promise<YoutubeVisitorSession | null> | null = null;
+let cachedSoundCloudClientId = "Me902VCqB1VmYOCc7W9v0XM17WgIHGSL";
 
 // Backup circuit-breakers for yt-dlp fallback and InnerTube outages
 let ytDlpBinaryMissing = false;
@@ -37,7 +54,311 @@ function isVisionOsCircuitOpen(): boolean {
 }
 
 function isAllDirectStreamCircuitsOpen(): boolean {
-  return isVisionOsCircuitOpen() && isYtDlpCircuitOpen();
+  return false; // NetEase + SoundCloud cloud engines remain available even if YouTube blocks datacenter IP
+}
+
+async function resolveTrackMetaForStream(
+  videoId: string,
+  hint?: TrackStreamMeta
+): Promise<{ title: string; artist: string; duration: number } | null> {
+  const cached = videoMetaCache.get<{ title: string; artist: string; duration: number }>(videoId);
+  const rawTitle = (hint?.title || cached?.title || "").trim();
+  const rawArtist = (hint?.artist || cached?.artist || "").trim();
+  const rawDur = Number(hint?.duration || cached?.duration || 0);
+
+  if (rawTitle && rawArtist) {
+    const dur =
+      rawDur > 45 ? rawDur : await resolveCanonicalTrackDuration(rawTitle, rawArtist, rawDur);
+    const meta = { title: rawTitle, artist: rawArtist, duration: dur };
+    videoMetaCache.set(videoId, meta);
+    return meta;
+  }
+
+  // Fallback: fetch metadata from YouTube oEmbed (always unblocked on cloud datacenter IPs)
+  try {
+    const oe = await axios.get(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      { timeout: 3000 }
+    );
+    const oeTitle = String(oe.data?.title || "").trim();
+    const oeAuthor = String(oe.data?.author_name || "")
+      .replace(/\s*-\s*Topic$/i, "")
+      .replace(/VEVO$/i, "")
+      .trim();
+    if (oeTitle) {
+      let parsedArtist = oeAuthor;
+      let parsedTitle = oeTitle;
+      const dashParts = oeTitle.split(/\s+-\s+/);
+      if (dashParts.length >= 2) {
+        parsedArtist = dashParts[0].trim();
+        parsedTitle = dashParts.slice(1).join(" - ").trim();
+      }
+      parsedTitle = parsedTitle
+        .replace(/\s*[\(\[](?:official\s*(?:lyric\s*)?(?:video|audio|mv)|lyrics?|visualizer|hd|4k).*?[\)\]]/gi, "")
+        .trim();
+      if (parsedTitle && parsedArtist) {
+        const dur = await resolveCanonicalTrackDuration(parsedTitle, parsedArtist, 0);
+        const meta = { title: parsedTitle, artist: parsedArtist, duration: dur };
+        videoMetaCache.set(videoId, meta);
+        return meta;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+const CLOUD_ALT_VERSION_REJECT =
+  /\b(karaoke|8-bit|8bit|violin|piano ver|piano version|guitar cover|drum cover|slowed|reverb|sped up|nightcore|instrumental|minus one|backing|remix|flip|mashup|concert film|live at|live from|long pond|cover|acoustic)\b/i;
+
+function isMatchingCloudAudioCandidate(
+  candTitle: string,
+  candArtistText: string,
+  candDurationSec: number,
+  targetTitle: string,
+  targetArtist: string,
+  expectedDuration: number,
+  maxDurationDiffSec: number
+): boolean {
+  if (!candTitle) return false;
+  const cleanTargetTitle = targetTitle.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || targetTitle;
+  const lowerReq = targetTitle.toLowerCase();
+  const lowerCand = candTitle.toLowerCase();
+
+  // Reject altered / karaoke / remix versions unless explicitly requested
+  const rejectMatch = lowerCand.match(CLOUD_ALT_VERSION_REJECT);
+  if (rejectMatch && !lowerReq.includes(rejectMatch[1].toLowerCase())) {
+    return false;
+  }
+  if (/\b(?:by\.?|covered by)\b/i.test(lowerCand)) {
+    return false;
+  }
+
+  const normTargetTitle = normalizeAlnum(cleanTargetTitle);
+  const normCandTitle = normalizeAlnum(candTitle);
+  const normTargetArtist = normalizeAlnum(stripCollaborators(targetArtist));
+  const normCandArtist = normalizeAlnum(candArtistText);
+
+  const titleMatches =
+    normTargetTitle.length >= 2 &&
+    (normCandTitle === normTargetTitle ||
+      normCandTitle.includes(normTargetTitle) ||
+      normTargetTitle.includes(normCandTitle));
+  if (!titleMatches) return false;
+
+  const artistWords = normTargetArtist.split(" ").filter((w) => w.length >= 2);
+  const combinedHaystack = `${normCandArtist} ${normCandTitle}`;
+  const artistMatches =
+    !normTargetArtist ||
+    normCandArtist.includes(normTargetArtist) ||
+    normTargetArtist.includes(normCandArtist) ||
+    normCandTitle.includes(normTargetArtist) ||
+    (artistWords.length >= 2 && artistWords.every((w) => combinedHaystack.includes(w)));
+  if (!artistMatches) return false;
+
+  if (expectedDuration > 0 && candDurationSec > 0) {
+    if (Math.abs(candDurationSec - expectedDuration) > maxDurationDiffSec) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function resolveViaNetEaseDirectStream(
+  title: string,
+  artist: string,
+  expectedDuration: number
+): Promise<ResolvedDirectAudioStream | null> {
+  const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
+  const cleanArtist = stripCollaborators(artist);
+  if (!cleanTitle || !cleanArtist) return null;
+
+  const headers = {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    Referer: "https://music.163.com/",
+    "X-Real-IP": "116.25.146.177",
+    "X-Forwarded-For": "116.25.146.177",
+  };
+
+  try {
+    const body = new URLSearchParams({
+      s: `${cleanTitle} ${cleanArtist}`,
+      type: "1",
+      limit: "15",
+      offset: "0",
+    }).toString();
+
+    const searchRes = await axios.post("https://music.163.com/api/search/get", body, {
+      headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
+      timeout: 3500,
+    });
+
+    const songs: any[] = searchRes.data?.result?.songs || [];
+    const matchingSongs = songs.filter((s) => {
+      const artistsStr = Array.isArray(s.artists)
+        ? s.artists.map((a: any) => a?.name || "").join(" ")
+        : "";
+      const durSec = Math.round(Number(s.duration || 0) / 1000);
+      return isMatchingCloudAudioCandidate(
+        String(s.name || ""),
+        artistsStr,
+        durSec,
+        title,
+        artist,
+        expectedDuration,
+        6
+      );
+    });
+    if (!matchingSongs.length) return null;
+
+    const idsParam = `[${matchingSongs.slice(0, 8).map((s) => s.id).join(",")}]`;
+    const playRes = await axios.get(
+      `https://music.163.com/api/song/enhance/player/url?ids=${encodeURIComponent(idsParam)}&br=320000`,
+      { headers, timeout: 3500 }
+    );
+    const entries: any[] = playRes.data?.data || [];
+    for (const song of matchingSongs) {
+      const match = entries.find(
+        (d) => Number(d.id) === Number(song.id) && typeof d.url === "string" && d.url.startsWith("http") && !d.freeTrialInfo
+      );
+      if (match?.url) {
+        return {
+          kind: "url",
+          url: match.url,
+          contentType: "audio/mpeg",
+        };
+      }
+    }
+  } catch (err: any) {
+    console.warn("[AudioEngine] NetEase stream lookup warning:", err?.message);
+  }
+  return null;
+}
+
+async function refreshSoundCloudClientId(): Promise<string> {
+  try {
+    const home = await axios.get("https://soundcloud.com", { timeout: 3500 });
+    const html = typeof home.data === "string" ? home.data : "";
+    const scriptMatches = html.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js/g) || [];
+    for (const jsUrl of scriptMatches.slice(-3)) {
+      try {
+        const jsRes = await axios.get(jsUrl, { timeout: 3500 });
+        const jsText = typeof jsRes.data === "string" ? jsRes.data : "";
+        const m = jsText.match(/client_id:"([a-zA-Z0-9]{32})"/);
+        if (m?.[1]) {
+          cachedSoundCloudClientId = m[1];
+          return cachedSoundCloudClientId;
+        }
+      } catch {}
+    }
+  } catch {}
+  return cachedSoundCloudClientId;
+}
+
+async function resolveViaSoundCloudDirectBuffer(
+  title: string,
+  artist: string,
+  expectedDuration: number
+): Promise<ResolvedDirectAudioStream | null> {
+  const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
+  const cleanArtist = stripCollaborators(artist);
+  if (!cleanTitle || !cleanArtist) return null;
+
+  const queryTracks = async (cid: string) =>
+    axios.get("https://api-v2.soundcloud.com/search/tracks", {
+      params: { q: `${cleanTitle} ${cleanArtist}`, client_id: cid, limit: 15 },
+      timeout: 4000,
+    });
+
+  try {
+    let cid = cachedSoundCloudClientId;
+    let searchRes;
+    try {
+      searchRes = await queryTracks(cid);
+    } catch (err: any) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        cid = await refreshSoundCloudClientId();
+        searchRes = await queryTracks(cid);
+      } else {
+        throw err;
+      }
+    }
+
+    const collection: any[] = searchRes.data?.collection || [];
+    const normTargetArtist = normalizeAlnum(cleanArtist);
+
+    const candidates = collection
+      .filter((t) => {
+        const dSec = Math.round(Number(t.duration || 0) / 1000);
+        const fSec = Math.round(Number(t.full_duration || 0) / 1000);
+        // Reject 30s Go+ previews
+        if (dSec < 90 || Math.abs(dSec - fSec) > 2) return false;
+        const transcodings: any[] = t.media?.transcodings || [];
+        const hasAac = transcodings.some((tr) => tr.preset === "aac_160k" || tr.preset === "aac_96k");
+        if (!hasAac) return false;
+
+        const candArtists = `${t.user?.username || ""} ${t.publisher_metadata?.artist || ""}`;
+        return isMatchingCloudAudioCandidate(
+          String(t.title || ""),
+          candArtists,
+          dSec,
+          title,
+          artist,
+          expectedDuration,
+          12
+        );
+      })
+      .map((t) => {
+        const userLower = normalizeAlnum(`${t.user?.username || ""} ${t.publisher_metadata?.artist || ""}`);
+        const dSec = Math.round(Number(t.duration || 0) / 1000);
+        let score = 0;
+        if (userLower.includes(normTargetArtist)) score += 200;
+        if (t.media?.transcodings?.some((tr: any) => tr.preset === "aac_160k")) score += 80;
+        if (expectedDuration > 0) score -= Math.abs(dSec - expectedDuration) * 8;
+        return { track: t, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const best = candidates[0]?.track;
+    if (!best) return null;
+
+    const transcodings: any[] = best.media?.transcodings || [];
+    const trans =
+      transcodings.find((tr) => tr.preset === "aac_160k") ||
+      transcodings.find((tr) => tr.preset === "aac_96k");
+    if (!trans?.url) return null;
+
+    const streamMeta = await axios.get(`${trans.url}?client_id=${encodeURIComponent(cid)}`, {
+      timeout: 3500,
+    });
+    const m3u8Url = streamMeta.data?.url;
+    if (!m3u8Url) return null;
+
+    const m3u8Res = await axios.get(m3u8Url, { responseType: "text", timeout: 4000 });
+    const m3u8Text = String(m3u8Res.data || "");
+    const segmentUrls = m3u8Text.match(/https:\/\/[^\s"]+/g) || [];
+    if (segmentUrls.length < 2 || segmentUrls.length > 90) return null;
+
+    // Fetch fMP4 init.mp4 + all m4s audio segments concurrently from SoundCloud CloudFront CDN (~450ms total)
+    const parts = await Promise.all(
+      segmentUrls.map((segUrl) =>
+        axios
+          .get<ArrayBuffer>(segUrl, { responseType: "arraybuffer", timeout: 8000 })
+          .then((r) => Buffer.from(r.data))
+      )
+    );
+    const assembled = Buffer.concat(parts);
+    if (assembled.length < 32768) return null;
+
+    return {
+      kind: "buffer",
+      buffer: assembled,
+      contentType: "audio/mp4",
+    };
+  } catch (err: any) {
+    console.warn("[AudioEngine] SoundCloud stream assembly warning:", err?.message);
+    return null;
+  }
 }
 
 async function getYoutubeVisitorSession(
@@ -142,7 +463,7 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
         racyCheckOk: true,
       },
       {
-        timeout: 5000,
+        timeout: 4500,
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -189,46 +510,78 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
     }
 
     consecutiveVisionOsFailures++;
-    if (consecutiveVisionOsFailures >= 5) {
-      visionOsCircuitBrokenUntil = Date.now() + 5 * 60 * 1000;
-      console.warn("[AudioEngine] Opening 5m VISIONOS InnerTube cooldown after 5 consecutive misses");
+    if (consecutiveVisionOsFailures >= 3) {
+      visionOsCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+      console.warn("[AudioEngine] Opening 10m VISIONOS InnerTube cooldown (switching to cloud CDN engines)");
     }
   } catch (err: any) {
     consecutiveVisionOsFailures++;
-    if (consecutiveVisionOsFailures >= 5) {
-      visionOsCircuitBrokenUntil = Date.now() + 5 * 60 * 1000;
+    if (consecutiveVisionOsFailures >= 3) {
+      visionOsCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
     }
     console.warn(`[AudioEngine] VISIONOS InnerTube warning for ${videoId}:`, err?.message);
   }
   return null;
 }
 
-export async function resolveDirectAudioStreamUrl(
+export async function resolveDirectAudioStream(
   videoId: string,
-  forceRefresh = false
-): Promise<string | null> {
+  forceRefresh = false,
+  metaHint?: TrackStreamMeta
+): Promise<ResolvedDirectAudioStream | null> {
   const cleanId = (videoId || "").trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null;
-  if (isAllDirectStreamCircuitsOpen()) return null;
 
   if (!forceRefresh) {
-    const cached = streamUrlCache.get<string>(cleanId);
-    if (cached) return cached;
+    const cachedBuf = directAudioBufferCache.get<Buffer>(cleanId);
+    if (cachedBuf) return { kind: "buffer", buffer: cachedBuf, contentType: "audio/mp4" };
+
+    const cachedUrl = streamUrlCache.get<{ url: string; contentType: string }>(cleanId);
+    if (cachedUrl) return { kind: "url", url: cachedUrl.url, contentType: cachedUrl.contentType };
+
     if (inFlightStreamResolvers.has(cleanId)) {
       return inFlightStreamResolvers.get(cleanId)!;
     }
   }
 
-  const promise = (async () => {
+  const promise = (async (): Promise<ResolvedDirectAudioStream | null> => {
     try {
-      // Layer 1: Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms, zero OS binaries needed for Railway/cloud)
+      // Layer 1: Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms when IP is not datacenter-blocked)
       const innertubeUrl = await resolveViaVisionOsInnertube(cleanId);
       if (innertubeUrl) {
-        streamUrlCache.set(cleanId, innertubeUrl, 10800);
-        return innertubeUrl;
+        streamUrlCache.set(cleanId, { url: innertubeUrl, contentType: "audio/mp4" }, 10800);
+        return { kind: "url", url: innertubeUrl, contentType: "audio/mp4" };
       }
 
-      // Layer 2: yt-dlp CLI fallback (when available on local machine or container)
+      // Layer 2: Cloud-datacenter-proof Audio Engines (NetEase 320kbps MP3 -> SoundCloud 160kbps AAC fMP4)
+      const trackMeta = await resolveTrackMetaForStream(cleanId, metaHint);
+      if (trackMeta) {
+        const neteaseStream = await resolveViaNetEaseDirectStream(
+          trackMeta.title,
+          trackMeta.artist,
+          trackMeta.duration
+        );
+        if (neteaseStream?.url) {
+          streamUrlCache.set(
+            cleanId,
+            { url: neteaseStream.url, contentType: neteaseStream.contentType },
+            10800
+          );
+          return neteaseStream;
+        }
+
+        const scBufferStream = await resolveViaSoundCloudDirectBuffer(
+          trackMeta.title,
+          trackMeta.artist,
+          trackMeta.duration
+        );
+        if (scBufferStream?.buffer) {
+          directAudioBufferCache.set(cleanId, scBufferStream.buffer, 1800);
+          return scBufferStream;
+        }
+      }
+
+      // Layer 3: yt-dlp CLI fallback (local machines)
       if (!isYtDlpCircuitOpen()) {
         try {
           const { stdout } = await execFileAsync(
@@ -254,25 +607,21 @@ export async function resolveDirectAudioStreamUrl(
           if (url) {
             consecutiveYtDlpFailures = 0;
             ytDlpCircuitBrokenUntil = 0;
-            streamUrlCache.set(cleanId, url, 10800);
-            return url;
+            streamUrlCache.set(cleanId, { url, contentType: "audio/mp4" }, 10800);
+            return { kind: "url", url, contentType: "audio/mp4" };
           }
           consecutiveYtDlpFailures++;
           if (consecutiveYtDlpFailures >= 3) {
             ytDlpCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
-            console.warn("[AudioEngine] Opening 10m yt-dlp cooldown after 3 empty resolutions");
           }
         } catch (err: any) {
           if (err?.code === "ENOENT") {
             ytDlpBinaryMissing = true;
-            console.warn("[AudioEngine] yt-dlp binary not found on PATH; using pure-Node.js VISIONOS engine");
           } else {
             consecutiveYtDlpFailures++;
             if (consecutiveYtDlpFailures >= 3) {
               ytDlpCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
-              console.warn("[AudioEngine] Opening 10m yt-dlp cooldown after 3 consecutive failures");
             }
-            console.warn(`[AudioEngine] Direct stream resolve warning for ${cleanId}:`, err?.message);
           }
         }
       }
@@ -298,6 +647,7 @@ function pumpPrewarmQueue(): void {
   while (activePrewarms.size < MAX_BG_PREWARM_CONCURRENCY && prewarmQueue.length > 0) {
     const nextId = prewarmQueue.shift()!;
     if (
+      directAudioBufferCache.has(nextId) ||
       streamUrlCache.has(nextId) ||
       inFlightStreamResolvers.has(nextId) ||
       activePrewarms.has(nextId)
@@ -305,7 +655,7 @@ function pumpPrewarmQueue(): void {
       continue;
     }
     activePrewarms.add(nextId);
-    resolveDirectAudioStreamUrl(nextId, false)
+    resolveDirectAudioStream(nextId, false)
       .catch(() => {})
       .finally(() => {
         activePrewarms.delete(nextId);
@@ -319,6 +669,7 @@ export function prewarmDirectAudioStream(videoId?: string): void {
   const cleanId = (videoId || "").trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return;
   if (
+    directAudioBufferCache.has(cleanId) ||
     streamUrlCache.has(cleanId) ||
     inFlightStreamResolvers.has(cleanId) ||
     activePrewarms.has(cleanId) ||
@@ -728,6 +1079,9 @@ export async function resolveYoutubeVideos(
       });
       if (cached && Array.isArray(cached.videoIds) && cached.videoIds.length > 0) {
         const ids = cached.videoIds as string[];
+        ids.forEach((vid) =>
+          videoMetaCache.set(vid, { title, artist, duration: effectiveDuration })
+        );
         prewarmDirectAudioStream(ids[0]);
         return ids;
       }
@@ -869,6 +1223,9 @@ export async function resolveYoutubeVideos(
   const collectedIds = candidates.map((c) => c.videoId);
 
   if (collectedIds.length > 0) {
+    collectedIds.forEach((vid) =>
+      videoMetaCache.set(vid, { title, artist, duration: effectiveDuration })
+    );
     // Immediately begin pre-warming the top #1 studio master M4A audio stream in background
     prewarmDirectAudioStream(collectedIds[0]);
     try {

@@ -10,7 +10,7 @@ import {
 } from "../services/music.service.js";
 import {
   resolveYoutubeVideos,
-  resolveDirectAudioStreamUrl,
+  resolveDirectAudioStream,
   prewarmMultipleAudioStreams,
 } from "../services/youtube.service.js";
 import { fetchLyrics } from "../services/lyrics.service.js";
@@ -211,12 +211,50 @@ router.get("/music/stream/:videoId", async (req, res) => {
     }
 
     const forceRefresh = req.query.refresh === "true";
-    let streamUrl = await resolveDirectAudioStreamUrl(videoId, forceRefresh);
-    if (!streamUrl) {
+    const metaHint = {
+      title: typeof req.query.title === "string" ? req.query.title : undefined,
+      artist: typeof req.query.artist === "string" ? req.query.artist : undefined,
+      duration: req.query.duration ? Number(req.query.duration) || 0 : undefined,
+    };
+
+    let resolved = await resolveDirectAudioStream(videoId, forceRefresh, metaHint);
+    if (!resolved) {
       return res.status(404).json({ detail: "Direct master stream unavailable" });
     }
 
     const rangeHeader = req.headers.range;
+
+    // Case A: Assembled fMP4 AAC Buffer (SoundCloud 160kbps CloudFront CDN) -> serve exact HTTP 206 byte ranges from RAM
+    if (resolved.kind === "buffer" && resolved.buffer) {
+      const buf = resolved.buffer;
+      const total = buf.length;
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+      res.setHeader("Content-Type", resolved.contentType || "audio/mp4");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+
+      if (rangeHeader) {
+        const parts = String(rangeHeader).replace(/bytes=/, "").split("-");
+        const start = Math.max(0, parseInt(parts[0], 10) || 0);
+        const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
+        if (isNaN(start) || isNaN(end) || start > end || start >= total) {
+          return res.status(416).end();
+        }
+        const chunk = buf.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+        res.setHeader("Content-Length", String(chunk.length));
+        return res.end(chunk);
+      }
+
+      res.status(200);
+      res.setHeader("Content-Length", String(total));
+      return res.end(buf);
+    }
+
+    // Case B: Direct Upstream Stream URL (YouTube ITAG 140 or NetEase 320kbps MP3)
     const fetchStream = async (url: string) =>
       axios.get(url, {
         responseType: "stream",
@@ -232,20 +270,31 @@ router.get("/music/stream/:videoId", async (req, res) => {
 
     let upstream;
     try {
-      upstream = await fetchStream(streamUrl);
+      upstream = await fetchStream(resolved.url!);
     } catch {
-      // If cached googlevideo URL expired or returned 403, refresh once and retry
-      streamUrl = await resolveDirectAudioStreamUrl(videoId, true);
-      if (!streamUrl) {
+      // If cached upstream URL expired or returned 403, refresh once and retry
+      resolved = await resolveDirectAudioStream(videoId, true, metaHint);
+      if (!resolved) {
         return res.status(404).json({ detail: "Direct master stream unavailable" });
       }
-      upstream = await fetchStream(streamUrl);
+      if (resolved.kind === "buffer" && resolved.buffer) {
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+        res.setHeader("Content-Type", resolved.contentType || "audio/mp4");
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Length", String(resolved.buffer.length));
+        return res.status(200).end(resolved.buffer);
+      }
+      upstream = await fetchStream(resolved.url!);
     }
 
     res.status(upstream.status);
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
-    res.setHeader("Content-Type", String(upstream.headers["content-type"] || "audio/mp4"));
+    res.setHeader(
+      "Content-Type",
+      String(upstream.headers["content-type"] || resolved.contentType || "audio/mp4")
+    );
     res.setHeader("Accept-Ranges", String(upstream.headers["accept-ranges"] || "bytes"));
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("X-Content-Type-Options", "nosniff");

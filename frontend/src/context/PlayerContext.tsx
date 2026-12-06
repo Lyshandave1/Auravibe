@@ -1217,7 +1217,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       audio.crossOrigin = "anonymous";
       ensureDirectAudioBoost();
-      audio.src = resolveUrl(`/api/music/stream/${encodeURIComponent(videoId)}`);
+      const streamParams = new URLSearchParams();
+      if (song.title) streamParams.set("title", song.title);
+      if (song.artist) streamParams.set("artist", song.artist);
+      if (song.duration) streamParams.set("duration", String(Math.round(song.duration)));
+      const streamQuery = streamParams.toString();
+      audio.src = resolveUrl(
+        `/api/music/stream/${encodeURIComponent(videoId)}${streamQuery ? `?${streamQuery}` : ""}`
+      );
       applyEngineVolume(crossfadeRef.current ? 0 : volumeRef.current);
       armAudioStartSeek(audio, startSec);
       audio.load();
