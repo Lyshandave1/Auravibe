@@ -402,24 +402,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [applyEngineVolume, clearFader]
   );
 
-  useEffect(() => {
-    const token = localStorage.getItem("av_token");
-    if (!user && !token) {
-      setIsPlaying(false);
-      try {
-        audioRef.current && audioRef.current.pause();
-      } catch {}
-      try {
-        ytRef.current && ytRef.current.stopVideo();
-      } catch {}
-      setQueue([]);
-      setCurrentIndex(-1);
-      setProgress(0);
-      save("av_progress", 0);
-      save("av_playing", false);
-    }
-  }, [user]);
-
   const recordHistory = useCallback(
     (song: Song) => {
       if (!song) return;
@@ -467,8 +449,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       host = document.createElement("div");
       host.id = "yt-player";
       host.style.cssText =
-        "position:fixed;bottom:0;right:0;width:120px;height:120px;opacity:0.005;pointer-events:none;z-index:-1;overflow:hidden;";
+        "position:fixed !important;top:-9999px !important;left:-9999px !important;width:300px !important;height:300px !important;opacity:0.001 !important;pointer-events:none !important;z-index:-9999 !important;overflow:hidden !important;";
       document.body.appendChild(host);
+    } else {
+      host.style.cssText =
+        "position:fixed !important;top:-9999px !important;left:-9999px !important;width:300px !important;height:300px !important;opacity:0.001 !important;pointer-events:none !important;z-index:-9999 !important;overflow:hidden !important;";
     }
     ytRef.current = new window.YT.Player("yt-player", {
       host: "https://www.youtube.com",
@@ -490,6 +475,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         onReady: () => {
           ytReadyRef.current = true;
           setYtReady(true);
+          const ytEl = document.getElementById("yt-player");
+          if (ytEl) {
+            ytEl.style.cssText =
+              "position:fixed !important;top:-9999px !important;left:-9999px !important;width:300px !important;height:300px !important;opacity:0.001 !important;pointer-events:none !important;z-index:-9999 !important;overflow:hidden !important;";
+          }
           try {
             ytRef.current.setVolume((mutedRef.current ? 0 : volumeRef.current) * 100);
           } catch {}
@@ -1027,11 +1017,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [loadAndPlay]);
 
   useEffect(() => {
-    const token = localStorage.getItem("av_token");
     const wasPlaying = load("av_playing", false);
     const savedProgress = load("av_progress", 0);
 
-    if (wasPlaying && (user || token) && !autoResumedRef.current) {
+    if (wasPlaying && !autoResumedRef.current) {
       autoResumedRef.current = true;
       const initialQueue = load<Song[]>("av_queue", []);
       const initialIndex = load<number>("av_index", -1);

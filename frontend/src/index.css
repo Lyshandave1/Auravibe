@@ -342,3 +342,17 @@ body.av-now-playing [data-testid="mobile-nav"] {
   visibility: hidden;
   pointer-events: none;
 }
+
+/* Ensure background YouTube iframe is completely off-screen and invisible */
+#yt-player,
+iframe#yt-player {
+  position: fixed !important;
+  top: -9999px !important;
+  left: -9999px !important;
+  width: 300px !important;
+  height: 300px !important;
+  opacity: 0.001 !important;
+  pointer-events: none !important;
+  z-index: -9999 !important;
+  overflow: hidden !important;
+}
