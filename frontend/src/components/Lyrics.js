@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { api } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
-import { Loader2, Music4, AlertCircle, Zap } from "lucide-react";
+import { Loader2, Music4 } from "lucide-react";
 
 export function Lyrics({ song }) {
   const { progress, seek } = usePlayer();
@@ -60,56 +60,55 @@ export function Lyrics({ song }) {
   if (!data?.found) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center gap-3 px-4" data-testid="lyrics-none">
-        <Music4 size={40} className="text-muted-foreground" />
-        <p className="text-muted-foreground font-semibold">Lyrics not available for this track</p>
-        <p className="text-xs text-muted-foreground/60 max-w-xs">We couldn't find lyrics from our providers. Try a different song or check back later.</p>
+        <Music4 size={40} className="text-white/40" />
+        <p className="text-white/80 font-semibold">Lyrics not available for this track</p>
+        <p className="text-xs text-white/50 max-w-xs">We couldn't find lyrics from our providers. Try a different song or check back later.</p>
       </div>
     );
   }
 
   if (synced.length === 0) {
     return (
-      <div ref={containerRef} className="h-full overflow-y-auto scrollbar-hide px-4 py-12" data-testid="lyrics-plain">
+      <div ref={containerRef} className="h-full overflow-y-auto scrollbar-hide px-6 py-16" data-testid="lyrics-plain">
         {data.plain.split("\n").map((line, i) => (
-          <p key={i} className="text-3xl md:text-4xl font-display font-semibold text-foreground/60 leading-relaxed py-3">{line || "\u00A0"}</p>
+          <p key={i} className="text-2xl md:text-3xl font-semibold text-white/70 leading-relaxed py-2.5">{line || "\u00A0"}</p>
         ))}
       </div>
     );
   }
 
+  // Exact Apple Music reference: 2-Line Stanza Layout (Active Line + Next Line)
+  const activeLine = synced[activeIndex];
+  const nextLine = synced[activeIndex + 1];
+
   return (
-    <div ref={containerRef} className="h-full overflow-y-auto scrollbar-hide px-6 py-16" data-testid="lyrics-synced">
-      {synced.map((line, i) => {
-        const isActive = i === activeIndex;
-        const isPast = i < activeIndex;
-
-        let opacity = "text-foreground/35";
-        let size = "text-[1.6rem] md:text-[2.1rem]";
-        let weight = "font-semibold";
-        let letterSpacing = "tracking-[-0.03em]";
-
-        if (isPast) {
-          opacity = "text-foreground/20";
-        } else if (isActive) {
-          opacity = "text-white";
-          size = "text-[2.4rem] md:text-[3.2rem]";
-          weight = "font-black";
-          letterSpacing = "tracking-[-0.05em]";
-        }
-
-        return (
+    <div
+      className="h-full w-full flex flex-col justify-center items-start px-6 lg:px-14 overflow-hidden select-none"
+      data-testid="lyrics-synced"
+    >
+      <div className="flex flex-col gap-14 lg:gap-16 w-full max-w-3xl">
+        {/* Active Line (Solid White, Bold, Glowing) */}
+        {activeLine && (
           <p
-            key={i}
-            ref={isActive ? activeRef : null}
-            onClick={() => seek(line.t + 0.05)}
-            className={`${size} ${weight} ${opacity} ${letterSpacing} leading-[1.08] py-3 cursor-pointer transition-all duration-500 ease-out ${
-              isActive ? "scale-100 drop-shadow-[0_10px_30px_rgba(255,255,255,0.18)]" : "scale-[0.98]"
-            }`}
+            key={`active-${activeIndex}`}
+            onClick={() => seek(activeLine.t + 0.05)}
+            className="text-4xl sm:text-5xl lg:text-[3.4rem] font-black text-white tracking-tight leading-[1.42] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.3)]"
           >
-            {line.text}
+            {activeLine.text}
           </p>
-        );
-      })}
+        )}
+
+        {/* Next Line (Dimmed, Apple Music Soft Blur & Opacity) */}
+        {nextLine && (
+          <p
+            key={`next-${activeIndex + 1}`}
+            onClick={() => seek(nextLine.t + 0.05)}
+            className="text-3xl sm:text-4xl lg:text-[3.0rem] font-extrabold text-white/40 tracking-tight leading-[1.45] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:text-white/60 blur-[0.4px]"
+          >
+            {nextLine.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

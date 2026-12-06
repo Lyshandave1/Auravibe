@@ -15,7 +15,7 @@ export function AppLayout() {
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-[1600px] relative">
         <Sidebar />
-        <main className="md:ml-56 pb-[180px] md:pb-[120px] pt-6 md:pt-8 px-5 md:px-8 w-full max-w-[1400px] mx-auto" data-testid="main-content">
+        <main className="md:ml-60 pb-[180px] md:pb-[120px] pt-6 md:pt-8 px-5 md:px-8 w-full max-w-[1400px] mx-auto" data-testid="main-content">
           <div className="animate-fade-in">
             <Outlet />
           </div>

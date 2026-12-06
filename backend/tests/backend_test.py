@@ -3,16 +3,20 @@ import os
 import io
 import uuid
 import time
+from pathlib import Path
 import pytest
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL")
 if not BASE_URL:
-    # fallback to reading frontend .env directly
-    with open("/app/frontend/.env") as f:
-        for line in f:
-            if line.startswith("REACT_APP_BACKEND_URL="):
-                BASE_URL = line.split("=", 1)[1].strip()
+    frontend_env = Path(__file__).resolve().parent.parent.parent / "frontend" / ".env"
+    if frontend_env.exists():
+        with open(frontend_env) as f:
+            for line in f:
+                if line.startswith("REACT_APP_BACKEND_URL="):
+                    BASE_URL = line.split("=", 1)[1].strip()
+if not BASE_URL:
+    BASE_URL = "http://localhost:5000"
 BASE_URL = BASE_URL.rstrip("/")
 API = f"{BASE_URL}/api"
 TOKEN = "testtoken_demo_123456"
@@ -20,9 +24,36 @@ TOKEN = "testtoken_demo_123456"
 
 @pytest.fixture(scope="session")
 def client():
+    # Dynamically seed temporary test user & session for the duration of this worker's test run
+    from pymongo import MongoClient
+    from datetime import datetime, timezone, timedelta
+    mongo_client = MongoClient("mongodb://localhost:27017")
+    db = mongo_client["test_database"]
+    test_uid = f"user_testdemo_{uuid.uuid4().hex[:8]}"
+    test_token = f"testtoken_{uuid.uuid4().hex[:12]}"
+    
+    db.users.insert_one({
+        "user_id": test_uid,
+        "email": f"{test_uid}@auravibe.app",
+        "name": "Demo Test User",
+        "picture": "",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    db.user_sessions.insert_one({
+        "user_id": test_uid,
+        "session_token": test_token,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=365)).isoformat(),
+    })
+    
     s = requests.Session()
-    s.headers.update({"Authorization": f"Bearer {TOKEN}"})
-    return s
+    s.headers.update({"Authorization": f"Bearer {test_token}"})
+    yield s
+    
+    # Teardown: purge worker test user after session completion
+    db.users.delete_many({"user_id": test_uid})
+    db.user_sessions.delete_many({"session_token": test_token})
+    mongo_client.close()
 
 
 @pytest.fixture(scope="session")
@@ -36,7 +67,7 @@ class TestAuth:
         r = client.get(f"{API}/auth/me")
         assert r.status_code == 200
         data = r.json()
-        assert data["user_id"] == "user_testdemo001"
+        assert data["user_id"].startswith("user_testdemo")
         assert "email" in data
 
     def test_me_unauthenticated(self, anon):

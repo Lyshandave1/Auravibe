@@ -262,21 +262,67 @@ async def itunes_search(term: str, limit: int = 25, entity: str = "song"):
 
 
 @api_router.get("/music/search")
-async def music_search(q: str = Query(...), limit: int = 40):
+async def music_search(q: str = Query(...), limit: int = 50):
     if not q.strip():
         return {"songs": [], "artists": [], "albums": []}
-    songs = await itunes_search(q, limit=limit)
+    
+    # Run parallel searches: songs and direct music artists
+    songs_task = itunes_search(q, limit=limit, entity="song")
+    
+    async def fetch_itunes_artists(term: str):
+        try:
+            async with httpx.AsyncClient(timeout=15) as ac:
+                r = await ac.get("https://itunes.apple.com/search", params={"term": term, "media": "music", "entity": "musicArtist", "limit": 25})
+            if r.status_code == 200:
+                return r.json().get("results", [])
+        except Exception:
+            pass
+        return []
+
+    songs, direct_artists = await asyncio.gather(songs_task, fetch_itunes_artists(q))
+    
     seen_artists, artists = set(), []
     seen_albums, albums = set(), []
+
+    # 1. First populate from direct artist search matches
+    for da in direct_artists:
+        aname = da.get("artistName")
+        if aname and aname not in seen_artists:
+            seen_artists.add(aname)
+            artists.append({
+                "name": aname,
+                "coverUrl": f"https://ui-avatars.com/api/?name={aname.replace(' ', '+')}&background=ff3366&color=fff&size=512",
+                "genre": da.get("primaryGenreName", "Artist"),
+            })
+
+    # 2. Populate and enrich with actual cover artwork from song results
     for s in songs:
-        if s["artist"] and s["artist"] not in seen_artists:
-            seen_artists.add(s["artist"])
-            artists.append({"name": s["artist"], "coverUrl": s["coverUrl"], "genre": s["genre"]})
-        akey = (s["album"], s["artist"])
-        if s["album"] and akey not in seen_albums:
+        aname = s.get("artist")
+        if aname and aname not in seen_artists:
+            seen_artists.add(aname)
+            artists.append({
+                "name": aname,
+                "coverUrl": s.get("coverUrl", ""),
+                "genre": s.get("genre", ""),
+            })
+        elif aname:
+            # Upgrade placeholder with real artwork if available
+            for a in artists:
+                if a["name"] == aname and "ui-avatars" in a["coverUrl"] and s.get("coverUrl"):
+                    a["coverUrl"] = s["coverUrl"]
+                    a["genre"] = s.get("genre", a["genre"])
+
+        akey = (s.get("album"), s.get("artist"))
+        if s.get("album") and akey not in seen_albums:
             seen_albums.add(akey)
-            albums.append({"name": s["album"], "artist": s["artist"], "coverUrl": s["coverUrl"], "genre": s["genre"]})
-    return {"songs": songs, "artists": artists[:12], "albums": albums[:12]}
+            albums.append({
+                "name": s["album"],
+                "artist": s["artist"],
+                "coverUrl": s["coverUrl"],
+                "genre": s["genre"],
+            })
+
+    return {"songs": songs, "artists": artists[:24], "albums": albums[:24]}
 
 
 @api_router.get("/music/genre/{genre}")
@@ -391,8 +437,8 @@ async def add_song_to_playlist(pid: str, song: Song, user=Depends(get_current_us
         raise HTTPException(status_code=404, detail="Playlist not found")
     if any(s["id"] == song.id for s in doc["songs"]):
         return doc
-    await db.playlists.update_one({"id": pid}, {"$push": {"songs": song.model_dump()}})
-    return await db.playlists.find_one({"id": pid}, {"_id": 0})
+    await db.playlists.update_one({"id": pid, "user_id": user["user_id"]}, {"$push": {"songs": song.model_dump()}})
+    return await db.playlists.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
 
 
 @api_router.delete("/playlists/{pid}/songs/{song_id}")
@@ -401,8 +447,8 @@ async def remove_song_from_playlist(pid: str, song_id: str, user=Depends(get_cur
     if not doc:
         raise HTTPException(status_code=404, detail="Playlist not found")
     songs = [s for s in doc["songs"] if s["id"] != song_id]
-    await db.playlists.update_one({"id": pid}, {"$set": {"songs": songs}})
-    return await db.playlists.find_one({"id": pid}, {"_id": 0})
+    await db.playlists.update_one({"id": pid, "user_id": user["user_id"]}, {"$set": {"songs": songs}})
+    return await db.playlists.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
 
 
 @api_router.put("/playlists/{pid}/reorder")
@@ -412,8 +458,8 @@ async def reorder_playlist(pid: str, body: ReorderBody, user=Depends(get_current
         raise HTTPException(status_code=404, detail="Playlist not found")
     lookup = {s["id"]: s for s in doc["songs"]}
     songs = [lookup[i] for i in body.order if i in lookup]
-    await db.playlists.update_one({"id": pid}, {"$set": {"songs": songs}})
-    return await db.playlists.find_one({"id": pid}, {"_id": 0})
+    await db.playlists.update_one({"id": pid, "user_id": user["user_id"]}, {"$set": {"songs": songs}})
+    return await db.playlists.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
 
 
 # ---------------- History ----------------
@@ -570,34 +616,42 @@ _yt_cache = {}
 
 @api_router.get("/music/youtube")
 async def resolve_youtube(title: str = Query(...), artist: str = Query(...)):
-    key = f"{artist}|{title}".lower()
+    key = f"{artist}|{title}".lower().strip()
     if key in _yt_cache:
         return {"ids": _yt_cache[key]}
-    query = f"{artist} {title} audio"
-    try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as ac:
-            r = await ac.get(
-                "https://www.youtube.com/results",
-                params={"search_query": query, "hl": "en", "gl": "US"},
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
-                    "Accept-Language": "en-US",
-                },
-                cookies={"CONSENT": "YES+1"},
-            )
-        import re
-        found = re.findall(r'"videoId":"([0-9A-Za-z_-]{11})"', r.text)
-        ids = []
-        for i in found:
-            if i not in ids:
-                ids.append(i)
-            if len(ids) >= 5:
-                break
-        _yt_cache[key] = ids
-        return {"ids": ids}
-    except Exception as e:
-        logger.warning(f"YouTube resolve failed: {e}")
-        return {"ids": []}
+    
+    queries = [
+        f"{artist} - {title} Official Audio",
+        f"{artist} {title} Topic",
+        f"{artist} {title}"
+    ]
+    
+    ids = []
+    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as ac:
+        for q in queries:
+            try:
+                r = await ac.get(
+                    "https://www.youtube.com/results",
+                    params={"search_query": q, "sp": "EgIQAQ%253D%253D", "hl": "en", "gl": "US"},
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                    cookies={"CONSENT": "YES+1"},
+                )
+                import re
+                found = re.findall(r'"videoId":"([0-9A-Za-z_-]{11})"', r.text)
+                for vid in found:
+                    if vid not in ids and not vid.startswith("shorts"):
+                        ids.append(vid)
+                if ids:
+                    break
+            except Exception:
+                continue
+
+    if ids:
+        _yt_cache[key] = ids[:5]
+    return {"ids": ids[:5]}
 
 
 import re as regex_module
@@ -606,16 +660,24 @@ import re as regex_module
 _lyrics_cache = {}
 
 async def parse_synced_lyrics(synced_raw: str) -> List[dict]:
-    """Parse LRC format synced lyrics into structured data."""
+    """Parse LRC format synced lyrics into structured data, filtering out junk markers."""
     synced = []
+    # Patterns for junk like '...', '♪♪♪', '[instrumental]', etc.
+    junk_pattern = regex_module.compile(r"^(\.{2,}|\u266a+|\u266b+|intro|outro|instrumental|solo|\(.*?\)|\[.*?\])$", regex_module.IGNORECASE)
+    
     for line in synced_raw.split("\n"):
         # Match [MM:SS.MS] or [MM:SS] format
         m = regex_module.match(r"\[(\d+):(\d+)(?:\.(\d+))?\]\s*(.*)", line.strip())
         if m:
             mins, secs, frac, text = m.groups()
             t = int(mins) * 60 + int(secs) + (int(frac) / 100 if frac else 0)
-            if text.strip():
-                synced.append({"t": round(t, 2), "text": text.strip()})
+            cleaned = text.strip()
+            # Skip empty lines or pure noise/dots lines
+            if cleaned and not junk_pattern.match(cleaned):
+                # Clean stray dots at end if any (e.g. 'Intro...')
+                cleaned = regex_module.sub(r"\.{2,}$", "", cleaned).strip()
+                if cleaned:
+                    synced.append({"t": round(t, 2), "text": cleaned})
     return synced
 
 async def fetch_from_lrclib(title: str, artist: str, duration: int = 0) -> Optional[dict]:
@@ -767,6 +829,126 @@ async def clear_lyrics_cache(user=Depends(get_current_user)):
     logger.info(f"Lyrics cache cleared by {user['user_id']} (cleared {old_size} entries)")
     return {"cleared": old_size}
 
+
+TRANSLATIONS = {
+    "en": {
+        "nav_home": "Home", "nav_search": "Search", "nav_library": "Library",
+        "library_recently_played": "Recently Played", "library_favorites": "Favorites", "library_playlists": "Playlists", "library_uploads": "Uploads",
+        "library_songs": "Songs", "library_albums": "Albums", "library_artists": "Artists", "library_new_playlist": "New Playlist", "library_upload": "Upload",
+        "library_empty": "Your library is empty", "library_empty_desc": "Save songs, albums, and playlists to build your collection.",
+        "settings_title": "Settings", "settings_appearance": "Appearance", "settings_playback": "Playback",
+        "settings_account": "Account", "settings_privacy": "Privacy", "settings_application": "Application",
+        "theme_label": "Theme", "theme_light": "Light", "theme_dark": "Dark", "theme_system": "System",
+        "autoplay_title": "Autoplay", "autoplay_desc": "Automatically play the next song when the current one ends",
+        "crossfade_title": "Crossfade", "crossfade_desc": "Smoothly blend between songs",
+        "quality_title": "Audio Quality", "quality_desc": "Higher quality uses more data",
+        "profile_settings": "Profile Settings", "profile_settings_desc": "Edit your name, bio and avatar",
+        "sign_out": "Sign Out", "sign_out_desc": "Sign out of your account on this device",
+        "sign_in": "Sign In",
+        "history_title": "Save Listening History", "history_desc": "Keep a record of songs you play",
+        "recommendations_title": "Personalized Recommendations", "recommendations_desc": "Use your activity to tailor suggestions",
+        "notifications_title": "Notifications", "notifications_desc": "New releases and recommendations",
+        "language_title": "Language", "help_title": "Help", "help_desc": "Get answers to common questions",
+        "feedback_title": "Send Feedback", "feedback_desc": "Tell us what you think",
+        "about_title": "About", "about_desc": "AuraVibe v1.0 — Music that moves with you",
+        "browse_categories": "Browse Categories", "recently_searched": "Recently Searched", "clear": "Clear",
+        "select_a_song": "Select a song", "now_playing": "Now Playing", "lyrics": "Lyrics", "queue": "Queue",
+        "welcome": "Welcome", "good_morning": "Good morning", "good_afternoon": "Good afternoon", "good_evening": "Good evening",
+        "jump_back_in": "Jump Back In", "featured_mix": "Featured Mix", "play_all": "Play All", "shuffle": "Shuffle"
+    },
+    "fil": {
+        "nav_home": "Tahanan", "nav_search": "Maghanap", "nav_library": "Koleksyon",
+        "library_recently_played": "Kamakailang Pinatugtog", "library_favorites": "Mga Paborito", "library_playlists": "Mga Playlist", "library_uploads": "Mga Na-upload",
+        "library_songs": "Mga Kanta", "library_albums": "Mga Album", "library_artists": "Mga Artista", "library_new_playlist": "Bagong Playlist", "library_upload": "Mag-upload",
+        "library_empty": "Walang laman ang iyong koleksyon", "library_empty_desc": "Mag-save ng mga kanta, album, at playlist para mapalago ang iyong koleksyon.",
+        "settings_title": "Mga Setting", "settings_appearance": "Hitsura", "settings_playback": "Pagpapatugtog",
+        "settings_account": "Account", "settings_privacy": "Pribasiya", "settings_application": "Aplikasyon",
+        "theme_label": "Tema", "theme_light": "Maliwanag", "theme_dark": "Madilim", "theme_system": "Sistema",
+        "autoplay_title": "Awtomatikong Pagpapatugtog", "autoplay_desc": "Awtomatikong patugtugin ang susunod na kanta kapag natapos ang kasalukuyan",
+        "crossfade_title": "Crossfade", "crossfade_desc": "Swabeng pagsasama ng mga kanta",
+        "quality_title": "Kalidad ng Audio", "quality_desc": "Ang mas mataas na kalidad ay gumagamit ng mas maraming data",
+        "profile_settings": "Mga Setting ng Profile", "profile_settings_desc": "I-edit ang iyong pangalan, bio, at avatar",
+        "sign_out": "Mag-sign Out", "sign_out_desc": "Mag-sign out sa iyong account sa device na ito",
+        "sign_in": "Mag-sign In",
+        "history_title": "I-save ang Kasaysayan ng Pakikinig", "history_desc": "Magtago ng talaan ng mga kantang pinatugtog mo",
+        "recommendations_title": "Personaladong Rekomendasyon", "recommendations_desc": "Gamitin ang iyong aktibidad para sa mga suhestiyon",
+        "notifications_title": "Mga Abiso", "notifications_desc": "Mga bagong kanta at rekomendasyon",
+        "language_title": "Wika", "help_title": "Tulong", "help_desc": "Kumuha ng mga sagot sa karaniwang katanungan",
+        "feedback_title": "Magpadala ng Feedback", "feedback_desc": "Sabihin sa amin ang iyong saloobin",
+        "about_title": "Tungkol sa App", "about_desc": "AuraVibe v1.0 — Musika na kasabay ng iyong bawat galaw",
+        "browse_categories": "Mag-browse ng Kategorya", "recently_searched": "Kamakailang Hinanap", "clear": "Burahin",
+        "select_a_song": "Pumili ng kanta", "now_playing": "Kasalukuyang Tumutugtog", "lyrics": "Liriko", "queue": "Pila ng Kanta",
+        "welcome": "Maligayang Pagdating", "good_morning": "Magandang umaga", "good_afternoon": "Magandang hapon", "good_evening": "Magandang gabi",
+        "jump_back_in": "Pakinggan Muli", "featured_mix": "Tampok na Mix", "play_all": "Patugtugin Lahat", "shuffle": "Balasahin"
+    },
+    "es": {
+        "nav_home": "Inicio", "nav_search": "Buscar", "nav_library": "Biblioteca",
+        "library_recently_played": "Escuchado recientemente", "library_favorites": "Favoritos", "library_playlists": "Listas de reproducción", "library_uploads": "Subidas",
+        "library_songs": "Canciones", "library_albums": "Álbumes", "library_artists": "Artistas", "library_new_playlist": "Nueva lista", "library_upload": "Subir",
+        "library_empty": "Tu biblioteca está vacía", "library_empty_desc": "Guarda canciones, álbumes y listas para armar tu colección.",
+        "settings_title": "Ajustes", "settings_appearance": "Apariencia", "settings_playback": "Reproducción",
+        "settings_account": "Cuenta", "settings_privacy": "Privacidad", "settings_application": "Aplicación",
+        "theme_label": "Tema", "theme_light": "Claro", "theme_dark": "Oscuro", "theme_system": "Sistema",
+        "autoplay_title": "Reproducción automática", "autoplay_desc": "Reproduce la siguiente canción automáticamente al terminar",
+        "crossfade_title": "Fundido cruzado", "crossfade_desc": "Transición suave entre canciones",
+        "quality_title": "Calidad de audio", "quality_desc": "Mayor calidad consume más datos",
+        "profile_settings": "Ajustes de perfil", "profile_settings_desc": "Edita tu nombre, biografía y avatar",
+        "sign_out": "Cerrar sesión", "sign_out_desc": "Cerrar sesión en este dispositivo",
+        "sign_in": "Iniciar sesión",
+        "history_title": "Guardar historial", "history_desc": "Guarda un registro de lo que escuchas",
+        "recommendations_title": "Recomendaciones personalizadas", "recommendations_desc": "Usa tu actividad para personalizar sugerencias",
+        "notifications_title": "Notificaciones", "notifications_desc": "Nuevos lanzamientos y recomendaciones",
+        "language_title": "Idioma", "help_title": "Ayuda", "help_desc": "Respuestas a preguntas comunes",
+        "feedback_title": "Enviar comentarios", "feedback_desc": "Dinos qué opinas",
+        "about_title": "Acerca de", "about_desc": "AuraVibe v1.0 — Música que vibra contigo",
+        "browse_categories": "Explorar categorías", "recently_searched": "Búsquedas recientes", "clear": "Borrar",
+        "select_a_song": "Selecciona una canción", "now_playing": "Reproduciendo ahora", "lyrics": "Letras", "queue": "Cola",
+        "welcome": "Bienvenido", "good_morning": "Buenos días", "good_afternoon": "Buenas tardes", "good_evening": "Buenas noches",
+        "jump_back_in": "Volver a escuchar", "featured_mix": "Mix destacado", "play_all": "Reproducir todo", "shuffle": "Aleatorio"
+    },
+    "fr": {
+        "nav_home": "Accueil", "nav_search": "Rechercher", "nav_library": "Bibliothèque",
+        "library_recently_played": "Écoutés récemment", "library_favorites": "Favoris", "library_playlists": "Playlists", "library_uploads": "Téléversements",
+        "library_songs": "Titres", "library_albums": "Albums", "library_artists": "Artistes", "library_new_playlist": "Nouvelle playlist", "library_upload": "Importer",
+        "library_empty": "Votre bibliothèque est vide", "library_empty_desc": "Enregistrez des titres, albums et playlists pour enrichir votre collection.",
+        "settings_title": "Paramètres", "settings_appearance": "Apparence", "settings_playback": "Lecture",
+        "settings_account": "Compte", "settings_privacy": "Confidentialité", "settings_application": "Application",
+        "theme_label": "Thème", "theme_light": "Clair", "theme_dark": "Sombre", "theme_system": "Système",
+        "autoplay_title": "Lecture automatique", "autoplay_desc": "Lire automatiquement le morceau suivant à la fin",
+        "crossfade_title": "Fondu enchaîné", "crossfade_desc": "Transition fluide entre les morceaux",
+        "quality_title": "Qualité audio", "quality_desc": "Une qualité supérieure consomme plus de données",
+        "profile_settings": "Paramètres du profil", "profile_settings_desc": "Modifier votre nom, bio et avatar",
+        "sign_out": "Déconnexion", "sign_out_desc": "Déconnecter votre compte de cet appareil",
+        "sign_in": "Se connecter",
+        "history_title": "Enregistrer l'historique", "history_desc": "Conserver l'historique des morceaux écoutés",
+        "recommendations_title": "Recommandations personnalisées", "recommendations_desc": "Personnaliser les suggestions selon votre activité",
+        "notifications_title": "Notifications", "notifications_desc": "Nouveautés et recommandations",
+        "language_title": "Langue", "help_title": "Aide", "help_desc": "Réponses aux questions fréquentes",
+        "feedback_title": "Envoyer des commentaires", "feedback_desc": "Donnez-nous votre avis",
+        "about_title": "À propos", "about_desc": "AuraVibe v1.0 — La musique qui vous accompagne",
+        "browse_categories": "Parcourir les catégories", "recently_searched": "Recherches récentes", "clear": "Effacer",
+        "select_a_song": "Sélectionnez un morceau", "now_playing": "En cours de lecture", "lyrics": "Paroles", "queue": "File d'attente",
+        "welcome": "Bienvenue", "good_morning": "Bonjour", "good_afternoon": "Bon après-midi", "good_evening": "Bonsoir",
+        "jump_back_in": "Réécouter", "featured_mix": "Mix à la une", "play_all": "Tout lire", "shuffle": "Aléatoire"
+    }
+}
+
+@api_router.get("/translations")
+async def get_translations(lang: str = Query("en")):
+    lang_code = lang.lower()
+    return {
+        "lang": lang_code if lang_code in TRANSLATIONS else "en",
+        "translations": TRANSLATIONS.get(lang_code, TRANSLATIONS["en"])
+    }
+
+@api_router.get("/languages")
+async def get_available_languages():
+    return [
+        {"code": "en", "name": "English", "native": "English"},
+        {"code": "fil", "name": "Filipino", "native": "Filipino"},
+        {"code": "es", "name": "Spanish", "native": "Español"},
+        {"code": "fr", "name": "French", "native": "Français"}
+    ]
 
 @api_router.get("/")
 async def root():

@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { SongList } from "@/components/SongList";
 import { PlaylistCard } from "@/components/cards/PlaylistCard";
 import { AlbumCard } from "@/components/cards/AlbumCard";
@@ -12,23 +13,24 @@ import { Button } from "@/components/ui/button";
 import { Plus, Upload, Play, Shuffle, Trash2, Music2 } from "lucide-react";
 import { resolveUrl } from "@/lib/api";
 
-const TABS = [
-  { id: "recent", label: "Recently Played" },
-  { id: "songs", label: "Songs" },
-  { id: "albums", label: "Albums" },
-  { id: "artists", label: "Artists" },
-  { id: "playlists", label: "Playlists" },
-  { id: "favorites", label: "Favorites" },
-];
-
 export default function Library() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "recent";
   const { favorites, playlists, uploads, history, deleteUpload, toggleFavorite } = useData();
   const { playCollection } = usePlayer();
   const { openCreatePlaylist, openUpload } = useUI();
+  const { t } = useLanguage();
   const [sort, setSort] = useState("added");
   const navigate = useNavigate();
+
+  const TABS = [
+    { id: "recent", label: t("library_recently_played", "Recently Played") },
+    { id: "songs", label: t("library_songs", "Songs") },
+    { id: "albums", label: t("library_albums", "Albums") },
+    { id: "artists", label: t("library_artists", "Artists") },
+    { id: "playlists", label: t("library_playlists", "Playlists") },
+    { id: "favorites", label: t("library_favorites", "Favorites") },
+  ];
 
   useEffect(() => { setSort("added"); }, [tab]);
 
@@ -73,11 +75,18 @@ export default function Library() {
 
   return (
     <div data-testid="library-page" className="w-full">
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">Your Library</h1>
-        <div className="flex gap-2">
-          <Button onClick={openUpload} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-upload"><Upload size={16} /> Upload</Button>
-          <Button onClick={openCreatePlaylist} className="rounded-full gap-2 bg-primary hover:bg-primary/90" data-testid="library-create-playlist"><Plus size={16} /> New Playlist</Button>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div>
+          <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">{t("nav_library", "Library")}</h1>
+          <p className="text-muted-foreground mt-1 text-sm">{librarySongs.length} songs • {playlists.length} playlists</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button onClick={openUpload} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-upload-btn">
+            <Upload size={16} /> {t("library_upload", "Upload")}
+          </Button>
+          <Button onClick={openCreatePlaylist} className="rounded-full gap-2" data-testid="library-new-playlist-btn">
+            <Plus size={16} /> {t("library_new_playlist", "New Playlist")}
+          </Button>
         </div>
       </div>
 

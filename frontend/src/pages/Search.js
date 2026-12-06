@@ -2,6 +2,8 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { usePlayer } from "@/context/PlayerContext";
+import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { AlbumCard } from "@/components/cards/AlbumCard";
 import { ArtistCard } from "@/components/cards/ArtistCard";
 import { SongList } from "@/components/SongList";
@@ -32,19 +34,57 @@ const CATEGORIES = [
   { name: "Apple Music Live", image: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=900&q=80" },
   { name: "Love", image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80" },
   { name: "Party", image: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=900&q=80" },
+  { name: "Chill & Acoustic", image: "https://images.unsplash.com/photo-1510915361894-db8b60106cb1?auto=format&fit=crop&w=900&q=80" },
+  { name: "EDM & Dance", image: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=900&q=80" },
+  { name: "K-Pop", image: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=900&q=80" },
+  { name: "Indie Hits", image: "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?auto=format&fit=crop&w=900&q=80" },
+  { name: "Jazz & Blues", image: "https://images.unsplash.com/photo-1511192336575-5a79af67a629?auto=format&fit=crop&w=900&q=80" },
+  { name: "Workout & Energy", image: "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=900&q=80" },
 ];
 
-const loadHistory = () => { try { return JSON.parse(localStorage.getItem("av_search_history") || "[]"); } catch { return []; } };
+const loadCachedCategoryImages = () => {
+  try {
+    return JSON.parse(localStorage.getItem("av_category_images") || "{}");
+  } catch {
+    return {};
+  }
+};
+
+let memoryCategoryCache = loadCachedCategoryImages();
 
 export default function Search() {
+  const { user } = useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
-  const [recent, setRecent] = useState(loadHistory);
+  
+  const getHistoryKey = useCallback(() => {
+    return user?.user_id ? `av_search_history_${user.user_id}` : "av_search_history_guest";
+  }, [user]);
+
+  const [recent, setRecent] = useState(() => {
+    try {
+      const key = user?.user_id ? `av_search_history_${user.user_id}` : "av_search_history_guest";
+      return JSON.parse(localStorage.getItem(key) || "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const key = user?.user_id ? `av_search_history_${user.user_id}` : "av_search_history_guest";
+      setRecent(JSON.parse(localStorage.getItem(key) || "[]"));
+    } catch {
+      setRecent([]);
+    }
+  }, [user]);
+
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [categoryImages, setCategoryImages] = useState({});
+  const [categoryImages, setCategoryImages] = useState(memoryCategoryCache);
   const { playCollection } = usePlayer();
+  const { t } = useLanguage();
   const debounceRef = useRef(null);
   const inputRef = useRef(null);
   const [urlParams] = useSearchParams();
@@ -54,11 +94,20 @@ export default function Search() {
     if (q) setQuery(q);
   }, [urlParams]);
 
-  // Load album art from first song in each category
+  // Load and cache album art for each category
   useEffect(() => {
+    // If all categories already cached in memory, no need to re-fetch
+    const hasAllCategories = CATEGORIES.every((c) => memoryCategoryCache[c.name]);
+    if (hasAllCategories) {
+      setCategoryImages(memoryCategoryCache);
+      return;
+    }
+
     const loadCategoryImages = async () => {
-      const images = {};
-      const promises = CATEGORIES.map(async (category) => {
+      const images = { ...memoryCategoryCache };
+      const missingCategories = CATEGORIES.filter((c) => !images[c.name]);
+
+      const promises = missingCategories.map(async (category) => {
         try {
           const res = await api.get("/music/search", { params: { q: category.name } });
           if (res.data.songs && res.data.songs.length > 0) {
@@ -71,54 +120,76 @@ export default function Search() {
           images[category.name] = category.image;
         }
       });
+
       await Promise.all(promises);
+      memoryCategoryCache = images;
+      try {
+        localStorage.setItem("av_category_images", JSON.stringify(images));
+      } catch (e) {}
       setCategoryImages(images);
     };
+
     loadCategoryImages();
   }, []);
 
-  const saveRecent = useCallback((term) => {
+  const saveRecent = useCallback((term, image = null) => {
+    if (!term || !term.trim()) return;
     setRecent((prev) => {
-      const next = [term, ...prev.filter((t) => t.toLowerCase() !== term.toLowerCase())].slice(0, 8);
-      localStorage.setItem("av_search_history", JSON.stringify(next));
+      const termStr = typeof term === "string" ? term.trim() : term.term?.trim();
+      if (!termStr || termStr.length < 2) return prev;
+      const existing = prev.find((item) => (typeof item === "string" ? item : item.term).toLowerCase() === termStr.toLowerCase());
+      const resolvedImg = image || (typeof term === "object" ? term.image : null) || (existing && typeof existing === "object" ? existing.image : null);
+      
+      const newItem = { term: termStr, image: resolvedImg };
+      const next = [newItem, ...prev.filter((item) => (typeof item === "string" ? item : item.term).toLowerCase() !== termStr.toLowerCase())].slice(0, 8);
+      try { localStorage.setItem(getHistoryKey(), JSON.stringify(next)); } catch {}
       return next;
     });
-  }, []);
+  }, [getHistoryKey]);
 
   const runSearch = useCallback(async (term) => {
-    if (!term.trim()) { setResults(null); setSearched(false); return; }
-    setLoading(true); setSearched(true);
+    if (!term.trim()) { setResults(null); setSearched(false); setLoading(false); return; }
+    setLoading(true);
+    setSearched(true);
     try {
       const res = await api.get("/music/search", { params: { q: term } });
       setResults(res.data);
-    } catch { setResults({ songs: [], artists: [], albums: [] }); }
-    finally { setLoading(false); }
+    } catch { 
+      setResults({ songs: [], artists: [], albums: [] }); 
+    } finally { 
+      setLoading(false); 
+    }
   }, []);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (!query.trim()) { setResults(null); setSearched(false); return; }
-    debounceRef.current = setTimeout(() => runSearch(query), 400);
+    debounceRef.current = setTimeout(() => runSearch(query), 350);
     return () => clearTimeout(debounceRef.current);
   }, [query, runSearch]);
 
-  const submit = (term) => {
-    setQuery(term);
-    saveRecent(term);
-    runSearch(term);
+  const submit = (term, image = null) => {
+    const termStr = typeof term === "string" ? term : term.term;
+    setQuery(termStr);
+    saveRecent(termStr, image || (typeof term === "object" ? term.image : null));
+    runSearch(termStr);
     inputRef.current?.blur();
   };
 
-  const clearRecent = () => { setRecent([]); localStorage.removeItem("av_search_history"); };
-  const removeRecent = (term) => {
+  const clearRecent = () => { 
+    setRecent([]); 
+    try { localStorage.removeItem(getHistoryKey()); } catch {}
+  };
+  const removeRecent = (termToRemove) => {
+    const termStr = typeof termToRemove === "string" ? termToRemove : termToRemove.term;
     setRecent((prev) => {
-      const next = prev.filter((t) => t !== term);
-      localStorage.setItem("av_search_history", JSON.stringify(next));
+      const next = prev.filter((item) => (typeof item === "string" ? item : item.term).toLowerCase() !== termStr.toLowerCase());
+      try { localStorage.setItem(getHistoryKey(), JSON.stringify(next)); } catch {}
       return next;
     });
   };
 
-  const hasResults = results && (results.songs.length || results.artists.length);
+  const hasResults = results && (results.songs?.length > 0 || results.artists?.length > 0);
 
   return (
     <div data-testid="search-page" className="w-full">
@@ -153,24 +224,31 @@ export default function Search() {
           {recent.length > 0 && (
             <div className="mb-10">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em]">Recently Searched</h2>
-                <button onClick={clearRecent} data-testid="search-clear-history" className="text-sm font-medium text-[#ff4d5f] hover:text-[#ff2d4a] transition-colors">Clear</button>
+                <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em]">{t("recently_searched", "Recently Searched")}</h2>
+                <button onClick={clearRecent} data-testid="search-clear-history" className="text-sm font-medium text-[#ff4d5f] hover:text-[#ff2d4a] transition-colors">{t("clear", "Clear")}</button>
               </div>
-              <div className="flex flex-wrap gap-3">
-                {recent.slice(0, 3).map((term, index) => (
-                  <div key={term} className="group flex items-center gap-3 bg-[#111111] text-white rounded-xl pl-2 pr-2 py-1.5 min-w-[200px] shadow-sm border border-white/10" data-testid={`recent-search-${term}`}>
-                    <img src={RECENT_SEARCH_ARTS[index % RECENT_SEARCH_ARTS.length]} alt={term} className="h-10 w-10 rounded-lg object-cover" />
-                    <button onClick={() => submit(term)} className="flex items-center justify-between gap-3 flex-1 text-left">
-                      <span className="text-xs font-medium truncate">{term}</span>
-                    </button>
-                    <button onClick={() => removeRecent(term)} className="text-white/70 hover:text-white" aria-label="Remove"><X size={12} /></button>
-                  </div>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {recent.map((item, index) => {
+                  const term = typeof item === "string" ? item : item.term;
+                  const image = (typeof item === "object" && item.image) 
+                    ? item.image 
+                    : (categoryImages[term] || RECENT_SEARCH_ARTS[index % RECENT_SEARCH_ARTS.length]);
+
+                  return (
+                    <div key={term} className="group flex items-center gap-2 bg-secondary/80 hover:bg-secondary text-foreground rounded-lg p-1 pr-2 shadow-sm border border-border/50 transition-colors" data-testid={`recent-search-${term}`}>
+                      <img src={image} alt={term} className="h-7 w-7 rounded object-cover bg-muted shrink-0" />
+                      <button onClick={() => submit(item, image)} className="flex items-center justify-between gap-1.5 max-w-[130px] md:max-w-[150px] text-left">
+                        <span className="text-xs font-medium truncate">{term}</span>
+                      </button>
+                      <button onClick={() => removeRecent(item)} className="text-muted-foreground hover:text-foreground transition-colors ml-0.5" aria-label="Remove"><X size={11} /></button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em] mb-5">Browse Categories</h2>
+          <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em] mb-5">{t("browse_categories", "Browse Categories")}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 md:gap-4 w-full">
             {CATEGORIES.map((c) => (
               <button key={c.name} onClick={() => submit(c.name)} data-testid={`category-${c.name.toLowerCase()}`}
@@ -186,9 +264,11 @@ export default function Search() {
         </div>
       )}
 
-      {/* Loading */}
-      {searched && loading && (
-        <div className="flex items-center justify-center py-24" data-testid="search-loading"><Loader2 className="animate-spin text-primary" size={30} /></div>
+      {/* Loading state only when no previous results exist */}
+      {searched && loading && !results && (
+        <div className="flex items-center justify-center py-24" data-testid="search-loading">
+          <Loader2 className="animate-spin text-primary" size={30} />
+        </div>
       )}
 
       {/* No results */}
@@ -201,17 +281,21 @@ export default function Search() {
       )}
 
       {/* Results */}
-      {searched && !loading && hasResults && (
-        <div className="animate-fade-in space-y-10">
-          {results.artists.length > 0 && (
+      {searched && hasResults && (
+        <div className={`space-y-10 transition-opacity duration-200 ${loading ? "opacity-60" : "opacity-100"}`}>
+          {results.artists?.length > 0 && (
             <Rail title="Artists" testid="search-artists">
               {results.artists.map((a, i) => (
-                <ArtistCard key={a.name} artist={a} testid={`search-artist-${i}`}
-                  onClick={() => submit(a.name)} />
+                <ArtistCard
+                  key={a.name}
+                  artist={a}
+                  testid={`search-artist-${i}`}
+                  onClick={() => submit(a.name, a.picture)}
+                />
               ))}
             </Rail>
           )}
-          {results.songs.length > 0 && (
+          {results.songs?.length > 0 && (
             <section>
               <h2 className="font-display text-xl font-bold mb-4">Songs</h2>
               <SongList songs={results.songs} testid="search-songs" />

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { api, resolveUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { toast } from "sonner";
 
@@ -20,6 +21,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 export function PlayerProvider({ children }) {
   const { user } = useAuth();
   const { promptSignIn } = useUI();
+  const { addHistoryEntry } = useData();
 
   const audioRef = useRef(null);
   if (!audioRef.current && typeof Audio !== "undefined") audioRef.current = new Audio();
@@ -50,7 +52,21 @@ export function PlayerProvider({ children }) {
   const volumeRef = useRef(volume); volumeRef.current = volume;
   const mutedRef = useRef(muted); mutedRef.current = muted;
 
-  const recordHistory = useCallback((song) => { api.post("/history", song).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!user) {
+      setIsPlaying(false);
+      try { audioRef.current && audioRef.current.pause(); } catch {}
+      try { ytRef.current && ytRef.current.stopVideo(); } catch {}
+      setQueue([]);
+      setCurrentIndex(-1);
+    }
+  }, [user]);
+
+  const recordHistory = useCallback((song) => {
+    if (!song) return;
+    if (addHistoryEntry) addHistoryEntry(song);
+    api.post("/history", song).catch(() => {});
+  }, [addHistoryEntry]);
   const loadAndPlayRef = useRef(null);
 
   const hasYtPlayer = useCallback(() => {
@@ -78,12 +94,12 @@ export function PlayerProvider({ children }) {
     if (!host) {
       host = document.createElement("div");
       host.id = "yt-player";
-      host.style.cssText = "position:fixed;width:1px;height:1px;bottom:0;left:0;opacity:0;pointer-events:none;";
+      host.style.cssText = "position:fixed;bottom:0;right:0;width:200px;height:200px;opacity:0.01;pointer-events:none;z-index:-1;";
       document.body.appendChild(host);
     }
     ytRef.current = new window.YT.Player("yt-player", {
-      height: "1", width: "1",
-      playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1 },
+      height: "200", width: "200",
+      playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, enablejsapi: 1, origin: window.location.origin },
       events: {
         onReady: () => {
           ytReadyRef.current = true;
@@ -101,7 +117,7 @@ export function PlayerProvider({ children }) {
         onError: () => {
           if (!hasYtPlayer()) return;
           const c = candidatesRef.current;
-          if (c.idx < c.ids.length - 1) {
+          if (c && c.ids && c.idx < c.ids.length - 1) {
             c.idx += 1;
             try { ytRef.current.loadVideoById(c.ids[c.idx]); } catch { /* noop */ }
           } else {
@@ -161,25 +177,39 @@ export function PlayerProvider({ children }) {
   const playViaYT = useCallback(async (song) => {
     setError(false); setLoading(true); setProgress(0); setDuration(0);
     try { audioRef.current && audioRef.current.pause(); } catch { /* noop */ }
+    
     const ids = await fetchYtIds(song);
-    if (!ids.length) {
+    if (!ids || !ids.length) {
       if (song.audioUrl) { playViaAudio(song); return; }
       handleTrackFailure(song, null);
       return;
     }
     engineRef.current = "yt";
     candidatesRef.current = { ids, idx: 0 };
-    if (!ytReadyRef.current || !hasYtPlayer()) { pendingRef.current = song; return; }
+    if (!ytReadyRef.current || !hasYtPlayer()) {
+      pendingRef.current = song;
+      return;
+    }
     try {
       ytRef.current.setVolume((mutedRef.current ? 0 : volumeRef.current) * 100);
-      ytRef.current.loadVideoById(ids[0]);
+      ytRef.current.loadVideoById(ids[0], 0);
     } catch {
-      if (song.audioUrl) { playViaAudio(song); }
-      else { handleTrackFailure(song, null); }
+      if (ids.length > 1) {
+        candidatesRef.current.idx = 1;
+        try { ytRef.current.loadVideoById(ids[1], 0); } catch {}
+      } else if (song.audioUrl) {
+        playViaAudio(song);
+      } else {
+        handleTrackFailure(song, null);
+      }
     }
   }, [fetchYtIds, handleTrackFailure, hasYtPlayer, playViaAudio]);
 
   const loadAndPlay = useCallback((song) => {
+    if (!user) {
+      promptSignIn();
+      return;
+    }
     if (!song) return;
     const playableSource = getPlayableTrackSource(song);
     if (!playableSource) {
@@ -187,10 +217,16 @@ export function PlayerProvider({ children }) {
       return;
     }
     setError(false); setLoading(true); setProgress(0);
-    recordHistory(song);
     if (song.source === "upload") { setDuration(0); playViaAudio(song); }
     else playViaYT(song);
-  }, [handleTrackFailure, playViaAudio, playViaYT, recordHistory]);
+  }, [user, promptSignIn, handleTrackFailure, playViaAudio, playViaYT]);
+
+  // Safely record history in background effect when current song changes
+  useEffect(() => {
+    if (currentSong && user && isPlaying) {
+      recordHistory(currentSong);
+    }
+  }, [currentSong?.id, user, isPlaying, recordHistory]);
 
   useEffect(() => {
     loadAndPlayRef.current = loadAndPlay;
@@ -222,23 +258,34 @@ export function PlayerProvider({ children }) {
   }, [loadAndPlay, user, promptSignIn]);
 
   const togglePlay = useCallback(() => {
+    if (!user) { promptSignIn(); return; }
     if (!currentSong) return;
     if (engineRef.current === "yt") {
       const yt = ytRef.current;
-      if (!yt || typeof yt.getPlayerState !== "function") return;
-      const st = yt.getPlayerState();
-      if (st === 1) yt.pauseVideo(); else yt.playVideo();
+      if (!yt || typeof yt.getPlayerState !== "function" || !ytReadyRef.current) {
+        loadAndPlay(currentSong);
+        return;
+      }
+      try {
+        const st = yt.getPlayerState();
+        if (st === 1) yt.pauseVideo();
+        else if (st === 2) yt.playVideo();
+        else loadAndPlay(currentSong);
+      } catch {
+        loadAndPlay(currentSong);
+      }
     } else {
       const audio = audioRef.current;
-      if (!audio.src) loadAndPlay(currentSong);
+      if (!audio || !audio.src) loadAndPlay(currentSong);
       else if (audio.paused) audio.play().catch(() => setError(true)); else audio.pause();
     }
-  }, [currentSong, loadAndPlay]);
+  }, [user, promptSignIn, currentSong, loadAndPlay]);
 
   const playIndex = useCallback((idx) => {
+    if (!user) { promptSignIn(); return; }
     if (idx < 0 || idx >= queue.length) return;
     setCurrentIndex(idx); loadAndPlay(queue[idx]);
-  }, [queue, loadAndPlay]);
+  }, [user, promptSignIn, queue, loadAndPlay]);
 
   const next = useCallback((auto = false) => {
     setCurrentIndex((idx) => {
@@ -367,7 +414,12 @@ export function PlayerProvider({ children }) {
           if (st === 1) {
             setProgress(ytRef.current.getCurrentTime() || 0);
             const d = ytRef.current.getDuration() || 0;
-            if (d) setDuration(d);
+            const officialDur = currentSongRef.current?.duration || 0;
+            if (officialDur > 0) {
+              setDuration(officialDur);
+            } else if (d > 0) {
+              setDuration(d);
+            }
           }
         } catch { /* noop */ }
       }

@@ -19,18 +19,30 @@ export function DataProvider({ children }) {
   const favoriteIds = useMemo(() => new Set(favorites.map((s) => s.id)), [favorites]);
 
   const refreshAll = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      setFavorites([]);
+      setPlaylists([]);
+      setHistory([]);
+      setUploads([]);
+      setSettings(null);
+      return;
+    }
     try {
       const [f, p, h, u, s] = await Promise.all([
         api.get("/favorites"), api.get("/playlists"), api.get("/history"),
         api.get("/uploads"), api.get("/settings"),
       ]);
-      setFavorites(f.data); setPlaylists(p.data); setHistory(h.data);
-      setUploads(u.data); setSettings(s.data);
+      setFavorites(f.data || []);
+      setPlaylists(p.data || []);
+      setHistory(h.data || []);
+      setUploads(u.data || []);
+      setSettings(s.data || null);
     } catch { /* noop */ }
   }, [user]);
 
-  useEffect(() => { refreshAll(); }, [refreshAll]);
+  useEffect(() => { 
+    refreshAll(); 
+  }, [user, refreshAll]);
 
   const refreshHistory = useCallback(async () => {
     try { const h = await api.get("/history"); setHistory(h.data); } catch { /* noop */ }
@@ -105,6 +117,16 @@ export function DataProvider({ children }) {
     try { await api.put("/settings", updates); } catch { /* noop */ }
   }, []);
 
+  const addHistoryEntry = useCallback((song) => {
+    if (!song) return;
+    const newEntry = {
+      id: "hist_" + (song.id || Date.now()),
+      song,
+      played_at: new Date().toISOString(),
+    };
+    setHistory((prev) => [newEntry, ...prev.filter((h) => h.song?.id !== song.id)]);
+  }, []);
+
   const addUpload = useCallback((song) => {
     setUploads((prev) => [song, ...prev]);
   }, []);
@@ -120,7 +142,7 @@ export function DataProvider({ children }) {
       favorites, playlists, history, uploads, settings,
       isFavorite, toggleFavorite, createPlaylist, updatePlaylist, deletePlaylist,
       addToPlaylist, removeFromPlaylist, reorderPlaylist,
-      clearHistory, removeHistoryEntry, refreshHistory, updateSettings,
+      clearHistory, removeHistoryEntry, refreshHistory, addHistoryEntry, updateSettings,
       addUpload, deleteUpload, refreshAll,
     }}>
       {children}

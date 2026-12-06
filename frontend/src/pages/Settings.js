@@ -3,6 +3,7 @@ import { useTheme } from "next-themes";
 import { useData } from "@/context/DataContext";
 import { useAuth } from "@/context/AuthContext";
 import { useUI } from "@/context/UIContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,31 +26,50 @@ export default function Settings() {
   const { settings, updateSettings } = useData();
   const { logout } = useAuth();
   const { openFeedback } = useUI();
+  const { language, setLanguage, languages, t } = useLanguage();
 
   const s = settings || {};
-  const setTheme2 = (t) => { setTheme(t); updateSettings({ theme: t }); };
+  const setTheme2 = (tTheme) => {
+    setTheme(tTheme);
+    updateSettings({ theme: tTheme });
+  };
+
+  const handleUpdate = (key, val) => {
+    updateSettings({ [key]: val });
+  };
+
+  const handleLanguageChange = (langCode) => {
+    setLanguage(langCode);
+    updateSettings({ language: langCode });
+  };
 
   const themes = [
-    { id: "light", icon: Sun, label: "Light" },
-    { id: "dark", icon: Moon, label: "Dark" },
-    { id: "system", icon: Monitor, label: "System" },
+    { id: "light", icon: Sun, label: t("theme_light", "Light") },
+    { id: "dark", icon: Moon, label: t("theme_dark", "Dark") },
+    { id: "system", icon: Monitor, label: t("theme_system", "System") },
   ];
 
   return (
     <div data-testid="settings-page" className="w-full">
-      <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight mb-8">Settings</h1>
-      <Tabs value={tab} onValueChange={(t) => setParams({ tab: t })}>
+      <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight mb-8">{t("settings_title", "Settings")}</h1>
+      <Tabs value={tab} onValueChange={(tTab) => setParams({ tab: tTab })}>
         <TabsList className="bg-transparent border-b border-border w-full justify-start h-auto p-0 gap-6 rounded-none mb-6 overflow-x-auto scrollbar-hide">
-          {["appearance", "playback", "account", "privacy", "application"].map((t) => (
-            <TabsTrigger key={t} value={t} data-testid={`settings-tab-${t}`}
+          {[
+            { id: "appearance", label: t("settings_appearance", "Appearance") },
+            { id: "playback", label: t("settings_playback", "Playback") },
+            { id: "account", label: t("settings_account", "Account") },
+            { id: "privacy", label: t("settings_privacy", "Privacy") },
+            { id: "application", label: t("settings_application", "Application") },
+          ].map(({ id, label }) => (
+            <TabsTrigger key={id} value={id} data-testid={`settings-tab-${id}`}
               className="bg-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground text-muted-foreground border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 py-3 capitalize font-medium">
-              {t}
+              {label}
             </TabsTrigger>
           ))}
         </TabsList>
 
         <TabsContent value="appearance" data-testid="settings-appearance">
-          <div className="mb-2 font-medium text-sm">Theme</div>
+          <div className="mb-2 font-medium text-sm">{t("theme_label", "Theme")}</div>
           <div className="grid grid-cols-3 gap-3 mb-4">
             {themes.map(({ id, icon: Icon, label }) => (
               <button key={id} onClick={() => setTheme2(id)} data-testid={`theme-${id}`}
@@ -62,62 +82,63 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="playback" data-testid="settings-playback">
-          <Row title="Autoplay" desc="Automatically play the next song when the current one ends">
-            <Switch checked={s.autoplay ?? true} onCheckedChange={(v) => updateSettings({ autoplay: v })} data-testid="setting-autoplay" />
+          <Row title={t("autoplay_title", "Autoplay")} desc={t("autoplay_desc", "Automatically play the next song when the current one ends")}>
+            <Switch checked={s.autoplay ?? true} onCheckedChange={(v) => handleUpdate("autoplay", v)} data-testid="setting-autoplay" />
           </Row>
-          <Row title="Crossfade" desc="Smoothly blend between songs">
-            <Switch checked={s.crossfade ?? false} onCheckedChange={(v) => updateSettings({ crossfade: v })} data-testid="setting-crossfade" />
+          <Row title={t("crossfade_title", "Crossfade")} desc={t("crossfade_desc", "Smoothly blend between songs")}>
+            <Switch checked={s.crossfade ?? false} onCheckedChange={(v) => handleUpdate("crossfade", v)} data-testid="setting-crossfade" />
           </Row>
-          <Row title="Audio Quality" desc="Higher quality uses more data">
-            <Select value={s.audioQuality || "high"} onValueChange={(v) => updateSettings({ audioQuality: v })}>
-              <SelectTrigger className="w-36 rounded-full border-border" data-testid="setting-quality"><SelectValue /></SelectTrigger>
+          <Row title={t("quality_title", "Audio Quality")} desc={t("quality_desc", "Higher quality uses more data")}>
+            <Select value={s.audioQuality || "high"} onValueChange={(v) => handleUpdate("audioQuality", v)}>
+              <SelectTrigger className="w-40 rounded-full border-border" data-testid="setting-quality"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="normal">Normal</SelectItem>
-                <SelectItem value="high">High</SelectItem>
+                <SelectItem value="low">Low (128 kbps)</SelectItem>
+                <SelectItem value="normal">Normal (256 kbps)</SelectItem>
+                <SelectItem value="high">High (Lossless 320 kbps)</SelectItem>
               </SelectContent>
             </Select>
           </Row>
         </TabsContent>
 
         <TabsContent value="account" data-testid="settings-account">
-          <Row title="Profile Settings" desc="Edit your name, bio and avatar">
-            <Button asChild variant="outline" className="rounded-full border-border"><a href="/profile">Open Profile</a></Button>
+          <Row title={t("profile_settings", "Profile Settings")} desc={t("profile_settings_desc", "Edit your name, bio and avatar")}>
+            <Button asChild variant="outline" className="rounded-full border-border"><a href="/profile">{t("profile_settings", "Open Profile")}</a></Button>
           </Row>
-          <Row title="Sign Out" desc="Sign out of your account on this device">
-            <Button onClick={logout} variant="outline" className="rounded-full border-border gap-2 text-destructive hover:text-destructive" data-testid="settings-signout"><LogOut size={16} /> Sign Out</Button>
+          <Row title={t("sign_out", "Sign Out")} desc={t("sign_out_desc", "Sign out of your account on this device")}>
+            <Button onClick={logout} variant="outline" className="rounded-full border-border gap-2 text-destructive hover:text-destructive" data-testid="settings-signout"><LogOut size={16} /> {t("sign_out", "Sign Out")}</Button>
           </Row>
         </TabsContent>
 
         <TabsContent value="privacy" data-testid="settings-privacy">
-          <Row title="Save Listening History" desc="Keep a record of songs you play">
-            <Switch checked={s.saveHistory ?? true} onCheckedChange={(v) => updateSettings({ saveHistory: v })} data-testid="setting-history" />
+          <Row title={t("history_title", "Save Listening History")} desc={t("history_desc", "Keep a record of songs you play")}>
+            <Switch checked={s.saveHistory ?? true} onCheckedChange={(v) => handleUpdate("saveHistory", v)} data-testid="setting-history" />
           </Row>
-          <Row title="Personalized Recommendations" desc="Use your activity to tailor suggestions">
-            <Switch checked={s.personalized ?? true} onCheckedChange={(v) => updateSettings({ personalized: v })} data-testid="setting-personalized" />
+          <Row title={t("recommendations_title", "Personalized Recommendations")} desc={t("recommendations_desc", "Use your activity to tailor suggestions")}>
+            <Switch checked={s.personalized ?? true} onCheckedChange={(v) => handleUpdate("personalized", v)} data-testid="setting-personalized" />
           </Row>
         </TabsContent>
 
         <TabsContent value="application" data-testid="settings-application">
-          <Row title="Notifications" desc="New releases and recommendations">
-            <Switch checked={s.notifications ?? true} onCheckedChange={(v) => updateSettings({ notifications: v })} data-testid="setting-notifications" />
+          <Row title={t("notifications_title", "Notifications")} desc={t("notifications_desc", "New releases and recommendations")}>
+            <Switch checked={s.notifications ?? true} onCheckedChange={(v) => handleUpdate("notifications", v)} data-testid="setting-notifications" />
           </Row>
-          <Row title="Language">
-            <Select value={s.language || "en"} onValueChange={(v) => updateSettings({ language: v })}>
+          <Row title={t("language_title", "Language")}>
+            <Select value={language || "en"} onValueChange={handleLanguageChange}>
               <SelectTrigger className="w-36 rounded-full border-border" data-testid="setting-language"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="en">English</SelectItem>
-                <SelectItem value="fil">Filipino</SelectItem>
-                <SelectItem value="es">Español</SelectItem>
-                <SelectItem value="fr">Français</SelectItem>
+                {languages.map((lang) => (
+                  <SelectItem key={lang.code} value={lang.code}>
+                    {lang.native || lang.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </Row>
-          <Row title="Help" desc="Get answers to common questions"><HelpCircle size={20} className="text-muted-foreground" /></Row>
-          <Row title="Send Feedback" desc="Tell us what you think">
-            <Button onClick={openFeedback} variant="outline" className="rounded-full border-border gap-2" data-testid="settings-feedback"><MessageSquare size={16} /> Feedback</Button>
+          <Row title={t("help_title", "Help")} desc={t("help_desc", "Get answers to common questions")}><HelpCircle size={20} className="text-muted-foreground" /></Row>
+          <Row title={t("feedback_title", "Send Feedback")} desc={t("feedback_desc", "Tell us what you think")}>
+            <Button onClick={openFeedback} variant="outline" className="rounded-full border-border gap-2" data-testid="settings-feedback"><MessageSquare size={16} /> {t("feedback_title", "Feedback")}</Button>
           </Row>
-          <Row title="About" desc="AuraVibe v1.0 — Music that moves with you"><Info size={20} className="text-muted-foreground" /></Row>
+          <Row title={t("about_title", "About")} desc={t("about_desc", "AuraVibe v1.0 — Music that moves with you")}><Info size={20} className="text-muted-foreground" /></Row>
         </TabsContent>
       </Tabs>
     </div>

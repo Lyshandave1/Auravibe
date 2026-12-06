@@ -18,11 +18,15 @@ export function QueuePanel() {
     <Sheet open={queueOpen} onOpenChange={setQueueOpen}>
       <SheetContent side="right" className="w-full sm:max-w-md bg-card border-border p-0 flex flex-col" data-testid="queue-panel">
         <SheetHeader className="px-6 pt-6 pb-3 border-b border-border">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pr-8">
             <SheetTitle className="font-display text-xl">Queue</SheetTitle>
             {queue.length > 0 && (
-              <button onClick={clearQueue} data-testid="queue-clear" className="text-xs text-muted-foreground hover:text-destructive flex items-center gap-1 transition-colors">
-                <Trash2 size={14} /> Clear
+              <button
+                onClick={clearQueue}
+                data-testid="queue-clear"
+                className="text-xs font-medium text-muted-foreground hover:text-destructive flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/40 hover:bg-destructive/10 transition-colors"
+              >
+                <Trash2 size={13} /> Clear
               </button>
             )}
           </div>

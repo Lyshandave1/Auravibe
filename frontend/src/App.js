@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { DataProvider, useData } from "@/context/DataContext";
 import { PlayerProvider, usePlayer } from "@/context/PlayerContext";
 import { UIProvider } from "@/context/UIContext";
+import { LanguageProvider } from "@/context/LanguageContext";
 
 import { AppLayout } from "@/components/AppLayout";
 import Login from "@/pages/Login";
@@ -51,13 +52,14 @@ function Shell() {
   const { loading } = useAuth();
   if (loading) return <LoadingScreen />;
   return (
-    <UIProvider>
-      <DataProvider>
-        <PlayerProvider>
-          <SettingsSync />
-          <Routes>
-            <Route element={<AppLayout />}>
-              <Route path="/" element={<Home />} />
+    <LanguageProvider>
+      <UIProvider>
+        <DataProvider>
+          <PlayerProvider>
+            <SettingsSync />
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<Home />} />
               <Route path="/search" element={<Search />} />
               <Route path="/library" element={<RequireAuth><Library /></RequireAuth>} />
               <Route path="/playlist/:id" element={<RequireAuth><PlaylistView /></RequireAuth>} />
@@ -70,6 +72,7 @@ function Shell() {
         </PlayerProvider>
       </DataProvider>
     </UIProvider>
+  </LanguageProvider>
   );
 }
 
