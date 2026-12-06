@@ -23,25 +23,25 @@ export function Lyrics({ song }) {
   }, [song?.id]); // eslint-disable-line
 
   const synced = data?.synced || [];
-  const EARLY_TRIGGER = 0.35;
-  let activeIndex = 0;
+  let activeIndex = -1;
 
   if (synced.length > 0) {
     const firstLyricsStart = synced[0]?.t || 0;
-    if (progress < firstLyricsStart - EARLY_TRIGGER) {
-      activeIndex = 0;
+    // Kung nasa intro pa bago magsimula ang boses, manatili sa intro state (-1) na may bouncing dots (...)
+    if (progress < firstLyricsStart) {
+      activeIndex = -1;
     } else {
       for (let i = 0; i < synced.length; i++) {
         const currentTime = synced[i]?.t || 0;
         const nextTime = synced[i + 1]?.t ?? Number.POSITIVE_INFINITY;
 
-        if (progress >= currentTime - EARLY_TRIGGER && progress < nextTime - EARLY_TRIGGER) {
+        if (progress >= currentTime && progress < nextTime) {
           activeIndex = i;
           break;
         }
       }
 
-      if (activeIndex === 0 && progress >= (synced[synced.length - 1]?.t || 0) - EARLY_TRIGGER) {
+      if (activeIndex === -1 && progress >= (synced[synced.length - 1]?.t || 0)) {
         activeIndex = synced.length - 1;
       }
     }
@@ -78,32 +78,42 @@ export function Lyrics({ song }) {
   }
 
   // Exact Apple Music reference: 2-Line Stanza Layout (Active Line + Next Line)
-  const activeLine = synced[activeIndex];
-  const nextLine = synced[activeIndex + 1];
+  const isIntro = activeIndex === -1;
+  const activeLine = isIntro ? null : synced[activeIndex];
+  const nextLine = isIntro ? synced[0] : synced[activeIndex + 1];
 
   return (
     <div
-      className="h-full w-full flex flex-col justify-center items-start px-6 lg:px-14 overflow-hidden select-none"
+      className="h-full w-full flex flex-col justify-center items-start px-7 sm:px-10 lg:px-14 pr-7 sm:pr-8 lg:pr-14 overflow-hidden select-none"
       data-testid="lyrics-synced"
     >
-      <div className="flex flex-col gap-14 lg:gap-16 w-full max-w-3xl">
-        {/* Active Line (Solid White, Bold, Glowing) */}
+      <div className="flex flex-col gap-6 sm:gap-10 lg:gap-16 w-full max-w-3xl -mt-28 sm:-mt-16 lg:mt-0">
+        {/* Intro Instrumental Indicator (...) tulad ng Apple Music */}
+        {isIntro && (
+          <div className="flex items-center gap-2.5 py-4 sm:py-5">
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce [animation-delay:-0.3s]" />
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce [animation-delay:-0.15s]" />
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce" />
+          </div>
+        )}
+
+        {/* Active Line (Solid White, Bold, Glowing, Prominent on Mobile) */}
         {activeLine && (
           <p
             key={`active-${activeIndex}`}
             onClick={() => seek(activeLine.t + 0.05)}
-            className="text-4xl sm:text-5xl lg:text-[3.4rem] font-black text-white tracking-tight leading-[1.42] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.3)]"
+            className="text-[1.85rem] xs:text-3xl sm:text-4xl lg:text-[3.4rem] font-black text-white tracking-tight leading-[1.28] sm:leading-[1.42] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.4)]"
           >
             {activeLine.text}
           </p>
         )}
 
-        {/* Next Line (Dimmed, Apple Music Soft Blur & Opacity) */}
+        {/* Next Line (Dimmed, Apple Music Soft Blur & Opacity, Legible on Mobile) */}
         {nextLine && (
           <p
-            key={`next-${activeIndex + 1}`}
+            key={`next-${isIntro ? 0 : activeIndex + 1}`}
             onClick={() => seek(nextLine.t + 0.05)}
-            className="text-3xl sm:text-4xl lg:text-[3.0rem] font-extrabold text-white/40 tracking-tight leading-[1.45] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:text-white/60 blur-[0.4px]"
+            className="text-xl xs:text-2xl sm:text-3xl lg:text-[3.0rem] font-extrabold text-white/45 tracking-tight leading-[1.3] sm:leading-[1.45] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:text-white/60 blur-[0.3px]"
           >
             {nextLine.text}
           </p>

@@ -11,15 +11,17 @@ export function SongActions({ song, contextList = null, contextIndex = null, onR
   const liked = isFavorite(song.id);
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild data-testid={`${testid}-trigger`} onClick={(e) => e.stopPropagation()}>
-        {trigger || (
-          <button className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors" aria-label="More options">
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild data-testid={`${testid}-trigger`}>
+        {trigger ? (
+          trigger
+        ) : (
+          <button type="button" className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors" aria-label="More options">
             <MoreHorizontal size={18} />
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52 bg-popover/95 backdrop-blur-xl border-border" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-52 bg-popover/95 backdrop-blur-xl border-border z-[70] shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem data-testid="menu-play" onClick={() => playSong(song, contextList, contextIndex)} className="gap-2 cursor-pointer">
           <Play size={15} /> Play
         </DropdownMenuItem>

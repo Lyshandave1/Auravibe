@@ -2,6 +2,34 @@
 <html lang="en">
     <head>
         <meta charset="utf-8" />
+        <script>
+          (function() {
+            function isExtErr(e, src) {
+              var s = String((e && (e.stack || e.message)) || e || "");
+              var f = String(src || "");
+              return s.indexOf("chrome-extension://") !== -1 ||
+                     s.indexOf("moz-extension://") !== -1 ||
+                     s.indexOf("safari-extension://") !== -1 ||
+                     s.indexOf("M_ID") !== -1 ||
+                     f.indexOf("chrome-extension://") !== -1 ||
+                     f.indexOf("moz-extension://") !== -1;
+            }
+            window.addEventListener("error", function(evt) {
+              if (isExtErr(evt.error, evt.filename)) {
+                evt.stopImmediatePropagation();
+                evt.preventDefault();
+                return true;
+              }
+            }, true);
+            window.addEventListener("unhandledrejection", function(evt) {
+              if (isExtErr(evt.reason)) {
+                evt.stopImmediatePropagation();
+                evt.preventDefault();
+                return true;
+              }
+            }, true);
+          })();
+        </script>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#000000" />
         <meta name="description" content="A product of emergent.sh" />

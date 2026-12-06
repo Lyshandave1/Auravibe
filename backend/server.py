@@ -14,7 +14,8 @@ import uuid
 import httpx
 import requests
 from datetime import datetime, timezone, timedelta
-import re as regex_module
+import re
+import json
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -863,47 +864,197 @@ async def serve_file(path: str, request: Request, auth: Optional[str] = Query(No
 _yt_cache = {}
 
 
+def parse_yt_search_results(html: str) -> List[dict]:
+    """Parse ytInitialData from YouTube search page to extract videoId, duration, title, and channel name."""
+    idx = html.find("ytInitialData = ")
+    videos = []
+    if idx != -1:
+        end = html.find(";</script>", idx)
+        try:
+            data = json.loads(html[idx + len("ytInitialData = "):end])
+            contents = data.get("contents", {}).get("twoColumnSearchResultsRenderer", {}).get("primaryContents", {}).get("sectionListRenderer", {}).get("contents", [])
+            for sec in contents:
+                items = sec.get("itemSectionRenderer", {}).get("contents", [])
+                for it in items:
+                    v = it.get("videoRenderer")
+                    if v:
+                        vid = v.get("videoId")
+                        title = v.get("title", {}).get("runs", [{}])[0].get("text", "")
+                        channel = v.get("ownerText", {}).get("runs", [{}])[0].get("text", "")
+                        dur_text = v.get("lengthText", {}).get("simpleText", "")
+                        parts = dur_text.split(":")
+                        dur_sec = 0
+                        if len(parts) == 2:
+                            dur_sec = int(parts[0]) * 60 + int(parts[1])
+                        elif len(parts) == 3:
+                            dur_sec = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+                        videos.append({"id": vid, "title": title, "channel": channel, "duration": dur_sec})
+        except Exception:
+            pass
+    return videos
+
+
 @api_router.get("/music/youtube")
-async def resolve_youtube(title: str = Query(...), artist: str = Query(...)):
+async def resolve_youtube(title: str = Query(...), artist: str = Query(...), duration: int = 0, refresh: bool = False):
     key = f"{artist}|{title}".lower().strip()
-    if key in _yt_cache:
+    if not refresh and key in _yt_cache:
         return {"ids": _yt_cache[key]}
     
+    clean_t = re.sub(r"\s*[\(\[].*?[\)\]]", "", title).strip() or title
+    clean_t = clean_t.rstrip(".!?,-\"'")
+    clean_a = re.sub(r"\s*(&|feat\.?|ft\.?|with|,|x).*$", "", artist, flags=re.IGNORECASE).strip() or artist
+
     queries = [
-        f"{artist} - {title} Official Audio",
-        f"{artist} {title} Topic",
-        f"{artist} {title}"
+        f"{clean_a} {clean_t} Official Audio",
+        f"{clean_a} {clean_t} Lyrics",
+        f"{clean_a} {clean_t} Lyric Video",
+        f"{artist} {clean_t} Topic",
+        f"{clean_a} {clean_t} Official Music Video",
+        f"{artist} - {clean_t}",
+        f"{clean_a} {clean_t}",
     ]
     
-    ids = []
-    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as ac:
+    collected_videos = []
+    seen_ids = set()
+    video_pattern = re.compile(r'"videoId":"([0-9A-Za-z_-]{11})"')
+
+    async with httpx.AsyncClient(timeout=7, follow_redirects=True) as ac:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        cookies = {"CONSENT": "YES+1"}
+
         for q in queries:
             try:
                 r = await ac.get(
                     "https://www.youtube.com/results",
-                    params={"search_query": q, "sp": "EgIQAQ%253D%253D", "hl": "en", "gl": "US"},
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                        "Accept-Language": "en-US,en;q=0.9",
-                    },
-                    cookies={"CONSENT": "YES+1"},
+                    params={"search_query": q, "sp": "EgIQAQ==", "hl": "en", "gl": "US"},
+                    headers=headers,
+                    cookies=cookies,
                 )
-                import re
-                found = re.findall(r'"videoId":"([0-9A-Za-z_-]{11})"', r.text)
-                for vid in found:
-                    if vid not in ids and not vid.startswith("shorts"):
-                        ids.append(vid)
-                if ids:
-                    break
+                if r.status_code == 200:
+                    parsed = parse_yt_search_results(r.text)
+                    if parsed:
+                        for item in parsed:
+                            vid = item.get("id")
+                            if vid and vid not in seen_ids and not vid.startswith("shorts"):
+                                seen_ids.add(vid)
+                                collected_videos.append(item)
+                    else:
+                        # Fallback to regex pattern if ytInitialData failed
+                        raw_ids = video_pattern.findall(r.text)
+                        for vid in raw_ids:
+                            if vid not in seen_ids and not vid.startswith("shorts"):
+                                seen_ids.add(vid)
+                                collected_videos.append({"id": vid, "title": "", "channel": "", "duration": 0})
             except Exception:
-                continue
+                pass
 
-    if ids:
-        _yt_cache[key] = ids[:5]
-    return {"ids": ids[:5]}
+            if len(collected_videos) >= 15:
+                break
 
+        # Fallback for rare/niche artists: search without video filter restriction
+        if not collected_videos:
+            try:
+                r = await ac.get(
+                    "https://www.youtube.com/results",
+                    params={"search_query": f"{clean_a} {clean_t}", "hl": "en", "gl": "US"},
+                    headers=headers,
+                    cookies=cookies,
+                )
+                if r.status_code == 200:
+                    parsed = parse_yt_search_results(r.text)
+                    for item in parsed:
+                        vid = item.get("id")
+                        if vid and vid not in seen_ids and not vid.startswith("shorts"):
+                            seen_ids.add(vid)
+                            collected_videos.append(item)
+            except Exception:
+                pass
 
-import re as regex_module
+    if collected_videos:
+        clean_a_tokens = [tok for tok in re.split(r"[\s\-_]+", clean_a.lower()) if len(tok) > 1]
+        clean_t_tokens = [tok for tok in re.split(r"[\s\-_]+", clean_t.lower()) if len(tok) > 1]
+
+        def score_video(v):
+            v_title = v.get("title", "").lower()
+            v_chan = v.get("channel", "").lower()
+            v_dur = v.get("duration", 0)
+            score = 0
+
+            # 1. Match artist tokens in title or channel
+            a_matches = sum(1 for tok in clean_a_tokens if (tok in v_title or tok in v_chan))
+            if clean_a_tokens:
+                if a_matches == len(clean_a_tokens):
+                    score += 50
+                elif a_matches > 0:
+                    score += 20
+                else:
+                    score -= 75  # Penalize if neither title nor channel matches artist
+
+            # 2. Match title tokens
+            t_matches = sum(1 for tok in clean_t_tokens if tok in v_title)
+            if clean_t_tokens:
+                if t_matches == len(clean_t_tokens):
+                    score += 45
+                elif t_matches > 0:
+                    score += 20
+                else:
+                    score -= 75
+
+            # 3. Penalize covers, reactions, tutorials, instrumental, karaoke, remixes
+            if any(kw in v_title for kw in ["cover", "female cover", "male cover", "parody", "reaction", "karaoke", "instrumental", "remix", "sped up", "slowed", "reverb", "tutorial", "dance cover", "choreography"]):
+                score -= 150
+
+            # 4. Penalize compilations, playlists, full albums
+            if any(kw in v_title for kw in ["playlist", "full album", "mashup", "medley", "compilation", "all songs", "greatest hits"]):
+                score -= 150
+
+            # 5. Penalize live performances with non-standard arrangements
+            if any(kw in v_title for kw in ["live in", "live performance", "wish 107.5", "concert", "debate", "tour"]):
+                score -= 90
+
+            # 6. Duration alignment: heavily reward exact studio duration match to ensure audio intro matches lyrics timing
+            if duration > 0 and v_dur > 0:
+                diff = abs(v_dur - duration)
+                if diff <= 2:
+                    score += 100
+                elif diff <= 6:
+                    score += 65
+                elif diff <= 12:
+                    score += 35
+                elif diff <= 25:
+                    score += 15
+                elif diff > 25:
+                    score -= 50
+
+            # 7. Preferred official tracks — Lyric videos ranked higher than Topic (auto-generated)
+            # because Topic videos are the most embed-restricted on mobile browsers
+            if "official audio" in v_title or " audio" in v_title:
+                score += 45
+            if "lyrics" in v_title or "lyric video" in v_title or "lyric" in v_title:
+                score += 44
+            if any(kw in v_title for kw in ["official music video", "official video", "music video", " mv"]):
+                score += 30
+            if "topic" in v_title or "- topic" in v_chan:
+                score += 20  # Lower than lyrics/MV because Topic videos are often embed-restricted on mobile
+
+            return score
+
+        collected_videos.sort(key=score_video, reverse=True)
+        # Only include candidates with positive scores to prevent wrong versions from playing
+        # on mobile when higher-ranked official videos are embed-restricted.
+        # A negative score means the video likely doesn't match the requested song properly
+        # (wrong artist, wrong title, cover, remix, compilation, or wildly different duration).
+        qualified = [v for v in collected_videos if score_video(v) >= 0]
+        final_ids = [v["id"] for v in qualified[:12]]
+    else:
+        final_ids = []
+
+    if final_ids:
+        _yt_cache[key] = final_ids
+    return {"ids": final_ids}
 
 # Lyrics cache in-memory (can be replaced with MongoDB for persistence)
 _lyrics_cache = {}
@@ -912,11 +1063,11 @@ async def parse_synced_lyrics(synced_raw: str) -> List[dict]:
     """Parse LRC format synced lyrics into structured data, filtering out junk markers."""
     synced = []
     # Patterns for junk like '...', '♪♪♪', '[instrumental]', etc.
-    junk_pattern = regex_module.compile(r"^(\.{2,}|\u266a+|\u266b+|intro|outro|instrumental|solo|\(.*?\)|\[.*?\])$", regex_module.IGNORECASE)
+    junk_pattern = re.compile(r"^(\.{2,}|\u266a+|\u266b+|intro|outro|instrumental|solo|\(.*?\)|\[.*?\])$", re.IGNORECASE)
     
     for line in synced_raw.split("\n"):
         # Match [MM:SS.MS] or [MM:SS] format
-        m = regex_module.match(r"\[(\d+):(\d+)(?:\.(\d+))?\]\s*(.*)", line.strip())
+        m = re.match(r"\[(\d+):(\d+)(?:\.(\d+))?\]\s*(.*)", line.strip())
         if m:
             mins, secs, frac, text = m.groups()
             t = int(mins) * 60 + int(secs) + (float(f"0.{frac}") if frac else 0.0)
@@ -924,29 +1075,93 @@ async def parse_synced_lyrics(synced_raw: str) -> List[dict]:
             # Skip empty lines or pure noise/dots lines
             if cleaned and not junk_pattern.match(cleaned):
                 # Clean stray dots at end if any (e.g. 'Intro...')
-                cleaned = regex_module.sub(r"\.{2,}$", "", cleaned).strip()
+                cleaned = re.sub(r"\.{2,}$", "", cleaned).strip()
                 if cleaned:
                     synced.append({"t": round(t, 2), "text": cleaned})
     return synced
 
 async def fetch_from_lrclib(title: str, artist: str, duration: int = 0) -> Optional[dict]:
-    """Fetch lyrics from lrclib.net with fallback search."""
+    """Fetch lyrics from lrclib.net with smart matching by direct verified record, duration, and synced lyrics."""
     try:
         async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "AuraVibe/1.0"}) as ac:
-            # Try direct match first
-            params = {"artist_name": artist, "track_name": title}
-            if duration:
-                params["duration"] = duration
-            r = await ac.get("https://lrclib.net/api/get", params=params)
-            if r.status_code == 200:
-                return r.json()
+            clean_title = re.sub(r"\s*[\(\[].*?[\)\]]", "", title).strip() or title
+            clean_artist = re.sub(r"\s*(&|feat\.?|ft\.?|with|,|x).*$", "", artist, flags=re.IGNORECASE).strip() or artist
+
+            # 1. First priority: Direct verified match via /api/get (clean artist & full artist)
+            direct_attempts = [
+                {"artist_name": artist.strip(), "track_name": title.strip()},
+                {"artist_name": clean_artist, "track_name": clean_title},
+            ]
+            for p in direct_attempts:
+                if not p["artist_name"] or not p["track_name"]:
+                    continue
+                get_params = dict(p)
+                if duration:
+                    get_params["duration"] = duration
+                try:
+                    r = await ac.get("https://lrclib.net/api/get", params=get_params)
+                    if r.status_code == 200:
+                        res = r.json()
+                        if res and res.get("syncedLyrics"):
+                            return res
+                except Exception:
+                    pass
+
+            # 2. Search query fallback when direct match fails or lacks synced lyrics
+            search_queries = [
+                f"{title} {artist}",
+                f"{clean_title} {clean_artist}",
+                clean_title,
+            ]
             
-            # Fallback to search
-            r = await ac.get("https://lrclib.net/api/search", params={"q": f"{title} {artist}"})
-            if r.status_code == 200:
-                results = r.json()
-                if isinstance(results, list) and results:
-                    return results[0]
+            all_candidates = []
+            for q in search_queries:
+                try:
+                    r = await ac.get("https://lrclib.net/api/search", params={"q": q})
+                    if r.status_code == 200:
+                        results = r.json()
+                        if isinstance(results, list):
+                            for item in results:
+                                if item and item not in all_candidates:
+                                    all_candidates.append(item)
+                except Exception:
+                    pass
+                if len(all_candidates) >= 6:
+                    break
+            
+            # Prioritize candidates with synced lyrics
+            synced_candidates = [c for c in all_candidates if c.get("syncedLyrics")]
+            
+            if synced_candidates:
+                def candidate_score(c):
+                    c_dur = float(c.get("duration") or 0)
+                    c_artist = (c.get("artistName") or "").lower()
+                    c_track = (c.get("trackName") or "").lower()
+                    score = 0
+
+                    # Match duration
+                    if duration > 0 and c_dur > 0:
+                        diff = abs(c_dur - duration)
+                        if diff <= 3:
+                            score += 40
+                        elif diff <= 10:
+                            score += 20
+                        elif diff > 30:
+                            score -= 30
+
+                    # Prefer track name and artist alignment
+                    if clean_title.lower() in c_track:
+                        score += 20
+                    if clean_artist.lower() in c_artist:
+                        score += 20
+
+                    return score
+                
+                synced_candidates.sort(key=candidate_score, reverse=True)
+                return synced_candidates[0]
+            
+            if all_candidates:
+                return all_candidates[0]
     except Exception as e:
         logger.debug(f"lrclib.net fetch failed for '{title}' by '{artist}': {e}")
     return None
@@ -970,7 +1185,7 @@ def build_fallback_lyrics(title: str, artist: str) -> dict:
 
 
 @api_router.get("/lyrics")
-async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration: int = 0):
+async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration: int = 0, refresh: bool = False):
     """Get song lyrics with caching and fallback providers.
     
     Returns:
@@ -982,8 +1197,8 @@ async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration
     # Normalize cache key
     cache_key = f"{artist.lower().strip()}|{title.lower().strip()}"
     
-    # Check in-memory cache first
-    if cache_key in _lyrics_cache:
+    # Check in-memory cache first (unless refresh is True)
+    if not refresh and cache_key in _lyrics_cache:
         cached = _lyrics_cache[cache_key]
         logger.debug(f"Lyrics cache hit for '{title}' by '{artist}'")
         return {**cached, "cached": True}

@@ -3,6 +3,7 @@ import { Slider } from "@/components/ui/slider";
 import {
   Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1,
   Volume2, Volume1, VolumeX, ListMusic, Heart, Loader2, MicVocal, ChevronDown,
+  MoreHorizontal, MoreVertical,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useData } from "@/context/DataContext";
@@ -10,6 +11,7 @@ import { useUI } from "@/context/UIContext";
 import { resolveUrl } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { Lyrics } from "@/components/Lyrics";
+import { SongActions } from "@/components/SongActions";
 
 const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
 
@@ -72,14 +74,29 @@ export function MusicPlayer() {
                     <p className="text-sm font-semibold truncate text-foreground" data-testid="player-title">{currentSong.title}</p>
                     <p className="text-[11px] text-muted-foreground truncate">{currentSong.artist}</p>
                   </div>
-                  <button
-                    onClick={() => toggleFavorite(currentSong)}
-                    data-testid="player-like"
-                    className={`hidden md:flex p-1.5 rounded-full transition-colors ${liked ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"}`}
-                    aria-label="Favorite"
-                  >
-                    <Heart size={15} className={liked ? "fill-[#ff4d70]" : ""} />
-                  </button>
+                  <div className="hidden md:flex items-center gap-0.5 shrink-0">
+                    <button
+                      onClick={() => toggleFavorite(currentSong)}
+                      data-testid="player-like"
+                      className={`p-1.5 rounded-full transition-colors ${liked ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"}`}
+                      aria-label="Favorite"
+                    >
+                      <Heart size={15} className={liked ? "fill-[#ff4d70]" : ""} />
+                    </button>
+                    <SongActions
+                      song={currentSong}
+                      testid="player-more-desktop"
+                      trigger={
+                        <button
+                          type="button"
+                          className="p-1.5 rounded-full text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          aria-label="More options"
+                        >
+                          <MoreHorizontal size={16} />
+                        </button>
+                      }
+                    />
+                  </div>
                 </>
               ) : (
                 <>
@@ -106,7 +123,7 @@ export function MusicPlayer() {
                 <button
                   onClick={togglePlay}
                   data-testid="player-playpause"
-                  className="w-10 h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:scale-105 transition-transform"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-primary text-white shadow-[0_4px_16px_rgba(255,51,102,0.4)] hover:scale-105 active:scale-95 transition-transform"
                   aria-label={isPlaying ? "Pause" : "Play"}
                 >
                   {isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-0.5" />}
@@ -131,11 +148,17 @@ export function MusicPlayer() {
 
             {/* Right: Actions */}
             <div className="flex items-center justify-end gap-1 md:gap-2 w-[32%] md:w-[28%]">
-              <button onClick={() => handleSetExpanded(true)} disabled={!currentSong} data-testid="player-lyrics" className="hidden md:block p-2 rounded-full text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30" aria-label="Lyrics">
+              <button
+                onClick={() => handleSetExpanded("lyrics")}
+                disabled={!currentSong}
+                data-testid="player-lyrics"
+                className="p-1.5 md:p-2 rounded-full text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
+                aria-label="Lyrics"
+              >
                 <MicVocal size={16} />
               </button>
               <button onClick={toggleQueue} data-testid="player-queue"
-                className={`p-2 rounded-full transition-colors ${queueOpen ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"}`} aria-label="Queue">
+                className={`p-1.5 md:p-2 rounded-full transition-colors ${queueOpen ? "text-[#ff4d70]" : "text-muted-foreground hover:text-foreground"}`} aria-label="Queue">
                 <ListMusic size={16} />
               </button>
               <div className="hidden md:flex items-center gap-1 w-20">
@@ -149,25 +172,36 @@ export function MusicPlayer() {
         </div>
       </div>
 
-      {expanded && activeSong && <NowPlaying song={activeSong} onClose={() => handleSetExpanded(false)} />}
+      {expanded && activeSong && <NowPlaying song={activeSong} initialTab={typeof expanded === "string" ? expanded : "player"} onClose={() => handleSetExpanded(false)} />}
     </>
   );
 }
 
-function NowPlaying({ song, onClose }) {
-  const { isPlaying, progress, duration, togglePlay, next, prev, seek, shuffle, repeat, toggleShuffle, toggleRepeat } = usePlayer();
+function NowPlaying({ song, initialTab = "player", onClose }) {
+  const {
+    currentSong, isPlaying, progress, duration, volume, muted,
+    togglePlay, next, prev, seek, setVolume, toggleMute,
+    shuffle, repeat, toggleShuffle, toggleRepeat,
+  } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
-  const liked = isFavorite(song.id);
-  const dur = duration > 0 ? duration : (song.duration > 0 ? song.duration : 210);
+  const [mobileTab, setMobileTab] = useState(initialTab === "lyrics" ? "lyrics" : "player");
+  
+  // Always use the live currentSong if available so skipping tracks immediately updates title, artist, art, and lyrics
+  const activeSong = currentSong || song;
+  const liked = activeSong && isFavorite(activeSong.id);
+  const dur = duration > 0 ? duration : (activeSong?.duration > 0 ? activeSong.duration : 210);
+  const VolIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+
+  if (!activeSong) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#0c0c0c] animate-fade-in overflow-hidden pointer-events-auto" data-testid="now-playing">
+    <div className="fixed inset-0 z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto" data-testid="now-playing">
       {/* Apple Music style flowing ambient dynamic color aura */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
         <div
           className="absolute -top-[20%] -left-[15%] w-[90vw] h-[90vw] max-w-[1000px] max-h-[1000px] rounded-full blur-[120px] opacity-75 animate-aura-1"
           style={{
-            backgroundImage: `url(${resolveUrl(song.coverUrl)})`,
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
             filter: "saturate(1.8) contrast(1.2)",
@@ -176,57 +210,111 @@ function NowPlaying({ song, onClose }) {
         <div
           className="absolute -bottom-[20%] -right-[15%] w-[95vw] h-[95vw] max-w-[1050px] max-h-[1050px] rounded-full blur-[140px] opacity-70 animate-aura-2"
           style={{
-            backgroundImage: `url(${resolveUrl(song.coverUrl)})`,
+            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
             filter: "saturate(2) contrast(1.2)",
           }}
         />
-        <div className="absolute inset-0 bg-black/25 backdrop-blur-[60px]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/40" />
+        <div className="absolute inset-0 bg-black/35 backdrop-blur-[60px]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/50" />
       </div>
 
-      <button onClick={onClose} data-testid="now-playing-close"
-        className="absolute top-6 left-6 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-xl text-white flex items-center justify-center transition-all z-20" aria-label="Close">
-        <ChevronDown size={22} />
-      </button>
+      {/* Top Header Actions */}
+      <div className="absolute top-9 sm:top-8 lg:top-8 inset-x-5 sm:inset-x-8 lg:inset-x-12 landscape:max-lg:top-4 landscape:max-lg:inset-x-6 flex items-center justify-between z-20 pointer-events-auto">
+        <button onClick={onClose} data-testid="now-playing-close"
+          className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-xl text-white flex items-center justify-center transition-all cursor-pointer hover:scale-105" aria-label="Close">
+          <ChevronDown size={22} />
+        </button>
 
-      <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-8 px-6 md:px-12 py-8 max-w-[1360px] mx-auto">
-        {/* Left: art + controls */}
-        <div className="flex flex-col items-center lg:items-start justify-center gap-6 lg:pr-6">
-          <img src={resolveUrl(song.coverUrl)} alt={song.title} className="w-72 h-72 sm:w-80 sm:h-80 md:w-[440px] md:h-[440px] rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/10" />
-          <div className="w-full max-w-[440px]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="font-display text-2xl md:text-3xl font-bold text-foreground truncate">{song.title}</h2>
-                <p className="text-muted-foreground mt-1 truncate">{song.artist}{song.album ? ` — ${song.album}` : ""}</p>
+        {/* Mobile Lyrics Toggle (Only in portrait mode on mobile/tablet, hidden in landscape & desktop) */}
+        <button
+          onClick={() => setMobileTab((t) => (t === "lyrics" ? "player" : "lyrics"))}
+          className={`lg:hidden landscape:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-xl transition-all cursor-pointer text-xs font-semibold ${
+            mobileTab === "lyrics" 
+              ? "bg-primary text-white shadow-lg shadow-primary/30" 
+              : "bg-white/10 hover:bg-white/20 text-white/80"
+          }`}
+          aria-label="Toggle Lyrics"
+        >
+          <MicVocal size={14} />
+          <span>{mobileTab === "lyrics" ? "Music" : "Lyrics"}</span>
+        </button>
+      </div>
+
+      <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 pb-4 sm:pb-8 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-y-auto lg:overflow-hidden select-none">
+        {/* Left: art + controls (Visible on desktop, or when mobileTab === 'player', or in landscape) */}
+        <div className={`flex-col items-center lg:items-center xl:items-center justify-center gap-2 sm:gap-5 lg:gap-6 landscape:max-lg:gap-1.5 h-full ${
+          mobileTab === "lyrics" ? "hidden lg:flex landscape:flex" : "flex"
+        }`}>
+          <img
+            src={resolveUrl(activeSong.coverUrl)}
+            alt={activeSong.title}
+            className="w-[68vw] h-[68vw] max-w-[310px] max-h-[310px] sm:max-w-none sm:max-h-none sm:w-80 sm:h-80 md:w-[400px] md:h-[400px] lg:w-[440px] lg:h-[440px] xl:w-[480px] xl:h-[480px] lg:max-h-none lg:max-w-none landscape:max-lg:w-28 landscape:max-lg:h-28 landscape:max-lg:sm:w-32 landscape:max-lg:sm:h-32 rounded-2xl sm:rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/15 shrink-0"
+          />
+          <div className="w-full max-w-[350px] sm:max-w-[400px] lg:max-w-[440px] xl:max-w-[480px] landscape:max-lg:max-w-[340px]">
+            <div className="flex items-start justify-between gap-2 lg:gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-base sm:text-2xl md:text-3xl font-bold text-white truncate">{activeSong.title}</h2>
+                <p className="text-white/70 text-xs sm:text-sm mt-0.5 truncate">{activeSong.artist}{activeSong.album ? ` — ${activeSong.album}` : ""}</p>
               </div>
-              <button onClick={() => toggleFavorite(song)} className={`shrink-0 p-2 ${liked ? "text-primary" : "text-muted-foreground hover:text-foreground"}`} aria-label="Like">
-                <Heart size={22} className={liked ? "fill-primary" : ""} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button onClick={() => toggleFavorite(activeSong)} className={`p-1.5 sm:p-2 rounded-full transition-colors ${liked ? "text-primary" : "text-white/60 hover:text-white"}`} aria-label="Like">
+                  <Heart size={20} className={liked ? "fill-primary" : ""} />
+                </button>
+                <SongActions
+                  song={activeSong}
+                  testid="now-playing-more"
+                  trigger={
+                    <button type="button" className="p-1.5 sm:p-2 rounded-full text-white/60 hover:text-white transition-colors cursor-pointer" aria-label="More options">
+                      <MoreHorizontal size={20} />
+                    </button>
+                  }
+                />
+              </div>
             </div>
-            <div className="w-full flex items-center gap-2 mt-4">
-              <span className="text-xs text-muted-foreground tabular-nums w-10 text-right">{formatTime(progress)}</span>
+            <div className="w-full flex items-center gap-2 mt-1.5 sm:mt-4 landscape:mt-1">
+              <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-right">{formatTime(progress)}</span>
               <Slider value={[progress]} max={dur} step={0.1} onValueChange={(v) => seek(v[0])} className="cursor-pointer flex-1" />
-              <span className="text-xs text-muted-foreground tabular-nums w-10 text-left">{formatTime(dur)}</span>
+              <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-left">{formatTime(dur)}</span>
             </div>
-            <div className="relative z-20 flex items-center justify-center gap-7 mt-5">
-              <button type="button" onClick={toggleShuffle} className={shuffle ? "text-primary" : "text-muted-foreground hover:text-foreground"}><Shuffle size={20} /></button>
-              <button type="button" onClick={prev} className="text-foreground"><SkipBack size={30} className="fill-current" /></button>
-              <button type="button" onClick={togglePlay} className="w-14 h-14 flex items-center justify-center text-foreground hover:scale-110 transition-transform">
-                {isPlaying ? <Pause size={40} className="fill-current" /> : <Play size={40} className="fill-current ml-1" />}
+            <div className="relative z-20 flex items-center justify-center gap-4 sm:gap-7 mt-1.5 sm:mt-4 landscape:mt-1">
+              <button type="button" onClick={toggleShuffle} className={shuffle ? "text-primary" : "text-white/60 hover:text-white transition-colors"} aria-label="Shuffle"><Shuffle size={18} className="lg:w-5 lg:h-5" /></button>
+              <button type="button" onClick={prev} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Previous"><SkipBack size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>
+              <button type="button" onClick={togglePlay} className="w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-white text-black hover:scale-105 active:scale-95 transition-all shadow-[0_4px_20px_rgba(255,255,255,0.3)]" aria-label={isPlaying ? "Pause" : "Play"}>
+                {isPlaying ? <Pause size={20} className="fill-current sm:size-[24px] lg:w-[30px] lg:h-[30px]" /> : <Play size={20} className="fill-current ml-0.5 sm:size-[24px] lg:w-[30px] lg:h-[30px]" />}
               </button>
-              <button type="button" onClick={() => next(false)} className="text-foreground"><SkipForward size={30} className="fill-current" /></button>
-              <button type="button" onClick={toggleRepeat} className={repeat !== "off" ? "text-primary" : "text-muted-foreground hover:text-foreground"}>
-                {repeat === "one" ? <Repeat1 size={20} /> : <Repeat size={20} />}
+              <button type="button" onClick={() => next(false)} className="text-white hover:scale-105 active:scale-95 transition-all" aria-label="Next"><SkipForward size={22} className="fill-current sm:size-[26px] lg:w-[30px] lg:h-[30px]" /></button>
+              <button type="button" onClick={toggleRepeat} className={repeat !== "off" ? "text-primary" : "text-white/60 hover:text-white transition-colors"} aria-label="Repeat">
+                {repeat === "one" ? <Repeat1 size={18} className="lg:w-5 lg:h-5" /> : <Repeat size={18} className="lg:w-5 lg:h-5" />}
               </button>
+            </div>
+            {/* Full-screen & Mobile Volume Slider - Fully visible across all devices */}
+            <div className="w-full flex items-center gap-2 mt-2 sm:mt-4 landscape:mt-1">
+              <span className="w-8 sm:w-10 flex justify-end">
+                <button type="button" onClick={toggleMute} className="text-white/60 hover:text-white transition-colors p-1 cursor-pointer" aria-label="Mute">
+                  <VolIcon size={16} />
+                </button>
+              </span>
+              <Slider
+                value={[muted ? 0 : volume]}
+                max={1}
+                step={0.01}
+                onValueChange={(v) => setVolume(v[0])}
+                className="cursor-pointer flex-1 [&>span:first-child]:h-1.5 [&>span:first-child]:rounded-full [&>span:last-child]:h-3 [&>span:last-child]:w-3"
+              />
+              <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-left">
+                {Math.round((muted ? 0 : volume) * 100)}%
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Right: lyrics */}
-        <div className="hidden lg:block h-full overflow-hidden">
-          <Lyrics song={song} />
+        {/* Right: lyrics (Visible on desktop, or when mobileTab === 'lyrics', or in landscape) */}
+        <div className={`h-full overflow-hidden ${
+          mobileTab === "lyrics" ? "flex flex-col justify-center" : "hidden lg:block landscape:max-lg:flex landscape:max-lg:flex-col landscape:max-lg:justify-center"
+        }`}>
+          <Lyrics song={activeSong} />
         </div>
       </div>
     </div>
