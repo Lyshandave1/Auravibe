@@ -40,6 +40,16 @@ const DEFAULT_CATEGORIES = [
   { name: "Indie Hits", color: "from-amber-600 via-yellow-600 to-lime-700" },
   { name: "Jazz & Blues", color: "from-amber-800 via-orange-900 to-zinc-900" },
   { name: "Workout & Energy", color: "from-red-600 via-orange-600 to-amber-700" },
+  { name: "Country", color: "from-amber-700 via-yellow-800 to-orange-900" },
+  { name: "Latin", color: "from-red-500 via-orange-500 to-yellow-500" },
+  { name: "Classical", color: "from-slate-600 via-gray-700 to-zinc-800" },
+  { name: "Reggae & Dancehall", color: "from-green-600 via-yellow-500 to-red-600" },
+  { name: "Metal", color: "from-zinc-800 via-neutral-900 to-black" },
+  { name: "Anime & Soundtrack", color: "from-indigo-500 via-violet-600 to-pink-600" },
+  { name: "Gospel & Christian", color: "from-sky-500 via-blue-600 to-indigo-700" },
+  { name: "Acoustic Covers", color: "from-stone-500 via-amber-600 to-orange-700" },
+  { name: "Lo-Fi & Study", color: "from-violet-700 via-purple-800 to-indigo-900" },
+  { name: "Throwback Hits", color: "from-orange-500 via-rose-600 to-purple-700" },
 ];
 
 const loadDiscoveredCategoryArts = () => {
@@ -91,7 +101,7 @@ export default function Search() {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
-  const debounceRef = useRef(null);
+  const currentSearchTermRef = useRef("");
   const inputRef = useRef(null);
 
   // Automatically update category top artist & cover whenever a category search is executed
@@ -114,45 +124,25 @@ export default function Search() {
     }
   }, []);
 
-  // Pre-load / discover category arts in background if not yet cached
+  // Pre-load category covers from backend (single fast cached call)
   useEffect(() => {
     let mounted = true;
-    const uncachedCategories = DEFAULT_CATEGORIES.filter((c) => !discoveredCategoryArts[c.name]);
-    if (uncachedCategories.length === 0) return;
-
-    // Resolve uncached categories progressively
-    uncachedCategories.forEach(async (cat, idx) => {
-      try {
-        await new Promise((r) => setTimeout(r, idx * 120));
-        if (!mounted) return;
-        const res = await api.get("/music/search", { params: { q: cat.name, limit: 10 } });
-        if (mounted && res.data) {
-          registerCategoryTopArtist(cat.name, res.data);
+    api.get("/music/categories")
+      .then((res) => {
+        if (!mounted || !Array.isArray(res.data)) return;
+        const arts = { ...discoveredCategoryArts };
+        for (const cat of res.data) {
+          if (cat.coverUrl && cat.name) {
+            arts[cat.name] = { coverUrl: cat.coverUrl, topArtist: cat.topArtist || "" };
+          }
         }
-      } catch {}
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, [registerCategoryTopArtist]);
-
-  useEffect(() => {
-    const q = (urlParams.get("q") || "").trim();
-    setQuery(q);
-    if (!q) {
-      setResults(null);
-      setSearched(false);
-      setLoading(false);
-    } else {
-      const cached = searchMemoryCache.get(q.toLowerCase());
-      if (cached) {
-        setResults(cached);
-        setSearched(true);
-        setLoading(false);
-      }
-    }
-  }, [urlParams]);
+        discoveredCategoryArts = arts;
+        try { localStorage.setItem("av_discovered_category_arts", JSON.stringify(arts)); } catch {}
+        setCategoryArts(arts);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
   const saveRecent = useCallback((term, image = null) => {
     if (!term || !term.trim()) return;
@@ -171,6 +161,9 @@ export default function Search() {
 
   const runSearch = useCallback(async (term) => {
     const cleanTerm = term ? term.trim() : "";
+    const cacheKey = cleanTerm.toLowerCase();
+    currentSearchTermRef.current = cacheKey;
+
     if (!cleanTerm) {
       setResults(null);
       setSearched(false);
@@ -178,7 +171,6 @@ export default function Search() {
       return;
     }
 
-    const cacheKey = cleanTerm.toLowerCase();
     const existing = searchMemoryCache.get(cacheKey);
     if (existing) {
       setResults(existing);
@@ -191,38 +183,39 @@ export default function Search() {
     setSearched(true);
     try {
       const res = await api.get("/music/search", { params: { q: cleanTerm } });
-      searchMemoryCache.set(cacheKey, res.data);
-      setResults(res.data);
-      // Auto-register top artist for matching category
-      const matchedCategory = DEFAULT_CATEGORIES.find((c) => c.name.toLowerCase() === cleanTerm.toLowerCase());
-      if (matchedCategory) {
-        registerCategoryTopArtist(matchedCategory.name, res.data);
+      // Only commit results if this is still the active search query
+      if (currentSearchTermRef.current === cacheKey) {
+        searchMemoryCache.set(cacheKey, res.data);
+        setResults(res.data);
+        // Auto-register top artist for matching category
+        const matchedCategory = DEFAULT_CATEGORIES.find((c) => c.name.toLowerCase() === cleanTerm.toLowerCase());
+        if (matchedCategory) {
+          registerCategoryTopArtist(matchedCategory.name, res.data);
+        }
       }
     } catch { 
-      setResults({ songs: [], artists: [], albums: [] }); 
+      if (currentSearchTermRef.current === cacheKey) {
+        setResults({ songs: [], artists: [], albums: [] }); 
+      }
     } finally { 
-      setLoading(false); 
+      if (currentSearchTermRef.current === cacheKey) {
+        setLoading(false); 
+      }
     }
   }, [registerCategoryTopArtist]);
 
+  // Single source of truth for search: URL search param
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!query.trim()) {
-      setResults(null);
-      setSearched(false);
-      setLoading(false);
-      return;
-    }
-    debounceRef.current = setTimeout(() => runSearch(query), 300);
-    return () => clearTimeout(debounceRef.current);
-  }, [query, runSearch]);
+    const q = (urlParams.get("q") || "").trim();
+    setQuery(q);
+    runSearch(q);
+  }, [urlParams, runSearch]);
 
   const submit = (term, image = null) => {
     const termStr = typeof term === "string" ? term : term.term;
     setQuery(termStr);
     setUrlParams({ q: termStr });
     saveRecent(termStr, image || (typeof term === "object" ? term.image : null));
-    runSearch(termStr);
   };
 
   const clearRecent = () => { 
@@ -272,7 +265,7 @@ export default function Search() {
             </div>
           )}
 
-          <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em] mb-5">{t("browse_categories", "Browse Categories")}</h2>
+          <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em] mb-5">{t("categories", "Categories")}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 md:gap-4 w-full">
             {DEFAULT_CATEGORIES.map((c) => {
               const artData = categoryArts[c.name];
@@ -340,7 +333,10 @@ export default function Search() {
                   key={a.name}
                   artist={a}
                   testid={`search-artist-${i}`}
-                  onClick={() => navigate(`/artist/${encodeURIComponent(a.name)}`)}
+                  onClick={() => {
+                    saveRecent(a.name, a.image || a.coverUrl);
+                    navigate(`/artist/${encodeURIComponent(a.name)}`);
+                  }}
                 />
               ))}
             </Rail>
@@ -348,7 +344,7 @@ export default function Search() {
           {results.songs?.length > 0 && (
             <section>
               <h2 className="font-display text-xl font-bold mb-4">Songs</h2>
-              <SongList songs={results.songs} testid="search-songs" />
+              <SongList songs={results.songs} testid="search-songs" onSongClick={(song) => saveRecent(song.title || song.artist, song.coverUrl)} />
             </section>
           )}
         </div>

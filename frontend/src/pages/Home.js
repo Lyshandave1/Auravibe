@@ -21,7 +21,7 @@ const FEATURED_HERO_SLIDES = [
     tag: "FEATURED ARTIST",
     title: "New Music Lives Here",
     artistCallout: "Still Here — juan karlos",
-    description: "Pick up where you left off, or discover something new on AuraVibe.",
+    description: "Pick up where you left off, or discover something new on Music.",
     searchTerm: "juan karlos",
     cover: "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=1200&q=85",
   },
@@ -56,7 +56,7 @@ const FEATURED_HERO_SLIDES = [
 
 export default function Home() {
   const { user } = useAuth();
-  const { history } = useData();
+  const { history, settings } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -70,6 +70,8 @@ export default function Home() {
     }
   });
   const [loading, setLoading] = useState(!feed && !memoryFeed);
+
+  const isPersonalizedEnabled = settings?.personalized !== false;
 
   useEffect(() => {
     api.get("/music/feed")
@@ -89,9 +91,9 @@ export default function Home() {
     if (recentSongs.length >= 12) break;
   }
 
-  // Calculate user's most played songs / heavy rotation from history
+  // Calculate user's most played songs / heavy rotation from history if personalized recommendations is enabled
   const userHeavyRotation = useMemo(() => {
-    if (!history || history.length === 0) return null;
+    if (!isPersonalizedEnabled || !history || history.length === 0) return null;
     const countMap = new Map();
     const songMap = new Map();
     for (const h of history) {
@@ -114,7 +116,7 @@ export default function Home() {
       songs: sorted,
       isPersonal: true,
     };
-  }, [history, user]);
+  }, [history, user, isPersonalizedEnabled]);
 
   const [featuredIdx, setFeaturedIdx] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -210,14 +212,14 @@ export default function Home() {
                       className="flex items-center gap-2.5 bg-primary text-primary-foreground font-semibold text-sm px-6 py-3 rounded-full shadow-[0_4px_16px_rgba(255,51,102,0.4)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
                       data-testid="home-featured-play"
                     >
-                      <Play size={16} className="fill-current" /> Play Now
+                      <Play size={16} className="fill-current" /> {t("play_now", "Play Now")}
                     </button>
 
                     <button
                       onClick={() => navigate(currentHero.searchTerm ? `/search?q=${encodeURIComponent(currentHero.searchTerm)}` : "/search")}
                       className="flex items-center gap-2 text-foreground font-medium text-sm px-5 py-3 rounded-full border border-border/80 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 hover:border-border transition-all cursor-pointer"
                     >
-                      Browse All <ArrowRight size={14} />
+                      {t("browse_all", "Browse All")} <ArrowRight size={14} />
                     </button>
                   </div>
 
@@ -245,35 +247,35 @@ export default function Home() {
 
           {/* Recently Played */}
           {recentSongs.length > 0 && (
-            <Rail title="Recently Played" seeAllHref="/library?tab=recent" testid="rail-recent">
+            <Rail title={t("recently_played", "Recently Played")} seeAllHref="/library?tab=recent" testid="rail-recent">
               {recentSongs.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`recent-card-${i}`} />)}
             </Rail>
           )}
 
           {/* Made For You */}
           {feed?.mixes?.length > 0 && (
-            <Rail title="Made For You" subtitle="Mixes tailored to your taste" seeAllHref="/search" testid="rail-mixes">
+            <Rail title={t("made_for_you", "Made For You")} subtitle={t("mixes_subtitle", "Mixes tailored to your taste")} seeAllHref="/search" testid="rail-mixes">
               {feed.mixes.slice(0, 5).map((m) => <MixCard key={m.id} mix={m} testid={`mix-${m.id}`} />)}
             </Rail>
           )}
 
           {/* Popular Right Now */}
           {feed?.popular?.length > 0 && (
-            <Rail title="Popular Right Now" seeAllHref="/section/popular" testid="rail-popular">
+            <Rail title={t("popular_right_now", "Popular Right Now")} seeAllHref="/section/popular" testid="rail-popular">
               {feed.popular.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.popular} index={i} testid={`popular-card-${i}`} />)}
             </Rail>
           )}
 
           {/* Recommended */}
           {feed?.recommended?.length > 0 && (
-            <Rail title="Recommended" seeAllHref="/section/recommended" testid="rail-recommended">
+            <Rail title={t("recommended", "Recommended")} seeAllHref="/section/recommended" testid="rail-recommended">
               {feed.recommended.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.recommended} index={i} testid={`recommended-card-${i}`} />)}
             </Rail>
           )}
 
           {/* Fresh Finds */}
           {feed?.new_releases?.length > 0 && (
-            <Rail title="Fresh Finds" seeAllHref="/section/new" testid="rail-new">
+            <Rail title={t("fresh_finds", "Fresh Finds")} seeAllHref="/section/new" testid="rail-new">
               {feed.new_releases.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.new_releases} index={i} testid={`new-card-${i}`} />)}
             </Rail>
           )}

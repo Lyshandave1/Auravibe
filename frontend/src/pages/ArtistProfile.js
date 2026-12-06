@@ -271,7 +271,7 @@ export default function ArtistProfile() {
   };
 
   const shareArtist = () => {
-    const text = `Listen to ${artistName} on AuraVibe!`;
+    const text = `Listen to ${artistName} on Music!`;
     const url = window.location.href;
     window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, "_blank");
     setMenuOpen(false);

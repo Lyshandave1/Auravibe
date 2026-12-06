@@ -8,6 +8,8 @@ export function UIProvider({ children }) {
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [renamePlaylist, setRenamePlaylist] = useState(null);
   const [signInOpen, setSignInOpen] = useState(false);
@@ -16,6 +18,8 @@ export function UIProvider({ children }) {
   const openCreatePlaylist = useCallback(() => setCreatePlaylistOpen(true), []);
   const openUpload = useCallback(() => setUploadOpen(true), []);
   const openFeedback = useCallback(() => setFeedbackOpen(true), []);
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  const openAbout = useCallback(() => setAboutOpen(true), []);
   const toggleQueue = useCallback(() => setQueueOpen((q) => !q), []);
   const openRename = useCallback((pl) => setRenamePlaylist(pl), []);
   const promptSignIn = useCallback(() => setSignInOpen(true), []);
@@ -26,6 +30,8 @@ export function UIProvider({ children }) {
       createPlaylistOpen, setCreatePlaylistOpen, openCreatePlaylist,
       uploadOpen, setUploadOpen, openUpload,
       feedbackOpen, setFeedbackOpen, openFeedback,
+      helpOpen, setHelpOpen, openHelp,
+      aboutOpen, setAboutOpen, openAbout,
       queueOpen, setQueueOpen, toggleQueue,
       renamePlaylist, setRenamePlaylist, openRename,
       signInOpen, setSignInOpen, promptSignIn,

@@ -1,91 +1,63 @@
-import { useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Music2, Headphones, Heart, Flame, Activity, Star, Radio, ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 
-const GENRE_STYLE_MAP = {
-  Pop: {
-    icon: Music2,
-    bg: "from-[#f43f5e] to-[#e11d48]",
-    shadow: "shadow-[0_4px_14px_rgba(225,29,72,0.3)]",
-  },
-  "Hip-Hop/Rap": {
-    icon: Headphones,
-    bg: "from-[#a855f7] to-[#7e22ce]",
-    shadow: "shadow-[0_4px_14px_rgba(126,34,206,0.3)]",
-  },
-  "R&B": {
-    icon: Heart,
-    bg: "from-[#14b8a6] to-[#0f766e]",
-    shadow: "shadow-[0_4px_14px_rgba(15,118,110,0.3)]",
-  },
-  Rock: {
-    icon: Flame,
-    bg: "from-[#f97316] to-[#c2410c]",
-    shadow: "shadow-[0_4px_14px_rgba(194,65,12,0.3)]",
-  },
-  Alternative: {
-    icon: Activity,
-    bg: "from-[#22c55e] to-[#15803d]",
-    shadow: "shadow-[0_4px_14px_rgba(21,128,61,0.3)]",
-  },
-  "K-Pop": {
-    icon: Star,
-    bg: "from-[#3b82f6] to-[#1d4ed8]",
-    shadow: "shadow-[0_4px_14px_rgba(29,78,216,0.3)]",
-  },
-  Electronic: {
-    icon: Radio,
-    bg: "from-[#06b6d4] to-[#0891b2]",
-    shadow: "shadow-[0_4px_14px_rgba(6,182,212,0.3)]",
-  },
-  Jazz: {
-    icon: Music2,
-    bg: "from-[#eab308] to-[#ca8a04]",
-    shadow: "shadow-[0_4px_14px_rgba(234,179,8,0.3)]",
-  },
+const GENRE_COLORS = {
+  "Pop": "from-pink-500 via-rose-500 to-purple-600",
+  "Hip-Hop/Rap": "from-orange-600 via-red-700 to-rose-900",
+  "R&B": "from-purple-600 via-indigo-700 to-blue-800",
+  "Rock": "from-red-700 via-stone-800 to-zinc-900",
+  "Alternative": "from-emerald-600 via-teal-600 to-cyan-700",
+  "K-Pop": "from-pink-600 via-fuchsia-600 to-purple-700",
+  "Jazz & Blues": "from-amber-800 via-orange-900 to-zinc-900",
+  "EDM & Dance": "from-cyan-500 via-blue-600 to-purple-700",
+  "Original Pilipino Music": "from-amber-500 via-orange-600 to-red-600",
+  "Country": "from-amber-700 via-yellow-800 to-orange-900",
+  "Latin": "from-red-500 via-orange-500 to-yellow-500",
+  "Classical": "from-slate-600 via-gray-700 to-zinc-800",
 };
+
+const DEFAULT_COLOR = "from-[#f43f5e] to-[#e11d48]";
 
 export function GenresWidget({ feed }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const [categoryData, setCategoryData] = useState([]);
 
-  // Extract available genres from live mixes in feed
-  const activeGenres = useMemo(() => {
-    const defaultList = ["Pop", "Hip-Hop/Rap", "R&B", "Rock", "Alternative", "K-Pop"];
-    if (!feed?.mixes || feed.mixes.length === 0) {
-      return defaultList.map((name) => ({
-        name,
-        ...(GENRE_STYLE_MAP[name] || GENRE_STYLE_MAP.Pop),
-      }));
-    }
+  // Fetch category covers from backend
+  useEffect(() => {
+    api.get("/music/categories")
+      .then((res) => {
+        if (Array.isArray(res.data)) {
+          setCategoryData(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
-    // Parse genre titles from real backend mixes
-    const feedGenres = feed.mixes
-      .map((m) => m.title?.replace(" Mix", "").trim())
-      .filter(Boolean);
+  // Pick 4 categories that have cover images
+  const displayCategories = useMemo(() => {
+    if (!categoryData || categoryData.length === 0) return [];
 
-    const merged = Array.from(new Set([...feedGenres, ...defaultList])).slice(0, 6);
+    // Only pick categories that have a coverUrl
+    const withCovers = categoryData.filter((c) => c.coverUrl);
 
-    return merged.map((name) => ({
-      name,
-      ...(GENRE_STYLE_MAP[name] || {
-        icon: Music2,
-        bg: "from-[#f43f5e] to-[#e11d48]",
-        shadow: "shadow-[0_4px_14px_rgba(225,29,72,0.3)]",
-      }),
+    // Take first 4 that have images
+    return withCovers.slice(0, 4).map((cat) => ({
+      name: cat.name,
+      coverUrl: cat.coverUrl,
+      topArtist: cat.topArtist || null,
+      color: GENRE_COLORS[cat.name] || DEFAULT_COLOR,
     }));
-  }, [feed]);
-
-  const handleGenreClick = (genreName) => {
-    navigate(`/search?q=${encodeURIComponent(genreName)}`);
-  };
+  }, [categoryData]);
 
   return (
     <div className="bg-card/40 dark:bg-card/60 backdrop-blur-xl border border-border/70 rounded-2xl p-5 shadow-sm">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-display text-base font-bold tracking-tight text-foreground">
-          {t("genres", "Genres")}
+          {t("categories", "Categories")}
         </h3>
         <button
           onClick={() => navigate("/search")}
@@ -96,26 +68,36 @@ export function GenresWidget({ feed }) {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {activeGenres.map((genre) => {
-          const Icon = genre.icon;
-          return (
-            <button
-              key={genre.name}
-              onClick={() => handleGenreClick(genre.name)}
-              className={`group relative h-20 rounded-xl p-3 flex flex-col justify-between text-left text-white bg-gradient-to-br ${genre.bg} ${genre.shadow} hover:scale-[1.03] active:scale-[0.98] transition-all overflow-hidden cursor-pointer`}
-            >
-              <div className="flex items-center justify-between w-full">
-                <Icon size={16} className="text-white/90 group-hover:scale-110 transition-transform" />
-              </div>
-              <div className="flex items-center justify-between w-full">
-                <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-xs truncate">
-                  {genre.name}
+        {displayCategories.map((genre) => (
+          <button
+            key={genre.name}
+            onClick={() => navigate(`/search?q=${encodeURIComponent(genre.name)}`)}
+            className={`group relative h-[108px] rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${genre.color} hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer`}
+          >
+            {/* Cover image */}
+            {genre.coverUrl && (
+              <img
+                src={genre.coverUrl}
+                alt={genre.name}
+                onError={(e) => { e.currentTarget.style.display = "none"; }}
+                className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            )}
+            {/* Dark overlay */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
+            {/* Text */}
+            <div className="absolute inset-x-0 bottom-0 p-2.5 z-10">
+              <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
+                {genre.name}
+              </span>
+              {genre.topArtist && (
+                <span className="text-[10px] text-white/70 truncate block mt-0.5">
+                  {genre.topArtist}
                 </span>
-                <ArrowRight size={11} className="text-white/80 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </button>
-          );
-        })}
+              )}
+            </div>
+          </button>
+        ))}
       </div>
     </div>
   );

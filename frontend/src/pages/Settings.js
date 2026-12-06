@@ -1,4 +1,4 @@
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useData } from "@/context/DataContext";
 import { useAuth } from "@/context/AuthContext";
@@ -25,7 +25,7 @@ export default function Settings() {
   const { theme, setTheme } = useTheme();
   const { settings, updateSettings } = useData();
   const { logout } = useAuth();
-  const { openFeedback } = useUI();
+  const { openFeedback, openHelp, openAbout } = useUI();
   const { language, setLanguage, languages, t } = useLanguage();
 
   const s = settings || {};
@@ -102,7 +102,9 @@ export default function Settings() {
 
         <TabsContent value="account" data-testid="settings-account">
           <Row title={t("profile_settings", "Profile Settings")} desc={t("profile_settings_desc", "Edit your name, bio and avatar")}>
-            <Button asChild variant="outline" className="rounded-full border-border"><a href="/profile">{t("profile_settings", "Open Profile")}</a></Button>
+            <Button asChild variant="outline" className="rounded-full border-border">
+              <Link to="/profile">{t("profile_settings", "Open Profile")}</Link>
+            </Button>
           </Row>
           <Row title={t("sign_out", "Sign Out")} desc={t("sign_out_desc", "Sign out of your account on this device")}>
             <Button onClick={logout} variant="outline" className="rounded-full border-border gap-2 text-destructive hover:text-destructive" data-testid="settings-signout"><LogOut size={16} /> {t("sign_out", "Sign Out")}</Button>
@@ -122,7 +124,7 @@ export default function Settings() {
           <Row title={t("notifications_title", "Notifications")} desc={t("notifications_desc", "New releases and recommendations")}>
             <Switch checked={s.notifications ?? true} onCheckedChange={(v) => handleUpdate("notifications", v)} data-testid="setting-notifications" />
           </Row>
-          <Row title={t("language_title", "Language")}>
+          <Row title={t("language_title", "Language")} desc={t("language_desc", "Choose your preferred display language")}>
             <Select value={language || "en"} onValueChange={handleLanguageChange}>
               <SelectTrigger className="w-36 rounded-full border-border" data-testid="setting-language"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -134,11 +136,19 @@ export default function Settings() {
               </SelectContent>
             </Select>
           </Row>
-          <Row title={t("help_title", "Help")} desc={t("help_desc", "Get answers to common questions")}><HelpCircle size={20} className="text-muted-foreground" /></Row>
+          <Row title={t("help_title", "Help")} desc={t("help_desc", "Get answers to common questions")}>
+            <Button onClick={openHelp} variant="outline" className="rounded-full border-border gap-2" data-testid="settings-help">
+              <HelpCircle size={16} /> {t("help_button", "Open Guide")}
+            </Button>
+          </Row>
           <Row title={t("feedback_title", "Send Feedback")} desc={t("feedback_desc", "Tell us what you think")}>
             <Button onClick={openFeedback} variant="outline" className="rounded-full border-border gap-2" data-testid="settings-feedback"><MessageSquare size={16} /> {t("feedback_title", "Feedback")}</Button>
           </Row>
-          <Row title={t("about_title", "About")} desc={t("about_desc", "AuraVibe v1.0 — Music that moves with you")}><Info size={20} className="text-muted-foreground" /></Row>
+          <Row title={t("about_title", "About")} desc={t("about_desc", "Music — Stream, discover and feel the rhythm")}>
+            <Button onClick={openAbout} variant="outline" className="rounded-full border-border gap-2" data-testid="settings-about">
+              <Info size={16} /> {t("about_button", "View Details")}
+            </Button>
+          </Row>
         </TabsContent>
       </Tabs>
     </div>

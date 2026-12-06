@@ -122,6 +122,7 @@ class SettingsBody(BaseModel):
 class ProfileUpdate(BaseModel):
     name: Optional[str] = None
     bio: Optional[str] = None
+    picture: Optional[str] = None
 
 
 # ---------------- Auth ----------------
@@ -222,6 +223,55 @@ async def update_profile(body: ProfileUpdate, user=Depends(get_current_user)):
     if updates:
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
     return await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0})
+
+
+@api_router.post("/profile/picture")
+async def upload_profile_picture(
+    file: UploadFile = File(...),
+    user=Depends(get_current_user),
+):
+    uid = user["user_id"]
+    ext = (file.filename.rsplit(".", 1)[-1] if "." in file.filename else "jpg").lower()
+    cpath = f"{APP_NAME}/avatars/{uid}/{uuid.uuid4().hex[:8]}.{ext}"
+    cdata = await file.read()
+    put_object(cpath, cdata, MIME_TYPES.get(ext, "image/jpeg"))
+    pic_url = f"/api/files/{cpath}"
+    await db.users.update_one({"user_id": uid}, {"$set": {"picture": pic_url}})
+    return await db.users.find_one({"user_id": uid}, {"_id": 0})
+
+
+@api_router.get("/geo/location")
+async def detect_location(request: Request):
+    # Try multiple Geo-IP services
+    client_ip = request.client.host if request.client else ""
+    if client_ip in ["127.0.0.1", "localhost", "::1", ""]:
+        # Query public IP geo service directly
+        apis = [
+            "https://ipwho.is/",
+            "https://freeipapi.com/api/json",
+            "https://api.country.is",
+        ]
+    else:
+        apis = [
+            f"https://ipwho.is/{client_ip}",
+            f"https://freeipapi.com/api/json/{client_ip}",
+        ]
+
+    for endpoint in apis:
+        try:
+            async with httpx.AsyncClient(timeout=4) as ac:
+                r = await ac.get(endpoint)
+                if r.status_code == 200:
+                    data = r.json()
+                    country = data.get("country") or data.get("countryName") or data.get("country_name")
+                    country_code = data.get("country_code") or data.get("countryCode")
+                    city = data.get("city") or data.get("cityName")
+                    if country:
+                        return {"country": country, "country_code": country_code, "city": city}
+        except Exception:
+            continue
+
+    return {"country": "Unknown", "country_code": "", "city": ""}
 
 
 # ---------------- iTunes Music Catalog ----------------
@@ -365,6 +415,80 @@ async def music_genre(genre: str, limit: int = 40):
     return {"genre": genre, "songs": songs}
 
 
+# Pre-resolved category covers cache
+_category_cache = {"data": None, "ts": 0}
+
+BROWSE_CATEGORIES = [
+    "Apple Music Radio", "Pop", "Original Pilipino Music", "Alternative", "Hip-Hop/Rap",
+    "R&B", "Rock", "Film, TV & Stage", "Charts", "Sing",
+    "Spatial Audio", "Apple Music Live", "Love", "Party", "Chill & Acoustic",
+    "EDM & Dance", "K-Pop", "Indie Hits", "Jazz & Blues", "Workout & Energy",
+    "Country", "Latin", "Classical", "Reggae & Dancehall", "Metal",
+    "Anime & Soundtrack", "Gospel & Christian", "Acoustic Covers", "Lo-Fi & Study", "Throwback Hits",
+]
+
+
+def _pick_best_cover(category_name: str, tracks: list) -> tuple:
+    """Pick the track whose genre best matches the category. Returns (coverUrl, artist)."""
+    if not tracks:
+        return None, None
+    cat_lower = category_name.lower()
+    # Try to find a track whose genre matches the category name
+    for t in tracks:
+        genre = (t.get("genre") or "").lower()
+        if cat_lower in genre or genre in cat_lower:
+            return t.get("coverUrl"), t.get("artist")
+    # Fallback: just use the first track
+    return tracks[0].get("coverUrl"), tracks[0].get("artist")
+
+
+@api_router.get("/music/categories")
+async def music_categories():
+    """Return all browse categories with auto-resolved cover images (cached 1 hour)."""
+    now = time.time()
+    if _category_cache["data"] and now - _category_cache["ts"] < 3600:
+        return _category_cache["data"]
+
+    # Fetch more results per category so we can pick the most genre-accurate one
+    results = await asyncio.gather(
+        *[itunes_search(cat, limit=50) for cat in BROWSE_CATEGORIES],
+        return_exceptions=True,
+    )
+
+    categories = []
+    for cat_name, res in zip(BROWSE_CATEGORIES, results):
+        tracks = res if isinstance(res, list) else []
+        cover_url, top_artist = _pick_best_cover(cat_name, tracks)
+        categories.append({
+            "name": cat_name,
+            "coverUrl": cover_url,
+            "topArtist": top_artist,
+        })
+
+        # Pre-warm the search cache so clicking a category is instant
+        if tracks:
+            cache_key = cat_name.lower()
+            if cache_key not in _search_cache:
+                seen_artists, artists = set(), []
+                seen_albums, albums = set(), []
+                for s in tracks:
+                    aname = s.get("artist")
+                    if aname and aname.lower() not in seen_artists:
+                        seen_artists.add(aname.lower())
+                        cover = s.get("coverUrl", "")
+                        artists.append({"name": aname, "coverUrl": cover, "image": cover, "picture": cover, "genre": s.get("genre", "Music")})
+                    album_name = s.get("album")
+                    if album_name and album_name.lower() not in seen_albums:
+                        seen_albums.add(album_name.lower())
+                        albums.append({"name": album_name, "title": album_name, "artist": s.get("artist"), "coverUrl": s.get("coverUrl"), "genre": s.get("genre", "Music")})
+                _search_cache[cache_key] = {"songs": tracks, "artists": artists[:24], "albums": albums[:24]}
+
+    _category_cache["data"] = categories
+    _category_cache["ts"] = now
+    logger.info(f"Category covers resolved: {sum(1 for c in categories if c['coverUrl'])}/{len(categories)}")
+    return categories
+
+
 @api_router.get("/music/feed")
 async def music_feed():
     now = time.time()
@@ -429,6 +553,63 @@ CATEGORY_DEFS = [
 @api_router.get("/music/categories")
 async def get_browse_categories():
     return CATEGORY_DEFS
+
+
+_top_artists_cache = {"data": None, "ts": 0}
+
+@api_router.get("/music/top-artists")
+async def get_top_artists(limit: int = 250):
+    now = time.time()
+    if _top_artists_cache["data"] and now - _top_artists_cache["ts"] < 1800:
+        return _top_artists_cache["data"]
+
+    categories_to_fetch = [
+        "Pop", "Hip-Hop", "R&B", "Rock", "Original Pilipino Music", "K-Pop",
+        "Dance", "Alternative", "Indie", "Charts", "Top Hits", "Acoustic"
+    ]
+    results = await asyncio.gather(*[itunes_search(cat, limit=40) for cat in categories_to_fetch])
+    
+    artist_map = {}
+    for songs in results:
+        for s in songs:
+            aname = s.get("artist")
+            if not aname or aname.lower() == "unknown":
+                continue
+            key = aname.lower().strip()
+            if key not in artist_map:
+                artist_map[key] = {
+                    "name": aname,
+                    "coverUrl": s.get("coverUrl", ""),
+                    "genre": s.get("genre", "Music"),
+                    "sampleSong": s,
+                    "songs": [s],
+                    "count": 1,
+                }
+            else:
+                artist_map[key]["count"] += 1
+                if not artist_map[key]["coverUrl"] and s.get("coverUrl"):
+                    artist_map[key]["coverUrl"] = s.get("coverUrl")
+                if len(artist_map[key]["songs"]) < 5:
+                    artist_map[key]["songs"].append(s)
+
+    sorted_artists = sorted(artist_map.values(), key=lambda a: a["count"], reverse=True)
+    
+    formatted = []
+    for idx, art in enumerate(sorted_artists[:limit]):
+        base_listeners = max(10, 85 - idx * 0.25)
+        listeners = f"{(base_listeners + art['count'] * 4.5):.1f}M listeners"
+        formatted.append({
+            "name": art["name"],
+            "coverUrl": art["coverUrl"],
+            "genre": art["genre"],
+            "listeners": listeners,
+            "rank": idx + 1,
+            "songs": art["songs"],
+        })
+
+    _top_artists_cache["data"] = formatted
+    _top_artists_cache["ts"] = now
+    return formatted
 
 
 # ---------------- Favorites ----------------
@@ -736,7 +917,7 @@ async def parse_synced_lyrics(synced_raw: str) -> List[dict]:
         m = regex_module.match(r"\[(\d+):(\d+)(?:\.(\d+))?\]\s*(.*)", line.strip())
         if m:
             mins, secs, frac, text = m.groups()
-            t = int(mins) * 60 + int(secs) + (int(frac) / 100 if frac else 0)
+            t = int(mins) * 60 + int(secs) + (float(f"0.{frac}") if frac else 0.0)
             cleaned = text.strip()
             # Skip empty lines or pure noise/dots lines
             if cleaned and not junk_pattern.match(cleaned):
@@ -778,28 +959,11 @@ async def fetch_from_fallback(title: str, artist: str) -> Optional[dict]:
     return None
 
 def build_fallback_lyrics(title: str, artist: str) -> dict:
-    track = (title or "This track").strip() or "This track"
-    artist_name = (artist or "Unknown artist").strip() or "Unknown artist"
-    lines = [
-        f"{track}",
-        f"by {artist_name}",
-        "",
-        "The rhythm keeps moving through the night,",
-        "and every beat says we're still alive.",
-        "Hold on to the moment, let the sound carry you.",
-        "Turn up the feeling, let the chorus rise.",
-        "Even when the words are lost, the memory remains.",
-        "This song is here to lift you up and carry you through.",
-        "",
-        f"{track} — {artist_name}",
-    ]
-    synced = [{"t": i * 3.0, "text": line} for i, line in enumerate(lines) if line]
-    plain = "\n".join(lines)
     return {
-        "found": True,
-        "synced": synced,
-        "plain": plain,
-        "source": "fallback",
+        "found": False,
+        "synced": [],
+        "plain": "",
+        "source": "none",
     }
 
 
@@ -856,10 +1020,13 @@ async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration
         plain = fallback["plain"]
         source = fallback["source"]
     
+    target_dur = (data.get("duration") if data else 0) or duration or 0
+    
     result = {
         "found": bool(synced or plain),
         "synced": synced,
         "plain": plain,
+        "targetDuration": target_dur,
         "source": source,
         "cached": False,
     }
@@ -869,6 +1036,7 @@ async def get_lyrics(title: str = Query(...), artist: str = Query(...), duration
         "found": result["found"],
         "synced": result["synced"],
         "plain": result["plain"],
+        "targetDuration": result["targetDuration"],
         "source": result["source"],
     }
     
@@ -896,124 +1064,115 @@ async def clear_lyrics_cache(user=Depends(get_current_user)):
     return {"cleared": old_size}
 
 
-TRANSLATIONS = {
-    "en": {
-        "nav_home": "Home", "nav_search": "Search", "nav_library": "Library",
-        "library_recently_played": "Recently Played", "library_favorites": "Favorites", "library_playlists": "Playlists", "library_uploads": "Uploads",
-        "library_songs": "Songs", "library_albums": "Albums", "library_artists": "Artists", "library_new_playlist": "New Playlist", "library_upload": "Upload",
-        "library_empty": "Your library is empty", "library_empty_desc": "Save songs, albums, and playlists to build your collection.",
-        "settings_title": "Settings", "settings_appearance": "Appearance", "settings_playback": "Playback",
-        "settings_account": "Account", "settings_privacy": "Privacy", "settings_application": "Application",
-        "theme_label": "Theme", "theme_light": "Light", "theme_dark": "Dark", "theme_system": "System",
-        "autoplay_title": "Autoplay", "autoplay_desc": "Automatically play the next song when the current one ends",
-        "crossfade_title": "Crossfade", "crossfade_desc": "Smoothly blend between songs",
-        "quality_title": "Audio Quality", "quality_desc": "Higher quality uses more data",
-        "profile_settings": "Profile Settings", "profile_settings_desc": "Edit your name, bio and avatar",
-        "sign_out": "Sign Out", "sign_out_desc": "Sign out of your account on this device",
-        "sign_in": "Sign In",
-        "history_title": "Save Listening History", "history_desc": "Keep a record of songs you play",
-        "recommendations_title": "Personalized Recommendations", "recommendations_desc": "Use your activity to tailor suggestions",
-        "notifications_title": "Notifications", "notifications_desc": "New releases and recommendations",
-        "language_title": "Language", "help_title": "Help", "help_desc": "Get answers to common questions",
-        "feedback_title": "Send Feedback", "feedback_desc": "Tell us what you think",
-        "about_title": "About", "about_desc": "AuraVibe v1.0 — Music that moves with you",
-        "browse_categories": "Browse Categories", "recently_searched": "Recently Searched", "clear": "Clear",
-        "select_a_song": "Select a song", "now_playing": "Now Playing", "lyrics": "Lyrics", "queue": "Queue",
-        "welcome": "Welcome", "good_morning": "Good morning", "good_afternoon": "Good afternoon", "good_evening": "Good evening",
-        "jump_back_in": "Jump Back In", "featured_mix": "Featured Mix", "play_all": "Play All", "shuffle": "Shuffle"
-    },
-    "fil": {
-        "nav_home": "Tahanan", "nav_search": "Maghanap", "nav_library": "Koleksyon",
-        "library_recently_played": "Kamakailang Pinatugtog", "library_favorites": "Mga Paborito", "library_playlists": "Mga Playlist", "library_uploads": "Mga Na-upload",
-        "library_songs": "Mga Kanta", "library_albums": "Mga Album", "library_artists": "Mga Artista", "library_new_playlist": "Bagong Playlist", "library_upload": "Mag-upload",
-        "library_empty": "Walang laman ang iyong koleksyon", "library_empty_desc": "Mag-save ng mga kanta, album, at playlist para mapalago ang iyong koleksyon.",
-        "settings_title": "Mga Setting", "settings_appearance": "Hitsura", "settings_playback": "Pagpapatugtog",
-        "settings_account": "Account", "settings_privacy": "Pribasiya", "settings_application": "Aplikasyon",
-        "theme_label": "Tema", "theme_light": "Maliwanag", "theme_dark": "Madilim", "theme_system": "Sistema",
-        "autoplay_title": "Awtomatikong Pagpapatugtog", "autoplay_desc": "Awtomatikong patugtugin ang susunod na kanta kapag natapos ang kasalukuyan",
-        "crossfade_title": "Crossfade", "crossfade_desc": "Swabeng pagsasama ng mga kanta",
-        "quality_title": "Kalidad ng Audio", "quality_desc": "Ang mas mataas na kalidad ay gumagamit ng mas maraming data",
-        "profile_settings": "Mga Setting ng Profile", "profile_settings_desc": "I-edit ang iyong pangalan, bio, at avatar",
-        "sign_out": "Mag-sign Out", "sign_out_desc": "Mag-sign out sa iyong account sa device na ito",
-        "sign_in": "Mag-sign In",
-        "history_title": "I-save ang Kasaysayan ng Pakikinig", "history_desc": "Magtago ng talaan ng mga kantang pinatugtog mo",
-        "recommendations_title": "Personaladong Rekomendasyon", "recommendations_desc": "Gamitin ang iyong aktibidad para sa mga suhestiyon",
-        "notifications_title": "Mga Abiso", "notifications_desc": "Mga bagong kanta at rekomendasyon",
-        "language_title": "Wika", "help_title": "Tulong", "help_desc": "Kumuha ng mga sagot sa karaniwang katanungan",
-        "feedback_title": "Magpadala ng Feedback", "feedback_desc": "Sabihin sa amin ang iyong saloobin",
-        "about_title": "Tungkol sa App", "about_desc": "AuraVibe v1.0 — Musika na kasabay ng iyong bawat galaw",
-        "browse_categories": "Mag-browse ng Kategorya", "recently_searched": "Kamakailang Hinanap", "clear": "Burahin",
-        "select_a_song": "Pumili ng kanta", "now_playing": "Kasalukuyang Tumutugtog", "lyrics": "Liriko", "queue": "Pila ng Kanta",
-        "welcome": "Maligayang Pagdating", "good_morning": "Magandang umaga", "good_afternoon": "Magandang hapon", "good_evening": "Magandang gabi",
-        "jump_back_in": "Pakinggan Muli", "featured_mix": "Tampok na Mix", "play_all": "Patugtugin Lahat", "shuffle": "Balasahin"
-    },
-    "es": {
-        "nav_home": "Inicio", "nav_search": "Buscar", "nav_library": "Biblioteca",
-        "library_recently_played": "Escuchado recientemente", "library_favorites": "Favoritos", "library_playlists": "Listas de reproducción", "library_uploads": "Subidas",
-        "library_songs": "Canciones", "library_albums": "Álbumes", "library_artists": "Artistas", "library_new_playlist": "Nueva lista", "library_upload": "Subir",
-        "library_empty": "Tu biblioteca está vacía", "library_empty_desc": "Guarda canciones, álbumes y listas para armar tu colección.",
-        "settings_title": "Ajustes", "settings_appearance": "Apariencia", "settings_playback": "Reproducción",
-        "settings_account": "Cuenta", "settings_privacy": "Privacidad", "settings_application": "Aplicación",
-        "theme_label": "Tema", "theme_light": "Claro", "theme_dark": "Oscuro", "theme_system": "Sistema",
-        "autoplay_title": "Reproducción automática", "autoplay_desc": "Reproduce la siguiente canción automáticamente al terminar",
-        "crossfade_title": "Fundido cruzado", "crossfade_desc": "Transición suave entre canciones",
-        "quality_title": "Calidad de audio", "quality_desc": "Mayor calidad consume más datos",
-        "profile_settings": "Ajustes de perfil", "profile_settings_desc": "Edita tu nombre, biografía y avatar",
-        "sign_out": "Cerrar sesión", "sign_out_desc": "Cerrar sesión en este dispositivo",
-        "sign_in": "Iniciar sesión",
-        "history_title": "Guardar historial", "history_desc": "Guarda un registro de lo que escuchas",
-        "recommendations_title": "Recomendaciones personalizadas", "recommendations_desc": "Usa tu actividad para personalizar sugerencias",
-        "notifications_title": "Notificaciones", "notifications_desc": "Nuevos lanzamientos y recomendaciones",
-        "language_title": "Idioma", "help_title": "Ayuda", "help_desc": "Respuestas a preguntas comunes",
-        "feedback_title": "Enviar comentarios", "feedback_desc": "Dinos qué opinas",
-        "about_title": "Acerca de", "about_desc": "AuraVibe v1.0 — Música que vibra contigo",
-        "browse_categories": "Explorar categorías", "recently_searched": "Búsquedas recientes", "clear": "Borrar",
-        "select_a_song": "Selecciona una canción", "now_playing": "Reproduciendo ahora", "lyrics": "Letras", "queue": "Cola",
-        "welcome": "Bienvenido", "good_morning": "Buenos días", "good_afternoon": "Buenas tardes", "good_evening": "Buenas noches",
-        "jump_back_in": "Volver a escuchar", "featured_mix": "Mix destacado", "play_all": "Reproducir todo", "shuffle": "Aleatorio"
-    },
-    "fr": {
-        "nav_home": "Accueil", "nav_search": "Rechercher", "nav_library": "Bibliothèque",
-        "library_recently_played": "Écoutés récemment", "library_favorites": "Favoris", "library_playlists": "Playlists", "library_uploads": "Téléversements",
-        "library_songs": "Titres", "library_albums": "Albums", "library_artists": "Artistes", "library_new_playlist": "Nouvelle playlist", "library_upload": "Importer",
-        "library_empty": "Votre bibliothèque est vide", "library_empty_desc": "Enregistrez des titres, albums et playlists pour enrichir votre collection.",
-        "settings_title": "Paramètres", "settings_appearance": "Apparence", "settings_playback": "Lecture",
-        "settings_account": "Compte", "settings_privacy": "Confidentialité", "settings_application": "Application",
-        "theme_label": "Thème", "theme_light": "Clair", "theme_dark": "Sombre", "theme_system": "Système",
-        "autoplay_title": "Lecture automatique", "autoplay_desc": "Lire automatiquement le morceau suivant à la fin",
-        "crossfade_title": "Fondu enchaîné", "crossfade_desc": "Transition fluide entre les morceaux",
-        "quality_title": "Qualité audio", "quality_desc": "Une qualité supérieure consomme plus de données",
-        "profile_settings": "Paramètres du profil", "profile_settings_desc": "Modifier votre nom, bio et avatar",
-        "sign_out": "Déconnexion", "sign_out_desc": "Déconnecter votre compte de cet appareil",
-        "sign_in": "Se connecter",
-        "history_title": "Enregistrer l'historique", "history_desc": "Conserver l'historique des morceaux écoutés",
-        "recommendations_title": "Recommandations personnalisées", "recommendations_desc": "Personnaliser les suggestions selon votre activité",
-        "notifications_title": "Notifications", "notifications_desc": "Nouveautés et recommandations",
-        "language_title": "Langue", "help_title": "Aide", "help_desc": "Réponses aux questions fréquentes",
-        "feedback_title": "Envoyer des commentaires", "feedback_desc": "Donnez-nous votre avis",
-        "about_title": "À propos", "about_desc": "AuraVibe v1.0 — La musique qui vous accompagne",
-        "browse_categories": "Parcourir les catégories", "recently_searched": "Recherches récentes", "clear": "Effacer",
-        "select_a_song": "Sélectionnez un morceau", "now_playing": "En cours de lecture", "lyrics": "Paroles", "queue": "File d'attente",
-        "welcome": "Bienvenue", "good_morning": "Bonjour", "good_afternoon": "Bon après-midi", "good_evening": "Bonsoir",
-        "jump_back_in": "Réécouter", "featured_mix": "Mix à la une", "play_all": "Tout lire", "shuffle": "Aléatoire"
-    }
+# ---------------- Dynamic Translation (Google Translate) ----------------
+from deep_translator import GoogleTranslator
+
+# English strings are the single source of truth — everything auto-translates from here
+ENGLISH_STRINGS = {
+    "nav_home": "Home", "nav_search": "Search", "nav_library": "Library",
+    "library_recently_played": "Recently Played", "library_favorites": "Favorites",
+    "library_playlists": "Playlists", "library_uploads": "Uploads",
+    "library_songs": "Songs", "library_albums": "Albums", "library_artists": "Artists",
+    "library_new_playlist": "New Playlist", "library_upload": "Upload",
+    "library_empty": "Your library is empty",
+    "library_empty_desc": "Save songs, albums, and playlists to build your collection.",
+    "settings_title": "Settings", "settings_appearance": "Appearance", "settings_playback": "Playback",
+    "settings_account": "Account", "settings_privacy": "Privacy", "settings_application": "Application",
+    "theme_label": "Theme", "theme_light": "Light", "theme_dark": "Dark", "theme_system": "System",
+    "autoplay_title": "Autoplay", "autoplay_desc": "Automatically play the next song when the current one ends",
+    "crossfade_title": "Crossfade", "crossfade_desc": "Smoothly blend between songs",
+    "quality_title": "Audio Quality", "quality_desc": "Higher quality uses more data",
+    "profile_settings": "Profile Settings", "profile_settings_desc": "Edit your name, bio and avatar",
+    "sign_out": "Sign Out", "sign_out_desc": "Sign out of your account on this device",
+    "sign_in": "Sign In",
+    "history_title": "Save Listening History", "history_desc": "Keep a record of songs you play",
+    "recommendations_title": "Personalized Recommendations",
+    "recommendations_desc": "Use your activity to tailor suggestions",
+    "notifications_title": "Notifications", "notifications_desc": "New releases and recommendations",
+    "language_title": "Language", "language_desc": "Choose your preferred display language",
+    "help_title": "Help", "help_desc": "Get answers to common questions", "help_button": "Open Guide",
+    "feedback_title": "Send Feedback", "feedback_desc": "Tell us what you think",
+    "about_title": "About", "about_desc": "Music — Stream, discover and feel the rhythm", "about_button": "View Details",
+    "browse_categories": "Browse Categories", "recently_searched": "Recently Searched", "clear": "Clear",
+    "select_a_song": "Select a song", "now_playing": "Now Playing", "lyrics": "Lyrics", "queue": "Queue",
+    "welcome": "Welcome", "good_morning": "Good morning", "good_afternoon": "Good afternoon",
+    "good_evening": "Good evening", "jump_back_in": "Jump Back In", "featured_mix": "Featured Mix",
+    "play_all": "Play All", "shuffle": "Shuffle",
+    "play_now": "Play Now", "browse_all": "Browse All",
+    "recently_played": "Recently Played", "made_for_you": "Made For You",
+    "mixes_subtitle": "Mixes tailored to your taste",
+    "popular_right_now": "Popular Right Now", "recommended": "Recommended",
+    "fresh_finds": "Fresh Finds", "featured_artist": "FEATURED ARTIST",
+    "top_artists": "Top Artists", "genres": "Genres",
 }
+
+# In-memory cache: { "fil": { "nav_home": "Tahanan", ... }, "es": { ... } }
+_translation_cache: dict[str, dict[str, str]] = {}
+
+
+def _translate_all(target_lang: str) -> dict[str, str]:
+    """Translate all English strings to target_lang using Google Translate, with caching."""
+    if target_lang == "en":
+        return ENGLISH_STRINGS
+
+    if target_lang in _translation_cache:
+        return _translation_cache[target_lang]
+
+    try:
+        # Map special language codes
+        lang_map = {"fil": "tl"}  # Google uses 'tl' for Filipino/Tagalog
+        google_lang = lang_map.get(target_lang, target_lang)
+
+        translator = GoogleTranslator(source="en", target=google_lang)
+
+        # Batch translate: join all values with a separator, translate once, split back
+        keys = list(ENGLISH_STRINGS.keys())
+        values = list(ENGLISH_STRINGS.values())
+        separator = " ||| "
+        combined = separator.join(values)
+
+        translated_combined = translator.translate(combined)
+        translated_values = [v.strip() for v in translated_combined.split("|||")]
+
+        # If split count matches, map back; otherwise fall back to one-by-one
+        if len(translated_values) == len(keys):
+            result = dict(zip(keys, translated_values))
+        else:
+            logger.warning(f"Batch split mismatch for '{target_lang}', translating one-by-one")
+            result = {}
+            for key, value in ENGLISH_STRINGS.items():
+                try:
+                    result[key] = translator.translate(value)
+                except Exception:
+                    result[key] = value
+
+        _translation_cache[target_lang] = result
+        logger.info(f"Translated {len(result)} strings to '{target_lang}' (cached)")
+        return result
+    except Exception as e:
+        logger.error(f"Translation to '{target_lang}' failed: {e}")
+        return ENGLISH_STRINGS
+
 
 @api_router.get("/translations")
 async def get_translations(lang: str = Query("en")):
-    lang_code = lang.lower()
+    lang_code = lang.lower().strip()
+    translations = _translate_all(lang_code)
     return {
-        "lang": lang_code if lang_code in TRANSLATIONS else "en",
-        "translations": TRANSLATIONS.get(lang_code, TRANSLATIONS["en"])
+        "lang": lang_code,
+        "translations": translations,
     }
+
 
 @api_router.get("/languages")
 async def get_available_languages():
+    """Return curated list of supported languages."""
     return [
         {"code": "en", "name": "English", "native": "English"},
         {"code": "fil", "name": "Filipino", "native": "Filipino"},
         {"code": "es", "name": "Spanish", "native": "Español"},
-        {"code": "fr", "name": "French", "native": "Français"}
+        {"code": "fr", "name": "French", "native": "Français"},
+        {"code": "ja", "name": "Japanese", "native": "日本語"},
     ]
 
 @api_router.get("/")
@@ -1039,6 +1198,14 @@ async def startup():
         logger.info("Storage initialized")
     except Exception as e:
         logger.error(f"Storage init failed: {e}")
+
+    # Pre-cache translations for all supported languages so switching is instant
+    for lang in ["fil", "es", "fr", "ja"]:
+        try:
+            _translate_all(lang)
+            logger.info(f"Pre-cached translations for '{lang}'")
+        except Exception as e:
+            logger.warning(f"Failed to pre-cache '{lang}': {e}")
 
 
 @app.on_event("shutdown")

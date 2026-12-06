@@ -7,13 +7,14 @@ import { SongActions } from "@/components/SongActions";
 
 const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
 
-export function SongRow({ song, list, index, number = null, onRemove = null, removeLabel = "Remove", showAlbum = true, testid = "song-row" }) {
+export function SongRow({ song, list, index, number = null, onRemove = null, removeLabel = "Remove", showAlbum = true, testid = "song-row", onSongClick = null }) {
   const { playSong, currentSong, isPlaying, togglePlay } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
   const isCurrent = currentSong?.id === song.id;
   const liked = isFavorite(song.id);
 
   const handlePlay = () => {
+    if (onSongClick) onSongClick(song);
     if (isCurrent) togglePlay();
     else playSong(song, list, index);
   };

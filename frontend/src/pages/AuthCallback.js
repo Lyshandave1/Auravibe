@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { AudioLines } from "lucide-react";
+import { LogoIcon } from "@/components/Logo";
 
 export default function AuthCallback() {
   const navigate = useNavigate();
@@ -47,8 +47,8 @@ export default function AuthCallback() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4" data-testid="auth-callback">
-      <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center animate-pulse">
-        <AudioLines size={26} className="text-white" />
+      <div className="animate-pulse">
+        <LogoIcon size={48} />
       </div>
       <p className="text-muted-foreground">Signing you in...</p>
     </div>

@@ -1,4 +1,5 @@
-import { AudioLines, Play } from "lucide-react";
+import { Play } from "lucide-react";
+import { Logo } from "@/components/Logo";
 
 export default function Login() {
   const handleLogin = () => {
@@ -19,12 +20,7 @@ export default function Login() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
         <div className="relative z-10 px-16">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-11 h-11 rounded-xl bg-primary flex items-center justify-center shadow-[0_2px_16px_rgba(255,51,102,0.5)]">
-              <AudioLines size={24} className="text-white" />
-            </div>
-            <span className="font-display text-2xl font-bold text-white">AuraVibe</span>
-          </div>
+          <Logo size="lg" showTagline={false} className="mb-6" />
           <h1 className="font-display text-5xl font-bold text-white leading-tight">Music that<br />moves with you.</h1>
           <p className="text-white/70 mt-4 text-lg max-w-md">Millions of songs, personalized mixes, and your own uploads — all in one beautifully simple player.</p>
         </div>
@@ -33,11 +29,8 @@ export default function Login() {
       {/* Right: sign in */}
       <div className="flex-1 flex items-center justify-center px-8 py-16">
         <div className="w-full max-w-sm">
-          <div className="flex md:hidden items-center gap-3 mb-10 justify-center">
-            <div className="w-11 h-11 rounded-xl bg-primary flex items-center justify-center">
-              <AudioLines size={24} className="text-white" />
-            </div>
-            <span className="font-display text-2xl font-bold">AuraVibe</span>
+          <div className="flex md:hidden justify-center mb-10">
+            <Logo size="lg" showTagline={false} />
           </div>
           <h2 className="font-display text-3xl font-bold">Welcome back</h2>
           <p className="text-muted-foreground mt-2">Sign in to start listening.</p>

@@ -1,7 +1,7 @@
 import { SongRow } from "@/components/SongRow";
 import { Music2 } from "lucide-react";
 
-export function SongList({ songs, onRemove = null, removeLabel = "Remove", numbered = false, emptyText = "No songs here yet", testid = "song-list" }) {
+export function SongList({ songs, onRemove = null, removeLabel = "Remove", numbered = false, emptyText = "No songs here yet", testid = "song-list", onSongClick = null }) {
   if (!songs || songs.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center" data-testid={`${testid}-empty`}>
@@ -22,6 +22,7 @@ export function SongList({ songs, onRemove = null, removeLabel = "Remove", numbe
           onRemove={onRemove ? () => onRemove(song, i) : null}
           removeLabel={removeLabel}
           testid={`${testid}-row-${i}`}
+          onSongClick={onSongClick}
         />
       ))}
     </div>

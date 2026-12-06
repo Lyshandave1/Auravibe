@@ -11,7 +11,7 @@ export const usePlayer = () => useContext(PlayerContext);
 export const getPlayableTrackSource = (song) => {
   if (!song) return null;
   if (typeof song.audioUrl === "string" && song.audioUrl.trim()) return "audio";
-  if (Array.isArray(song._ytIds) && song._ytIds.length) return "yt";
+  if (song.title || song.artist || (Array.isArray(song._ytIds) && song._ytIds.length)) return "yt";
   return null;
 };
 
@@ -34,7 +34,7 @@ export function PlayerProvider({ children }) {
   const [queue, setQueue] = useState(() => load("av_queue", []));
   const [currentIndex, setCurrentIndex] = useState(() => load("av_index", -1));
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(() => load("av_progress", 0));
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(() => load("av_volume", 0.8));
   const [muted, setMuted] = useState(() => load("av_muted", false));
@@ -44,28 +44,151 @@ export function PlayerProvider({ children }) {
   const [error, setError] = useState(false);
   const [ytReady, setYtReady] = useState(false);
   const autoplayRef = useRef(true);
+  const crossfadeRef = useRef(false);
+  const audioQualityRef = useRef("high");
+  const fadeIntervalRef = useRef(null);
+  const isFadingOutRef = useRef(false);
+  const resumeTimeRef = useRef(0);
+  const isInitialPlayingMount = useRef(true);
+  const autoResumedRef = useRef(false);
 
   const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   const currentSongRef = useRef(currentSong);
   currentSongRef.current = currentSong;
+  const queueRef = useRef(queue); queueRef.current = queue;
+  const currentIndexRef = useRef(currentIndex); currentIndexRef.current = currentIndex;
+  const shuffleRef = useRef(shuffle); shuffleRef.current = shuffle;
   const repeatRef = useRef(repeat); repeatRef.current = repeat;
   const volumeRef = useRef(volume); volumeRef.current = volume;
   const mutedRef = useRef(muted); mutedRef.current = muted;
+  const lastPrevClickRef = useRef(0);
+
+  const setupAutoplayFallback = useCallback((retryFn) => {
+    const onInteract = () => {
+      window.removeEventListener("click", onInteract);
+      window.removeEventListener("keydown", onInteract);
+      window.removeEventListener("touchstart", onInteract);
+      if (retryFn) retryFn();
+    };
+    window.addEventListener("click", onInteract, { once: true });
+    window.addEventListener("keydown", onInteract, { once: true });
+    window.addEventListener("touchstart", onInteract, { once: true });
+  }, []);
+
+  // Safe apply volume directly to active engines without triggering fade loops
+  const applyEngineVolume = useCallback((vol) => {
+    const targetVol = mutedRef.current ? 0 : Math.max(0, Math.min(1, vol));
+    if (audioRef.current) {
+      try { audioRef.current.volume = targetVol; } catch { }
+    }
+    if (ytRef.current && ytReadyRef.current && hasYtPlayer()) {
+      try {
+        if (mutedRef.current) ytRef.current.mute();
+        else {
+          ytRef.current.unMute();
+          ytRef.current.setVolume(targetVol * 100);
+        }
+      } catch { }
+    }
+  }, []);
+
+  // Stop any active fading interval
+  const clearFader = useCallback(() => {
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
+    isFadingOutRef.current = false;
+  }, []);
+
+  // Smooth Fade In (starts from 0 to user's set volume)
+  const fadeInCurrentTrack = useCallback((durationMs = 1500) => {
+    if (!crossfadeRef.current || mutedRef.current) {
+      applyEngineVolume(volumeRef.current);
+      return;
+    }
+    clearFader();
+    const targetVol = volumeRef.current;
+    if (targetVol <= 0) {
+      applyEngineVolume(0);
+      return;
+    }
+    const steps = 15;
+    const intervalTime = Math.max(20, Math.floor(durationMs / steps));
+    let step = 0;
+    applyEngineVolume(0);
+
+    fadeIntervalRef.current = setInterval(() => {
+      step++;
+      const curVol = (step / steps) * targetVol;
+      applyEngineVolume(curVol);
+      if (step >= steps) {
+        clearFader();
+        applyEngineVolume(targetVol);
+      }
+    }, intervalTime);
+  }, [applyEngineVolume, clearFader]);
+
+  // Smooth Fade Out (fades down then invokes callback on complete)
+  const fadeOutCurrentTrack = useCallback((onComplete, durationMs = 1200) => {
+    if (!crossfadeRef.current || mutedRef.current) {
+      clearFader();
+      if (onComplete) onComplete();
+      return;
+    }
+    clearFader();
+    isFadingOutRef.current = true;
+    const startVol = volumeRef.current;
+    if (startVol <= 0) {
+      clearFader();
+      if (onComplete) onComplete();
+      return;
+    }
+    const steps = 12;
+    const intervalTime = Math.max(20, Math.floor(durationMs / steps));
+    let step = 0;
+
+    fadeIntervalRef.current = setInterval(() => {
+      step++;
+      const curVol = Math.max(0, startVol * (1 - step / steps));
+      applyEngineVolume(curVol);
+      if (step >= steps) {
+        clearFader();
+        applyEngineVolume(0);
+        if (onComplete) onComplete();
+      }
+    }, intervalTime);
+  }, [applyEngineVolume, clearFader]);
 
   useEffect(() => {
-    if (!user) {
+    // Only reset queue if token was completely cleared / logged out
+    const token = localStorage.getItem("av_token");
+    if (!user && !token) {
       setIsPlaying(false);
-      try { audioRef.current && audioRef.current.pause(); } catch {}
-      try { ytRef.current && ytRef.current.stopVideo(); } catch {}
+      try { audioRef.current && audioRef.current.pause(); } catch { }
+      try { ytRef.current && ytRef.current.stopVideo(); } catch { }
       setQueue([]);
       setCurrentIndex(-1);
+      setProgress(0);
+      save("av_progress", 0);
+      save("av_playing", false);
     }
   }, [user]);
 
   const recordHistory = useCallback((song) => {
     if (!song) return;
+    // Check if user disabled Save Listening History in Settings
+    const isSaveHistoryEnabled = typeof window !== "undefined" ? (() => {
+      try {
+        const s = JSON.parse(localStorage.getItem("av_settings_cache") || "{}");
+        return s.saveHistory !== false;
+      } catch { return true; }
+    })() : true;
+
+    if (!isSaveHistoryEnabled) return;
+
     if (addHistoryEntry) addHistoryEntry(song);
-    api.post("/history", song).catch(() => {});
+    api.post("/history", song).catch(() => { });
   }, [addHistoryEntry]);
   const loadAndPlayRef = useRef(null);
 
@@ -105,12 +228,27 @@ export function PlayerProvider({ children }) {
           ytReadyRef.current = true;
           setYtReady(true);
           try { ytRef.current.setVolume((mutedRef.current ? 0 : volumeRef.current) * 100); } catch { /* noop */ }
-          if (pendingRef.current) { const s = pendingRef.current; pendingRef.current = null; playViaYT(s); }
+          if (pendingRef.current) {
+            const p = pendingRef.current;
+            pendingRef.current = null;
+            if (p && p.song) {
+              playViaYT(p.song, p.startSeconds || 0);
+            } else if (p) {
+              playViaYT(p, 0);
+            }
+          }
         },
         onStateChange: (e) => {
           const st = e.data; // -1 unstarted,0 ended,1 playing,2 paused,3 buffering,5 cued
-          if (st === 1) { setIsPlaying(true); setLoading(false); }
-          else if (st === 2) setIsPlaying(false);
+          if (st === 1) {
+            setIsPlaying(true);
+            setLoading(false);
+            if (resumeTimeRef.current > 0) {
+              const target = resumeTimeRef.current;
+              resumeTimeRef.current = 0;
+              try { ytRef.current.seekTo(target, true); } catch { }
+            }
+          } else if (st === 2) setIsPlaying(false);
           else if (st === 3) setLoading(true);
           else if (st === 0) handleEnded();
         },
@@ -160,58 +298,102 @@ export function PlayerProvider({ children }) {
     });
   }, [currentIndex, queue]);
 
-  const playViaAudio = useCallback((song) => {
+  const playViaAudio = useCallback((song, startSeconds = 0) => {
     if (!song || !song.audioUrl) {
       handleTrackFailure(song, "Track unavailable, skipping");
       return;
     }
+    const startSec = Math.max(0, Number(startSeconds) || 0);
     const audio = audioRef.current;
     engineRef.current = "audio";
     try { if (ytRef.current) ytRef.current.stopVideo(); } catch { /* noop */ }
     audio.src = resolveUrl(song.audioUrl);
     audio.load();
+    if (startSec > 0) {
+      const applyTime = () => {
+        try { audio.currentTime = startSec; } catch { }
+      };
+      audio.addEventListener("loadedmetadata", applyTime, { once: true });
+      audio.addEventListener("canplay", applyTime, { once: true });
+      audio.addEventListener("playing", applyTime, { once: true });
+    }
     const p = audio.play();
-    if (p && p.catch) p.catch(() => { handleTrackFailure(song, "Track unavailable, skipping"); });
-  }, [handleTrackFailure]);
+    if (p && p.catch) {
+      p.catch((err) => {
+        if (err && err.name === "NotAllowedError") {
+          setIsPlaying(false);
+          setupAutoplayFallback(() => {
+            try {
+              if (startSec > 0) audio.currentTime = startSec;
+              const playPromise = audio.play();
+              if (playPromise && playPromise.catch) playPromise.catch(() => {});
+            } catch { }
+          });
+        } else {
+          handleTrackFailure(song, "Track unavailable, skipping");
+        }
+      });
+    } else {
+      fadeInCurrentTrack();
+    }
+  }, [handleTrackFailure, fadeInCurrentTrack, setupAutoplayFallback]);
 
   const activePlayIdRef = useRef(0);
 
-  const playViaYT = useCallback(async (song) => {
+  const playViaYT = useCallback(async (song, startSeconds = 0) => {
     const playId = ++activePlayIdRef.current;
-    setError(false); setLoading(true); setProgress(0); setDuration(0);
+    const startSec = Math.max(0, Number(startSeconds) || 0);
+    resumeTimeRef.current = startSec;
+    setError(false); setLoading(true); setProgress(startSec); setDuration(0);
     try { audioRef.current && audioRef.current.pause(); } catch { /* noop */ }
-    
+
     const ids = await fetchYtIds(song);
     // If user already clicked next again while fetching, ignore this stale response
     if (activePlayIdRef.current !== playId) return;
 
     if (!ids || !ids.length) {
-      if (song.audioUrl) { playViaAudio(song); return; }
+      if (song.audioUrl) { playViaAudio(song, startSec); return; }
       handleTrackFailure(song, null);
       return;
     }
     engineRef.current = "yt";
     candidatesRef.current = { ids, idx: 0 };
     if (!ytReadyRef.current || !hasYtPlayer()) {
-      pendingRef.current = song;
+      pendingRef.current = { song, startSeconds: startSec };
       return;
     }
     try {
-      ytRef.current.setVolume((mutedRef.current ? 0 : volumeRef.current) * 100);
-      ytRef.current.loadVideoById(ids[0], 0);
+      const q = audioQualityRef.current;
+      const targetQuality = q === "low" ? "small" : q === "normal" ? "medium" : "highres";
+      if (typeof ytRef.current.setPlaybackQuality === "function") {
+        ytRef.current.setPlaybackQuality(targetQuality);
+      }
+      applyEngineVolume(crossfadeRef.current ? 0 : volumeRef.current);
+      ytRef.current.loadVideoById({
+        videoId: ids[0],
+        startSeconds: startSec
+      });
+      if (startSec > 0) {
+        try { ytRef.current.seekTo(startSec, true); } catch { }
+      }
+      fadeInCurrentTrack();
     } catch {
       if (ids.length > 1) {
         candidatesRef.current.idx = 1;
-        try { ytRef.current.loadVideoById(ids[1], 0); } catch {}
+        try {
+          ytRef.current.loadVideoById({ videoId: ids[1], startSeconds: startSec });
+          if (startSec > 0) ytRef.current.seekTo(startSec, true);
+          fadeInCurrentTrack();
+        } catch { }
       } else if (song.audioUrl) {
-        playViaAudio(song);
+        playViaAudio(song, startSec);
       } else {
         handleTrackFailure(song, null);
       }
     }
-  }, [fetchYtIds, handleTrackFailure, hasYtPlayer, playViaAudio]);
+  }, [fetchYtIds, handleTrackFailure, hasYtPlayer, playViaAudio, applyEngineVolume, fadeInCurrentTrack]);
 
-  const loadAndPlay = useCallback((song) => {
+  const loadAndPlay = useCallback((song, startSeconds = 0) => {
     if (!user) {
       promptSignIn();
       return;
@@ -222,9 +404,10 @@ export function PlayerProvider({ children }) {
       handleTrackFailure(song, null);
       return;
     }
-    setError(false); setLoading(true); setProgress(0);
-    if (song.source === "upload") { setDuration(0); playViaAudio(song); }
-    else playViaYT(song);
+    const startSec = Math.max(0, Number(startSeconds) || 0);
+    setError(false); setLoading(true); setProgress(startSec);
+    if (song.source === "upload") { setDuration(0); playViaAudio(song, startSec); }
+    else playViaYT(song, startSec);
   }, [user, promptSignIn, handleTrackFailure, playViaAudio, playViaYT]);
 
   // Safely record history in background effect when current song changes
@@ -238,29 +421,98 @@ export function PlayerProvider({ children }) {
     loadAndPlayRef.current = loadAndPlay;
   }, [loadAndPlay]);
 
+  // Auto-resume playback on page reload/refresh if it was playing before
+  useEffect(() => {
+    const token = localStorage.getItem("av_token");
+    const wasPlaying = load("av_playing", false);
+    const savedProgress = load("av_progress", 0);
+
+    if (wasPlaying && (user || token) && !autoResumedRef.current) {
+      autoResumedRef.current = true;
+      const initialQueue = load("av_queue", []);
+      const initialIndex = load("av_index", -1);
+      if (initialIndex >= 0 && initialIndex < initialQueue.length) {
+        const songToPlay = initialQueue[initialIndex];
+        if (songToPlay) {
+          if (songToPlay.source === "upload") {
+            playViaAudio(songToPlay, savedProgress);
+          } else {
+            playViaYT(songToPlay, savedProgress);
+          }
+
+          // Fallback in case browser autoplay policy blocks un-interacted play
+          setupAutoplayFallback(() => {
+            if (engineRef.current === "yt" && ytRef.current && typeof ytRef.current.playVideo === "function") {
+              try {
+                if (savedProgress > 0 && typeof ytRef.current.seekTo === "function") {
+                  ytRef.current.seekTo(savedProgress, true);
+                }
+                ytRef.current.playVideo();
+              } catch { }
+            } else if (audioRef.current && audioRef.current.paused) {
+              try {
+                if (savedProgress > 0) audioRef.current.currentTime = savedProgress;
+                const playPromise = audioRef.current.play();
+                if (playPromise && playPromise.catch) playPromise.catch(() => {});
+              } catch { }
+            }
+          });
+        }
+      }
+    }
+  }, [user, playViaAudio, playViaYT, setupAutoplayFallback]);
+
   // ---- transport ----
   const playSong = useCallback((song, list = null, index = null) => {
     if (!user) { promptSignIn(); return; }
     if (list && list.length) {
       const idx = index != null ? index : list.findIndex((s) => s.id === song.id);
       const i = idx >= 0 ? idx : 0;
-      setQueue(list); setCurrentIndex(i); loadAndPlay(list[i]);
+      setQueue(list);
+      setCurrentIndex(i);
+      loadAndPlay(list[i]);
     } else {
-      setQueue([song]); setCurrentIndex(0); loadAndPlay(song);
+      setQueue([song]);
+      setCurrentIndex(0);
+      loadAndPlay(song);
+      // Auto-populate upcoming queue in background so Skip Forward has next tracks
+      if (song.artist) {
+        api.get("/music/search", { params: { q: song.artist, limit: 15 } })
+          .then((res) => {
+            const results = res.data?.results || [];
+            const moreSongs = results.filter((s) => s.id !== song.id);
+            if (moreSongs.length > 0) {
+              setQueue((currentQ) => {
+                if (currentQ.length <= 1 && currentQ[0]?.id === song.id) {
+                  return [song, ...moreSongs];
+                }
+                return currentQ;
+              });
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, [loadAndPlay, user, promptSignIn]);
 
   const playCollection = useCallback((list, startIndex = 0, doShuffle = false) => {
     if (!user) { promptSignIn(); return; }
     if (!list || !list.length) return;
-    let finalList = list, idx = startIndex;
+    let finalList = [...list], idx = startIndex;
     if (doShuffle) {
       const first = list[startIndex];
       const rest = list.filter((_, i) => i !== startIndex);
-      for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-      finalList = [first, ...rest]; idx = 0; setShuffle(true);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      finalList = [first, ...rest];
+      idx = 0;
+      setShuffle(true);
     }
-    setQueue(finalList); setCurrentIndex(idx); loadAndPlay(finalList[idx]);
+    setQueue(finalList);
+    setCurrentIndex(idx);
+    loadAndPlay(finalList[idx]);
   }, [loadAndPlay, user, promptSignIn]);
 
   const togglePlay = useCallback(() => {
@@ -269,7 +521,7 @@ export function PlayerProvider({ children }) {
     if (engineRef.current === "yt") {
       const yt = ytRef.current;
       if (!yt || typeof yt.getPlayerState !== "function" || !ytReadyRef.current) {
-        loadAndPlay(currentSong);
+        loadAndPlay(currentSong, progress);
         return;
       }
       try {
@@ -277,22 +529,23 @@ export function PlayerProvider({ children }) {
         if (st === 1) {
           setIsPlaying(false);
           yt.pauseVideo();
-        } else if (st === 2 || st === 5 || st === -1) {
+        } else if (st === 2 || st === 5) {
           setIsPlaying(true);
           yt.playVideo();
+          fadeInCurrentTrack(800);
         } else {
-          loadAndPlay(currentSong);
+          loadAndPlay(currentSong, progress);
         }
       } catch {
-        loadAndPlay(currentSong);
+        loadAndPlay(currentSong, progress);
       }
     } else {
       const audio = audioRef.current;
       if (!audio || !audio.src) {
-        loadAndPlay(currentSong);
+        loadAndPlay(currentSong, progress);
       } else if (audio.paused) {
         setIsPlaying(true);
-        audio.play().catch(() => {
+        audio.play().then(() => fadeInCurrentTrack(800)).catch(() => {
           setIsPlaying(false);
           setError(true);
         });
@@ -301,49 +554,83 @@ export function PlayerProvider({ children }) {
         audio.pause();
       }
     }
-  }, [user, promptSignIn, currentSong, loadAndPlay]);
+  }, [user, promptSignIn, currentSong, progress, loadAndPlay, fadeInCurrentTrack]);
 
   const playIndex = useCallback((idx) => {
     if (!user) { promptSignIn(); return; }
-    if (idx < 0 || idx >= queue.length) return;
-    setCurrentIndex(idx); loadAndPlay(queue[idx]);
-  }, [user, promptSignIn, queue, loadAndPlay]);
+    const q = queueRef.current;
+    if (idx < 0 || idx >= q.length) return;
+    setCurrentIndex(idx);
+    loadAndPlay(q[idx]);
+  }, [user, promptSignIn, loadAndPlay]);
 
-  const next = useCallback((auto = false) => {
-    setCurrentIndex((idx) => {
-      if (!queue.length) return idx;
-      let n = idx + 1;
-      if (n >= queue.length) {
-        if (auto && repeatRef.current !== "all") {
-          setIsPlaying(false);
-          return idx;
-        }
-        n = 0; // Seamlessly loop to start on manual next
+  const next = useCallback(async (auto = false) => {
+    const q = queueRef.current;
+    const idx = currentIndexRef.current;
+    if (!q.length) return;
+
+    let n;
+    if (shuffleRef.current && q.length > 2) {
+      const candidates = q.map((_, i) => i).filter((i) => i !== idx);
+      n = candidates[Math.floor(Math.random() * candidates.length)];
+    } else {
+      n = idx + 1;
+    }
+
+    if (n >= q.length) {
+      if (auto && repeatRef.current !== "all") {
+        setIsPlaying(false);
+        return;
       }
-      loadAndPlay(queue[n]);
-      return n;
-    });
-  }, [queue, loadAndPlay]);
+      // If single song in queue and manual click, dynamically fetch artist songs
+      if (q.length === 1 && !auto && q[0]?.artist) {
+        try {
+          const res = await api.get("/music/search", { params: { q: q[0].artist, limit: 15 } });
+          const results = res.data?.results || [];
+          const moreSongs = results.filter((s) => s.id !== q[0].id);
+          if (moreSongs.length > 0) {
+            const newQ = [q[0], ...moreSongs];
+            setQueue(newQ);
+            setCurrentIndex(1);
+            loadAndPlay(moreSongs[0]);
+            return;
+          }
+        } catch { }
+      }
+      n = 0; // Loop to start
+    }
+
+    const playNextTrack = () => {
+      setCurrentIndex(n);
+      loadAndPlay(q[n]);
+    };
+
+    if (auto && crossfadeRef.current) {
+      fadeOutCurrentTrack(() => {
+        playNextTrack();
+      }, 800);
+    } else {
+      playNextTrack();
+    }
+  }, [loadAndPlay, fadeOutCurrentTrack]);
 
   const prev = useCallback(() => {
-    const curTime = engineRef.current === "yt" ? (ytRef.current && typeof ytRef.current.getCurrentTime === "function" ? (ytRef.current.getCurrentTime() || 0) : 0) : (audioRef.current?.currentTime || 0);
-    if (curTime > 3) {
-      if (engineRef.current === "yt") {
-        const yt = ytRef.current;
-        if (yt && typeof yt.seekTo === "function") yt.seekTo(0, true);
-      } else if (audioRef.current) {
-        audioRef.current.currentTime = 0;
-      }
-      return;
+    const q = queueRef.current;
+    const idx = currentIndexRef.current;
+    if (!q.length) return;
+
+    let p;
+    if (shuffleRef.current && q.length > 2) {
+      const candidates = q.map((_, i) => i).filter((i) => i !== idx);
+      p = candidates[Math.floor(Math.random() * candidates.length)];
+    } else {
+      p = idx - 1;
+      if (p < 0) p = q.length - 1; // Wrap to last song
     }
-    setCurrentIndex((idx) => {
-      if (!queue.length) return idx;
-      let p = idx - 1;
-      if (p < 0) p = queue.length - 1; // Seamlessly wrap to last song
-      loadAndPlay(queue[p]);
-      return p;
-    });
-  }, [queue, loadAndPlay]);
+
+    setCurrentIndex(p);
+    loadAndPlay(q[p]);
+  }, [loadAndPlay]);
 
   const seek = useCallback((time) => {
     if (engineRef.current === "yt") {
@@ -356,8 +643,21 @@ export function PlayerProvider({ children }) {
 
   const setVolume = useCallback((v) => { setVolumeState(v); if (v > 0 && muted) setMuted(false); }, [muted]);
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
-  const toggleShuffle = useCallback(() => setShuffle((s) => !s), []);
-  const toggleRepeat = useCallback(() => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off")), []);
+  const toggleShuffle = useCallback(() => {
+    setShuffle((s) => {
+      const nextVal = !s;
+      toast.success(nextVal ? "Shuffle on" : "Shuffle off");
+      return nextVal;
+    });
+  }, []);
+  const toggleRepeat = useCallback(() => {
+    setRepeat((r) => {
+      const nextVal = r === "off" ? "all" : r === "all" ? "one" : "off";
+      const label = nextVal === "all" ? "Repeat all" : nextVal === "one" ? "Repeat track" : "Repeat off";
+      toast.success(label);
+      return nextVal;
+    });
+  }, []);
 
   const handleEnded = useCallback(() => {
     if (repeatRef.current === "one") {
@@ -369,7 +669,8 @@ export function PlayerProvider({ children }) {
         }
       } else if (audioRef.current) {
         audioRef.current.currentTime = 0;
-        audioRef.current.play();
+        const playPromise = audioRef.current.play();
+        if (playPromise && playPromise.catch) playPromise.catch(() => {});
       }
       return;
     }
@@ -404,7 +705,9 @@ export function PlayerProvider({ children }) {
 
   const clearQueue = useCallback(() => {
     try { if (engineRef.current === "yt") ytRef.current?.stopVideo(); else audioRef.current?.pause(); } catch { /* noop */ }
-    setQueue([]); setCurrentIndex(-1); setIsPlaying(false);
+    setQueue([]); setCurrentIndex(-1); setIsPlaying(false); setProgress(0);
+    save("av_progress", 0);
+    save("av_playing", false);
   }, []);
 
   // HTML5 audio events
@@ -450,7 +753,7 @@ export function PlayerProvider({ children }) {
           }
         } catch { /* noop */ }
       }
-    }, 300);
+    }, 100);
     return () => clearInterval(id);
   }, [hasYtPlayer]);
 
@@ -466,8 +769,28 @@ export function PlayerProvider({ children }) {
   useEffect(() => { save("av_repeat", repeat); }, [repeat]);
   useEffect(() => { save("av_queue", queue); }, [queue]);
   useEffect(() => { save("av_index", currentIndex); }, [currentIndex]);
+  useEffect(() => {
+    if (isInitialPlayingMount.current) {
+      isInitialPlayingMount.current = false;
+      return;
+    }
+    save("av_playing", isPlaying);
+  }, [isPlaying]);
+  useEffect(() => {
+    if (progress > 0 && isPlaying) {
+      save("av_progress", Math.floor(progress));
+    }
+  }, [progress, isPlaying]);
 
   const setAutoplay = useCallback((v) => { autoplayRef.current = v; }, []);
+  const setCrossfade = useCallback((v) => { crossfadeRef.current = !!v; }, []);
+  const setAudioQuality = useCallback((q) => {
+    audioQualityRef.current = q || "high";
+    if (ytRef.current && typeof ytRef.current.setPlaybackQuality === "function") {
+      const target = q === "low" ? "small" : q === "normal" ? "medium" : "highres";
+      try { ytRef.current.setPlaybackQuality(target); } catch { }
+    }
+  }, []);
 
   return (
     <PlayerContext.Provider value={{
@@ -475,7 +798,8 @@ export function PlayerProvider({ children }) {
       volume, muted, shuffle, repeat, loading, error,
       playSong, playCollection, playIndex, togglePlay, next, prev, seek,
       setVolume, toggleMute, toggleShuffle, toggleRepeat,
-      addToQueue, playNext, removeFromQueue, reorderQueue, clearQueue, setAutoplay,
+      addToQueue, playNext, removeFromQueue, reorderQueue, clearQueue,
+      setAutoplay, setCrossfade, setAudioQuality,
     }}>
       {children}
     </PlayerContext.Provider>

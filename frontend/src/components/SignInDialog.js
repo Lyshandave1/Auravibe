@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
-import { AudioLines, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { LogoIcon } from "@/components/Logo";
 
 export function SignInDialog() {
   const { signInOpen, setSignInOpen } = useUI();
@@ -25,8 +26,8 @@ export function SignInDialog() {
     <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
       <DialogContent className="bg-card border-border sm:max-w-sm text-center" data-testid="signin-dialog">
         <div className="flex flex-col items-center pt-4 pb-2">
-          <div className="w-14 h-14 rounded-2xl bg-primary flex items-center justify-center shadow-[0_2px_16px_rgba(255,51,102,0.5)] mb-5">
-            <AudioLines size={28} className="text-white" />
+          <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-5">
+            <LogoIcon size={36} />
           </div>
           <DialogTitle className="font-display text-2xl font-bold">Sign in to listen</DialogTitle>
           <DialogDescription className="text-muted-foreground mt-2 text-sm max-w-xs">

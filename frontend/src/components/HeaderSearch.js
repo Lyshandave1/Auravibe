@@ -24,6 +24,9 @@ export function HeaderSearch() {
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef(null);
 
+  // Debounced navigation timer
+  const debounceTimerRef = useRef(null);
+
   // Sync input value with URL query param if changed externally or on route switch
   useEffect(() => {
     if (isArtistProfile || isSectionView) {
@@ -34,6 +37,13 @@ export function HeaderSearch() {
       setQuery("");
     }
   }, [searchParams, location.pathname, isArtistProfile, isSectionView]);
+
+  // Clean up timer on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, []);
 
   // Ctrl+K keyboard shortcut handler
   useEffect(() => {
@@ -51,35 +61,48 @@ export function HeaderSearch() {
     const val = e.target.value;
     setQuery(val);
 
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+
     if (isArtistProfile || isSectionView) {
-      // Instant in-page song filtering (no enter required)
+      // Instant in-page song filtering
       if (val.trim()) {
         navigate(`${location.pathname}?filter=${encodeURIComponent(val.trim())}`, { replace: true });
       } else {
         navigate(location.pathname, { replace: true });
       }
     } else if (location.pathname === "/search") {
+      debounceTimerRef.current = setTimeout(() => {
+        if (val.trim()) {
+          navigate(`/search?q=${encodeURIComponent(val.trim())}`, { replace: true });
+        } else {
+          navigate("/search", { replace: true });
+        }
+      }, 150);
+    } else {
+      // Typing from any other page (e.g. Home, Library)
       if (val.trim()) {
-        navigate(`/search?q=${encodeURIComponent(val.trim())}`, { replace: true });
-      } else {
-        navigate("/search", { replace: true });
+        debounceTimerRef.current = setTimeout(() => {
+          navigate(`/search?q=${encodeURIComponent(val.trim())}`);
+        }, 150);
       }
     }
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     if (query.trim()) {
       navigate(`/search?q=${encodeURIComponent(query.trim())}`);
       inputRef.current?.blur();
     } else if (location.pathname === "/search") {
-      navigate("/search");
+      navigate("/search", { replace: true });
     } else if (isArtistProfile || isSectionView) {
       inputRef.current?.blur();
     }
   };
 
   const handleClear = () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     setQuery("");
     if (isArtistProfile || isSectionView) {
       navigate(location.pathname, { replace: true });

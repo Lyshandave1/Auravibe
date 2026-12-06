@@ -22,22 +22,26 @@ import History from "@/pages/History";
 import Settings from "@/pages/Settings";
 import ArtistProfile from "@/pages/ArtistProfile";
 import SectionView from "@/pages/SectionView";
-import { AudioLines } from "lucide-react";
+import { LogoIcon } from "@/components/Logo";
 
 function SettingsSync() {
   const { settings } = useData();
-  const { setAutoplay } = usePlayer();
+  const { setAutoplay, setCrossfade, setAudioQuality } = usePlayer();
   useEffect(() => {
-    if (settings) setAutoplay(settings.autoplay ?? true);
-  }, [settings, setAutoplay]);
+    if (settings) {
+      setAutoplay(settings.autoplay ?? true);
+      setCrossfade(settings.crossfade ?? false);
+      setAudioQuality(settings.audioQuality || "high");
+    }
+  }, [settings, setAutoplay, setCrossfade, setAudioQuality]);
   return null;
 }
 
 function LoadingScreen() {
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-      <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center animate-pulse">
-        <AudioLines size={26} className="text-white" />
+      <div className="animate-pulse">
+        <LogoIcon size={48} />
       </div>
     </div>
   );

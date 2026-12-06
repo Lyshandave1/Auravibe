@@ -20,13 +20,10 @@ export function MusicPlayer() {
   } = usePlayer();
   const { isFavorite, toggleFavorite } = useData();
   const { toggleQueue, queueOpen } = useUI();
-  const [expanded, setExpanded] = useState(() => {
-    try { return localStorage.getItem("av_now_playing_expanded") === "true"; } catch { return false; }
-  });
+  const [expanded, setExpanded] = useState(false);
 
   const handleSetExpanded = (val) => {
     setExpanded(val);
-    try { localStorage.setItem("av_now_playing_expanded", String(val)); } catch { }
   };
 
   const liked = currentSong && isFavorite(currentSong.id);

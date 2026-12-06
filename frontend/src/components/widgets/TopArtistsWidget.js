@@ -4,43 +4,11 @@ import { Heart, ChevronRight } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
-
-const GLOBAL_CHART_ARTISTS = [
-  {
-    name: "Bruno Mars",
-    genre: "Pop / R&B",
-    listeners: "32.4M listeners",
-    coverUrl: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=200&auto=format&fit=crop&q=85",
-  },
-  {
-    name: "The Weeknd",
-    genre: "R&B / Pop",
-    listeners: "29.8M listeners",
-    coverUrl: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=200&auto=format&fit=crop&q=85",
-  },
-  {
-    name: "Billie Eilish",
-    genre: "Alternative",
-    listeners: "28.1M listeners",
-    coverUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=85",
-  },
-  {
-    name: "Taylor Swift",
-    genre: "Pop",
-    listeners: "27.3M listeners",
-    coverUrl: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=85",
-  },
-  {
-    name: "SZA",
-    genre: "R&B",
-    listeners: "24.9M listeners",
-    coverUrl: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=200&auto=format&fit=crop&q=85",
-  },
-];
+import { extractSystemTopArtists } from "@/lib/artists";
 
 export function TopArtistsWidget({ feed }) {
   const { t } = useLanguage();
-  const { history } = useData();
+  const { history, favorites } = useData();
   const { playSong } = usePlayer();
   const navigate = useNavigate();
 
@@ -67,63 +35,11 @@ export function TopArtistsWidget({ feed }) {
     return followedArtists.some((a) => a?.toLowerCase().trim() === name?.toLowerCase().trim());
   };
 
-  // Option 1: Combine User's most-played artists from history + Global Top Chart leaders
+  // Top artists calculated 100% dynamically from system data (history + favorites + feed)
   const topArtists = useMemo(() => {
-    const historyArtistMap = new Map();
-
-    // 1. Calculate user's personal top-listened artists from play history
-    if (history && history.length > 0) {
-      for (const h of history) {
-        if (!h?.song?.artist) continue;
-        const aname = h.song.artist.trim();
-        if (!historyArtistMap.has(aname)) {
-          historyArtistMap.set(aname, {
-            name: aname,
-            coverUrl: h.song.coverUrl,
-            genre: h.song.genre || "Music",
-            sampleSong: h.song,
-            playCount: 1,
-          });
-        } else {
-          const item = historyArtistMap.get(aname);
-          item.playCount += 1;
-          if (!item.coverUrl && h.song.coverUrl) item.coverUrl = h.song.coverUrl;
-          if (!item.sampleSong) item.sampleSong = h.song;
-        }
-      }
-    }
-
-    // Sort user's listened artists by play count
-    const userSorted = Array.from(historyArtistMap.values()).sort(
-      (a, b) => b.playCount - a.playCount
-    );
-
-    // 2. Merge: User's top artists first (up to 3), then fill remainder with Global Top Chart icons
-    const combined = [];
-    const seen = new Set();
-
-    for (const art of userSorted) {
-      if (combined.length >= 3) break;
-      seen.add(art.name.toLowerCase());
-      combined.push({
-        ...art,
-        listeners: `${(25 + art.playCount * 3.2).toFixed(1)}M listeners`,
-      });
-    }
-
-    for (const globalArt of GLOBAL_CHART_ARTISTS) {
-      if (combined.length >= 5) break;
-      if (!seen.has(globalArt.name.toLowerCase())) {
-        seen.add(globalArt.name.toLowerCase());
-        combined.push(globalArt);
-      }
-    }
-
-    return combined.slice(0, 5).map((art, idx) => ({
-      ...art,
-      rank: idx + 1,
-    }));
-  }, [history]);
+    const all = extractSystemTopArtists(feed, history, favorites);
+    return all.slice(0, 5);
+  }, [feed, history, favorites]);
 
   const handleArtistClick = (artist) => {
     navigate(`/artist/${encodeURIComponent(artist.name)}`);
@@ -157,8 +73,8 @@ export function TopArtistsWidget({ feed }) {
           {t("top_artists", "Top Artists")}
         </h3>
         <button
-          onClick={() => navigate("/search")}
-          className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors"
+          onClick={() => navigate("/section/top-artists")}
+          className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors cursor-pointer"
         >
           {t("see_all", "See all")} <ChevronRight size={13} />
         </button>

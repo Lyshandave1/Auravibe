@@ -37,6 +37,9 @@ export function DataProvider({ children }) {
       setHistory(h.data || []);
       setUploads(u.data || []);
       setSettings(s.data || null);
+      if (s.data) {
+        try { localStorage.setItem("av_settings_cache", JSON.stringify(s.data)); } catch {}
+      }
     } catch { /* noop */ }
   }, [user]);
 
@@ -59,44 +62,39 @@ export function DataProvider({ children }) {
     } catch {
       setFavorites((prev) => wasFav ? [song, ...prev] : prev.filter((s) => s.id !== song.id));
     }
-  }, [favoriteIds, user, promptSignIn]);
+  }, [favoriteIds, promptSignIn, user]);
 
-  const createPlaylist = useCallback(async (name, description) => {
+  const createPlaylist = useCallback(async (name, description = "") => {
     const res = await api.post("/playlists", { name, description });
     setPlaylists((prev) => [res.data, ...prev]);
-    toast.success("Playlist created", { description: name });
     return res.data;
   }, []);
 
   const updatePlaylist = useCallback(async (id, updates) => {
     const res = await api.put(`/playlists/${id}`, updates);
     setPlaylists((prev) => prev.map((p) => (p.id === id ? res.data : p)));
-    toast.success("Playlist updated");
     return res.data;
   }, []);
 
   const deletePlaylist = useCallback(async (id) => {
     await api.delete(`/playlists/${id}`);
     setPlaylists((prev) => prev.filter((p) => p.id !== id));
-    toast.success("Playlist deleted");
   }, []);
 
-  const addToPlaylist = useCallback(async (id, song) => {
-    const res = await api.post(`/playlists/${id}/songs`, song);
-    setPlaylists((prev) => prev.map((p) => (p.id === id ? res.data : p)));
-    toast.success("Added to playlist", { description: song.title });
+  const addToPlaylist = useCallback(async (playlistId, song) => {
+    const res = await api.post(`/playlists/${playlistId}/tracks`, song);
+    setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? res.data : p)));
     return res.data;
   }, []);
 
-  const removeFromPlaylist = useCallback(async (id, songId) => {
-    const res = await api.delete(`/playlists/${id}/songs/${songId}`);
-    setPlaylists((prev) => prev.map((p) => (p.id === id ? res.data : p)));
-    toast.success("Removed from playlist");
+  const removeFromPlaylist = useCallback(async (playlistId, songId) => {
+    const res = await api.delete(`/playlists/${playlistId}/tracks/${songId}`);
+    setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? res.data : p)));
     return res.data;
   }, []);
 
-  const reorderPlaylist = useCallback(async (id, order) => {
-    const res = await api.put(`/playlists/${id}/reorder`, { order });
+  const reorderPlaylist = useCallback(async (id, songIds) => {
+    const res = await api.put(`/playlists/${id}/reorder`, { song_ids: songIds });
     setPlaylists((prev) => prev.map((p) => (p.id === id ? res.data : p)));
     return res.data;
   }, []);
@@ -113,7 +111,11 @@ export function DataProvider({ children }) {
   }, []);
 
   const updateSettings = useCallback(async (updates) => {
-    setSettings((prev) => ({ ...prev, ...updates }));
+    setSettings((prev) => {
+      const merged = { ...prev, ...updates };
+      try { localStorage.setItem("av_settings_cache", JSON.stringify(merged)); } catch {}
+      return merged;
+    });
     try { await api.put("/settings", updates); } catch { /* noop */ }
   }, []);
 
