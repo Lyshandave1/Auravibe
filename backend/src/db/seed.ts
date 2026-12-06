@@ -339,6 +339,16 @@ export async function seedInitialData() {
   console.log("Checking schema and seed data in PostgreSQL...");
   await ensureSchemaTables();
 
+  // Eagerly purge stale pre-v8 cached lyrics, YouTube IDs, search/artist caches, and legacy home feed on boot
+  // so Railway deployments serve 100% clean data immediately on the very first request
+  await Promise.all([
+    db.execute(sql`DELETE FROM lyrics_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM search_cache`).catch(() => {}),
+    db.execute(sql`DELETE FROM artist_cache`).catch(() => {}),
+    db.execute(sql`DELETE FROM feed_cache WHERE id != 'home_feed_full_v10'`).catch(() => {}),
+  ]);
+
   // Seed Genres without overwriting dynamic API artwork
   for (const g of GENRE_CATALOG) {
     await db

@@ -254,7 +254,7 @@ const inFlightLyricsFrontend = new Map<string, Promise<LyricsResponse | null>>()
 
 function getLyricsCacheKey(song?: Song | null): string {
   if (!song) return "";
-  return `v6::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}`;
+  return `v8::${song.id || ""}::${(song.title || "").toLowerCase()}::${(song.artist || "").toLowerCase()}::${(song.album || "").toLowerCase()}`;
 }
 
 export function prefetchLyricsForSong(song?: Song | null): Promise<LyricsResponse | null> {
@@ -273,6 +273,7 @@ export function prefetchLyricsForSong(song?: Song | null): Promise<LyricsRespons
       params: {
         title: song.title,
         artist: song.artist,
+        album: song.album || "",
         duration: initDur,
         source: song.source || "",
         source_id: song.providerId || song.id || "",
@@ -346,7 +347,7 @@ const LyricLineItem = React.memo(function LyricLineItem({
           opacity,
           pointerEvents: isPast && !isJustPassed && !isUserScrolling ? "none" : "auto",
         }}
-        className={`am-lyric-line origin-left cursor-pointer rounded-2xl py-2 -mx-2 px-2 hover:opacity-100 font-apple-lyrics text-[1.65rem] xs:text-[1.9rem] sm:text-[2.35rem] lg:text-[2.75rem] font-black tracking-[-0.028em] leading-[1.24] sm:leading-[1.28] ${
+        className={`am-lyric-line origin-left cursor-pointer rounded-2xl py-2 -mx-2 px-2 hover:opacity-100 font-apple-lyrics text-[1.6rem] xs:text-[1.85rem] sm:text-[2.35rem] lg:text-[2.75rem] font-black tracking-[-0.014em] [word-spacing:0.06em] leading-[1.26] sm:leading-[1.3] ${
           isActive ? "text-white am-lyric-line-active" : ""
         }`}
       >
@@ -529,6 +530,7 @@ export function Lyrics({ song }: LyricsProps) {
           params: {
             title: song.title,
             artist: song.artist,
+            album: song.album || "",
             duration: roundedActual,
             source: song.source || "",
             source_id: song.providerId || song.id || "",
@@ -563,19 +565,44 @@ export function Lyrics({ song }: LyricsProps) {
 
   useEffect(() => {
     if (enrichedLines.length === 0) return;
-    const timer = setTimeout(() => {
+    const syncContainerLayout = (snapScroll = false) => {
+      const prevHeight = containerHeightRef.current;
       measureLayout();
+      const nextTarget = computeTargetScrollTop(activeIndexRef.current);
+      targetScrollTopRef.current = nextTarget;
+      // When switching from hidden mobile player tab (0px) to visible lyrics tab, snap immediately to active line
+      if (
+        (snapScroll || (prevHeight === 0 && containerHeightRef.current > 0)) &&
+        containerRef.current &&
+        !isUserScrollingRef.current
+      ) {
+        containerRef.current.scrollTop = nextTarget;
+        currentScrollTopRef.current = nextTarget;
+        scrollStartTopRef.current = nextTarget;
+        isAutoScrollingRef.current = false;
+        scrollInitializedRef.current = true;
+      }
+    };
+
+    const timer = setTimeout(() => {
+      syncContainerLayout(false);
     }, 80);
 
-    const onResize = () => {
-      measureLayout();
-      targetScrollTopRef.current = computeTargetScrollTop(activeIndexRef.current);
-    };
+    const onResize = () => syncContainerLayout(false);
     window.addEventListener("resize", onResize, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      ro = new ResizeObserver(() => {
+        syncContainerLayout(false);
+      });
+      ro.observe(containerRef.current);
+    }
 
     return () => {
       clearTimeout(timer);
       window.removeEventListener("resize", onResize);
+      if (ro) ro.disconnect();
     };
   }, [enrichedLines, measureLayout]); // eslint-disable-line
 

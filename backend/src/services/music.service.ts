@@ -153,7 +153,7 @@ export function isStrictArtistMatch(
 }
 
 const SPAM_KEYWORDS_REGEX =
-  /\b(?:karaoke|tribute to|made famous by|originally performed by|in the style of|ringtone|backing track|8-bit|8 bit|lullaby version|music box version|silent track)\b/i;
+  /\b(?:karaoke|tribute to|tribute band|made famous by|originally performed by|in the style of|soundalike|re-recorded|ringtone|backing track|minus one|8-bit|8 bit|chiptune|ukulele boys|piano bar|soundwaves|party tyme|sing king|zoom karaoke|charttraxx|amazing karaoke|vitamin string|rockabye baby|lullaby version|music box version|commentary|silent track)\b/i;
 
 const COMPILATION_ALBUM_REGEX =
   /\b(?:soundtrack|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix)\b/i;
@@ -853,15 +853,15 @@ async function fetchLivePHChartSongs(): Promise<Song[]> {
 
 export async function getHomeFeed(refresh = false): Promise<any> {
   if (!refresh) {
-    const cachedL1 = l1Cache.get("home_feed_full_v9");
+    const cachedL1 = l1Cache.get("home_feed_full_v10");
     if (cachedL1) return cachedL1;
 
     try {
       const dbFeed = await db.query.feedCache.findFirst({
-        where: eq(feedCache.id, "home_feed_full_v9"),
+        where: eq(feedCache.id, "home_feed_full_v10"),
       });
       if (dbFeed?.mixes && (dbFeed.mixes as any).popular?.length > 0) {
-        l1Cache.set("home_feed_full_v9", dbFeed.mixes, 900);
+        l1Cache.set("home_feed_full_v10", dbFeed.mixes, 900);
         return dbFeed.mixes;
       }
     } catch {}
@@ -1007,7 +1007,7 @@ export async function getHomeFeed(refresh = false): Promise<any> {
     await db
       .insert(feedCache)
       .values({
-        id: "home_feed_full_v9",
+        id: "home_feed_full_v10",
         mixes: result,
         updatedAt: new Date(),
       })
@@ -1017,7 +1017,7 @@ export async function getHomeFeed(refresh = false): Promise<any> {
       });
   } catch {}
 
-  l1Cache.set("home_feed_full_v9", result, 900);
+  l1Cache.set("home_feed_full_v10", result, 900);
   return result;
 }
 
@@ -1601,19 +1601,19 @@ export async function getArtistDetails(rawName: string): Promise<any> {
     const deezerSongs: Song[] = [];
 
     for (const { profile, tracks } of verifiedDzTrackLists) {
+      const profileIdNum = Number(profile.id || 0);
       tracks.forEach((dt: any, idx: number) => {
         if (!dt?.title) return;
-        const normT = normalizeSongTitle(dt.title);
-        if (!normT) return;
-        deezerVerifiedTitles.add(normT);
-        if (!deezerTitleRank.has(normT)) {
-          deezerTitleRank.set(normT, idx);
-        }
+        const combinedDzMeta = `${dt.title || ""} ${dt.artist?.name || ""} ${dt.album?.title || ""}`;
+        if (SPAM_KEYWORDS_REGEX.test(combinedDzMeta)) return;
 
-        // Build complete artist attribution from contributors so collabs (e.g. "Skusta Clee, Flow G") match strictly
-        const contribNames: string[] = Array.isArray(dt.contributors)
-          ? dt.contributors.map((c: any) => c?.name).filter(Boolean)
-          : [];
+        // Build complete artist attribution from contributors and verify this track genuinely belongs to the artist
+        const contributors: any[] = Array.isArray(dt.contributors) ? dt.contributors : [];
+        const contribNames: string[] = contributors.map((c: any) => c?.name).filter(Boolean);
+        const hasVerifiedProfileId =
+          (profileIdNum > 0 && Number(dt.artist?.id || 0) === profileIdNum) ||
+          (profileIdNum > 0 && contributors.some((c: any) => Number(c?.id || 0) === profileIdNum));
+
         let artistDisplay = dt.artist?.name || profile.name || name;
         if (
           contribNames.length > 1 &&
@@ -1621,7 +1621,15 @@ export async function getArtistDetails(rawName: string): Promise<any> {
         ) {
           artistDisplay = contribNames.join(", ");
         } else if (!isStrictArtistMatch(artistDisplay, name, dt.title)) {
+          if (!hasVerifiedProfileId) return;
           artistDisplay = `${artistDisplay}, ${profile.name || name}`;
+        }
+
+        const normT = normalizeSongTitle(dt.title);
+        if (!normT) return;
+        deezerVerifiedTitles.add(normT);
+        if (!deezerTitleRank.has(normT)) {
+          deezerTitleRank.set(normT, idx);
         }
 
         deezerSongs.push({
@@ -1819,6 +1827,13 @@ export async function getArtistDetails(rawName: string): Promise<any> {
       if (aid && blacklistedArtistIds.has(aid)) return;
 
       const normalized = normalizeItunesTrack(r);
+      if (
+        SPAM_KEYWORDS_REGEX.test(
+          `${normalized.title} ${normalized.artist} ${normalized.album || ""}`
+        )
+      ) {
+        return;
+      }
       const normTitle = normalizeSongTitle(normalized.title);
       if (!normTitle || imposterTrackTitles.has(normTitle)) return;
       if (!isStrictArtistMatch(normalized.artist, name, normalized.title)) return;

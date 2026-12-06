@@ -55,11 +55,11 @@ export function SongRow({
 
   return (
     <div
-      className="group grid grid-cols-[auto_1fr_auto] md:grid-cols-[32px_1fr_1fr_auto_auto] items-center gap-3 md:gap-4 px-3 py-2 rounded-lg hover:bg-accent transition-colors cursor-pointer"
-      onDoubleClick={handlePlay}
+      className="group grid grid-cols-[auto_1fr_auto] md:grid-cols-[32px_1fr_1fr_auto_auto] items-center gap-3 md:gap-4 px-3 py-2 rounded-lg hover:bg-accent active:bg-accent/80 transition-colors cursor-pointer touch-manipulation"
+      onClick={handlePlay}
       data-testid={testid}
     >
-      <div className="w-8 flex items-center justify-center shrink-0" onClick={handlePlay}>
+      <div className="w-8 flex items-center justify-center shrink-0">
         {isCurrent && isPlaying ? (
           <div className="flex items-end gap-0.5 h-4" data-testid={`${testid}-eq`}>
             <span className="eq-bar h-3" style={{ animationDelay: "0s" }} />
@@ -88,7 +88,7 @@ export function SongRow({
         )}
       </div>
 
-      <div className="flex items-center gap-3 min-w-0" onClick={handlePlay}>
+      <div className="flex items-center gap-3 min-w-0">
         <img
           src={resolveUrl(song.coverUrl) || FALLBACK}
           alt=""

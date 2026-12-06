@@ -20,9 +20,104 @@ function parseTimeTag(minStr: string, secStr: string, fracStr?: string, offsetSe
   return Math.max(0, min * 60 + sec + frac / 1000 + offsetSec);
 }
 
+const CYRILLIC_HOMOGLYPH_MAP: Record<string, string> = {
+  а: "a",
+  е: "e",
+  і: "i",
+  о: "o",
+  р: "p",
+  с: "c",
+  у: "y",
+  х: "x",
+  А: "A",
+  В: "B",
+  Е: "E",
+  І: "I",
+  К: "K",
+  М: "M",
+  Н: "H",
+  О: "O",
+  Р: "P",
+  С: "C",
+  Т: "T",
+  Х: "X",
+};
+
+function normalizeLyricRawChars(str = ""): string {
+  if (!str) return "";
+  return (
+    str
+      // Normalize Genius \u2005 four-per-em spaces, NBSP, ideographic & thin spaces to standard ASCII space
+      .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ")
+      // Strip zero-width invisible joiners/BOMs
+      .replace(/[\u200B-\u200D\uFEFF]/g, "")
+      // Convert Cyrillic homoglyph typos (e.g. "doubl\u0435XL", "fad\u0435s") only when adjacent to Latin letters
+      .replace(
+        /([A-Za-z])([аеіорсухАВЕІКМНОРСТХ]+)|([аеіорсухАВЕІКМНОРСТХ]+)(?=[A-Za-z])/g,
+        (_m, latPrefix, cyrAfter, cyrBefore) => {
+          if (latPrefix && cyrAfter) {
+            const fixed = Array.from(String(cyrAfter))
+              .map((ch) => CYRILLIC_HOMOGLYPH_MAP[ch] || ch)
+              .join("");
+            return `${latPrefix}${fixed}`;
+          }
+          if (cyrBefore) {
+            return Array.from(String(cyrBefore))
+              .map((ch) => CYRILLIC_HOMOGLYPH_MAP[ch] || ch)
+              .join("");
+          }
+          return _m;
+        }
+      )
+  );
+}
+
+function normalizeLyricLineSpacing(str = ""): string {
+  if (!str) return "";
+  return normalizeLyricRawChars(str)
+    // Missing space after ? ! ; : before a word or quote (e.g. "gawin?Bakit" -> "gawin? Bakit")
+    .replace(/([!?;:])([A-Za-z\u00C0-\u024F"“'(\[])/g, "$1 $2")
+    // Missing space after comma between words (e.g. "girlfriend,she's" -> "girlfriend, she's"), preserving 1,000
+    .replace(/([A-Za-z\u00C0-\u024F)'"”]),([A-Za-z\u00C0-\u024F"“'(])/g, "$1, $2")
+    // Missing space after sentence period (2+ lowercase letters before dot + uppercase start)
+    .replace(/([a-z\u00DF-\u024F]{2,})\.([A-Z\u00C0-\u00DE])/g, "$1. $2")
+    // Glued lowercase word + pronoun "I" / "I'm" / "I'll" / "I've" / "I'd" (e.g. "rememberI" -> "remember I")
+    .replace(/\b([A-Za-z\u00C0-\u024F]*[a-z\u00DF-\u024F])(I(?:\b|'(?:m|ll|ve|d)\b))/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function shouldForceSplitLyricTokens(prevText: string, nextCleanTxt: string): boolean {
+  if (!prevText || !nextCleanTxt) return false;
+
+  // 1. Previous token already ends with clause-closing punctuation and next starts a new word
+  if (
+    /[,!?;:.\)\]\}”"]$/.test(prevText) &&
+    /^[A-Za-z0-9\u00C0-\u024F"“'(\[]/.test(nextCleanTxt)
+  ) {
+    return true;
+  }
+
+  // 2. Lowercase ending followed immediately by Uppercase token (e.g. "double" + "XL", "remember" + "I")
+  // Preserve legitimate internal-capitalization prefixes (McDonald, MacBook, iPhone, YouTube, DeLa)
+  if (/[a-z\u00DF-\u024F]$/.test(prevText) && /^[A-Z\u00C0-\u00DE]/.test(nextCleanTxt)) {
+    if (/^(?:Mc|Mac|De|La|Le|Van|Von|Fitz|O'|D')$/.test(prevText)) {
+      return false;
+    }
+    if (/^(?:iPhone|iPad|iPod|iMac|eBay|YouTube|TikTok|PlayStation|SoundCloud)s?$/i.test(prevText + nextCleanTxt)) {
+      return false;
+    }
+    return true;
+  }
+
+  return false;
+}
+
 function decodeHtmlEntities(str = ""): string {
-  if (!str || !str.includes("&")) return str;
-  return str
+  if (!str) return "";
+  const normalized = normalizeLyricRawChars(str);
+  if (!normalized.includes("&")) return normalized;
+  return normalized
     .replace(/&apos;/gi, "'")
     .replace(/&quot;/gi, '"')
     .replace(/&amp;/gi, "&")
@@ -185,19 +280,44 @@ export function parseLrc(lrcText: string, trackTitle = "", artistName = ""): Syn
       timestamps.push(parseTimeTag(match[1], match[2], match[3], offsetSec));
     }
 
-    // Parse inline Enhanced LRC word tags (<mm:ss.xx>word) if present
+    // Parse inline Enhanced LRC word tags (<mm:ss.xx>word) if present, merging sub-word syllables accurately
     let parsedWords: SyncedLyricWord[] | undefined;
     if (/<(\d{2}):(\d{2})\.?(\d{1,3})?>/.test(bodyPart)) {
-      const rawWords: SyncedLyricWord[] = [];
+      const rawWords: Array<SyncedLyricWord & { _closed?: boolean }> = [];
       wordTagRegex.lastIndex = 0;
       let wMatch;
       while ((wMatch = wordTagRegex.exec(bodyPart)) !== null) {
         const wTime = parseTimeTag(wMatch[1], wMatch[2], wMatch[3], offsetSec);
-        const wText = wMatch[4].trim();
-        if (wText) {
-          rawWords.push({ time: wTime, text: wText });
-        } else if (rawWords.length > 0 && !rawWords[rawWords.length - 1].endTime) {
-          rawWords[rawWords.length - 1].endTime = wTime;
+        const rawSegment = normalizeLyricRawChars(wMatch[4] || "");
+        const wText = rawSegment.trim();
+        const startsWithSpace = /^\s/.test(rawSegment);
+        const endsWithSpace = /\s$/.test(rawSegment);
+        const isPurePunct = Boolean(wText) && /^[,.;:!?\)\]\}”'"—–-]+$/.test(wText);
+
+        if (!wText) {
+          if (rawWords.length > 0) {
+            const last = rawWords[rawWords.length - 1];
+            if (!last.endTime) last.endTime = wTime;
+            if (/\s/.test(rawSegment)) last._closed = true;
+          }
+          continue;
+        }
+
+        if (
+          rawWords.length > 0 &&
+          (isPurePunct ||
+            (!startsWithSpace &&
+              !rawWords[rawWords.length - 1]._closed &&
+              !shouldForceSplitLyricTokens(rawWords[rawWords.length - 1].text, wText)))
+        ) {
+          const prev = rawWords[rawWords.length - 1];
+          prev.text = `${prev.text}${wText}`;
+          prev._closed = endsWithSpace;
+        } else {
+          if (rawWords.length > 0 && !rawWords[rawWords.length - 1].endTime) {
+            rawWords[rawWords.length - 1].endTime = wTime;
+          }
+          rawWords.push({ time: wTime, text: wText, _closed: endsWithSpace });
         }
       }
       for (let i = 0; i < rawWords.length - 1; i++) {
@@ -206,16 +326,23 @@ export function parseLrc(lrcText: string, trackTitle = "", artistName = ""): Syn
         }
       }
       if (rawWords.length > 0) {
-        parsedWords = rawWords;
+        parsedWords = rawWords.map(({ time, endTime, text }) => ({
+          time,
+          ...(endTime ? { endTime } : {}),
+          text: normalizeLyricLineSpacing(text),
+        }));
       }
     }
 
-    const text = bodyPart
-      .replace(/<\d{2}:\d{2}\.?\d{0,3}>/g, " ")
-      .replace(/\[\d{2}:\d{2}\.?\d{0,3}\]/g, " ")
-      .replace(/\s*\^.*$/, "")
-      .replace(/\s+/g, " ")
-      .trim();
+    const text =
+      parsedWords && parsedWords.length > 0
+        ? normalizeLyricLineSpacing(parsedWords.map((w) => w.text).join(" "))
+        : normalizeLyricLineSpacing(
+            bodyPart
+              .replace(/<\d{2}:\d{2}\.?\d{0,3}>/g, " ")
+              .replace(/\[\d{2}:\d{2}\.?\d{0,3}\]/g, " ")
+              .replace(/\s*\^.*$/, "")
+          );
 
     // Preserve empty timestamp lines (e.g. "[00:14.99] ") as explicit vocal-end markers for the preceding line
     if (!text) {
@@ -317,7 +444,7 @@ function sanitizePlainLyrics(plainText: string, trackTitle = "", artistName = ""
   const normA = normalizeLyricTitle(artistName);
   const rawLines = decodeHtmlEntities(plainText)
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => normalizeLyricLineSpacing(l))
     .filter((l) => l.length > 0);
   const pseudoSynced: SyncedLyricLine[] = rawLines.map((text, idx) => ({
     time: idx,
@@ -332,13 +459,32 @@ function sanitizePlainLyrics(plainText: string, trackTitle = "", artistName = ""
 }
 
 function normalizeLyricTitle(str = ""): string {
-  return str
+  return normalizeLyricRawChars(str)
     .replace(/\s*[\(\[].*?[\)\]]/g, "")
+    .replace(/\s+[-–—]\s*(?:remaster(?:ed)?(?:\s+\d{4})?|single(?:\s+version)?|album\s+version|deluxe.*|explicit|clean|official.*)$/i, "")
     .replace(/\s+\b(?:feat\b\.?|featuring\b|ft\b\.?)\s+.*$/i, "")
     .toLowerCase()
     .replace(/[^a-z0-9\u00C0-\u024F\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function isExactOrQualifiedLyricTitleMatch(
+  candidateTitle: string,
+  targetCleanTitle: string
+): { exact: boolean; matched: boolean } {
+  const normCand = normalizeLyricTitle(candidateTitle);
+  const normTarget = normalizeLyricTitle(targetCleanTitle);
+  if (!normCand || !normTarget) return { exact: false, matched: false };
+  if (normCand === normTarget) return { exact: true, matched: true };
+
+  // Allow hyphenated subtitle editions (e.g. "Style - Taylor's Version") ONLY on full word boundaries,
+  // preventing substring collisions like "Freestyle" or "Out of Style" matching "Style"!
+  const dashBase = normalizeLyricTitle(candidateTitle.split(/\s+[-–—:]\s+/)[0] || "");
+  if (dashBase && dashBase === normTarget) {
+    return { exact: false, matched: true };
+  }
+  return { exact: false, matched: false };
 }
 
 function stripLyricCollaborators(artist = ""): string {
@@ -373,11 +519,66 @@ const VERSION_KEYWORDS = [
   "伴奏",
 ];
 
+function extractAlphaNumSeq(str = ""): string {
+  return normalizeLyricRawChars(str)
+    .toLowerCase()
+    .replace(/[^a-z0-9\u00C0-\u024F]/g, "");
+}
+
+function computeReferenceWordBoundaries(
+  lineStartSec: number,
+  yrcAlphaNum: string,
+  referenceLrcLines?: SyncedLyricLine[]
+): Set<number> | null {
+  if (!yrcAlphaNum || !referenceLrcLines || referenceLrcLines.length === 0) return null;
+  let bestRef: SyncedLyricLine | null = null;
+  let bestTimeDiff = Infinity;
+
+  for (const ref of referenceLrcLines) {
+    const diff = Math.abs(ref.time - lineStartSec);
+    if (diff <= 2.2 && diff < bestTimeDiff) {
+      if (extractAlphaNumSeq(ref.text) === yrcAlphaNum) {
+        bestRef = ref;
+        bestTimeDiff = diff;
+      }
+    }
+  }
+
+  if (!bestRef) {
+    for (const ref of referenceLrcLines) {
+      if (extractAlphaNumSeq(ref.text) === yrcAlphaNum) {
+        bestRef = ref;
+        break;
+      }
+    }
+  }
+
+  if (!bestRef?.text) return null;
+
+  const boundaries = new Set<number>();
+  let cursor = 0;
+  const refTokens = normalizeLyricLineSpacing(bestRef.text).split(/\s+/).filter(Boolean);
+  for (const tok of refTokens) {
+    const len = extractAlphaNumSeq(tok).length;
+    if (len > 0) {
+      cursor += len;
+      boundaries.add(cursor);
+    }
+  }
+  return boundaries.size > 0 ? boundaries : null;
+}
+
 // Parse NetEase Cloud Music YRC millisecond word-by-word format:
 // [lineStartMs,lineDurMs](wordStartMs,wordDurMs,0)Word (wordStartMs,wordDurMs,0)next
-export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): SyncedLyricLine[] {
+export function parseYrc(
+  yrcText: string,
+  trackTitle = "",
+  artistName = "",
+  referenceLrcLines?: SyncedLyricLine[]
+): SyncedLyricLine[] {
   if (!yrcText) return [];
-  const lines = yrcText.split("\n");
+  const normalizedYrc = decodeHtmlEntities(yrcText);
+  const lines = normalizedYrc.split("\n");
   const synced: SyncedLyricLine[] = [];
   const lineHeaderRegex = /^\[(\d+),(\d+)\](.*)$/;
   const wordTokenRegex = /\((\d+),(\d+),\d+\)([^\(]*)/g;
@@ -385,9 +586,10 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
   const normA = normalizeLyricTitle(artistName);
 
   for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("{")) continue; // Skip JSON credit metadata lines
-    const hMatch = trimmed.match(lineHeaderRegex);
+    const lineNoCr = rawLine.replace(/[\r\n]+$/, "");
+    const trimmedCheck = lineNoCr.trim();
+    if (!trimmedCheck || trimmedCheck.startsWith("{")) continue; // Skip JSON credit metadata lines
+    const hMatch = lineNoCr.trimStart().match(lineHeaderRegex);
     if (!hMatch) continue;
 
     const lineStartSec = Math.round((parseInt(hMatch[1], 10) / 1000) * 1000) / 1000;
@@ -395,6 +597,7 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
     const lineEndSec = Math.round((lineStartSec + lineDurSec) * 1000) / 1000;
     const body = hMatch[3];
 
+    const lineHasLatin = /[A-Za-z]/.test(body);
     const rawTokens: Array<{ start: number; end: number; rawText: string }> = [];
     wordTokenRegex.lastIndex = 0;
     let wMatch;
@@ -402,7 +605,14 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
       const wStart = Math.round((parseInt(wMatch[1], 10) / 1000) * 1000) / 1000;
       const wDur = Math.max(0.02, Math.round((parseInt(wMatch[2], 10) / 1000) * 1000) / 1000);
       const wEnd = Math.round((wStart + wDur) * 1000) / 1000;
-      const rawText = wMatch[3] || "";
+      let rawText = normalizeLyricRawChars(wMatch[3] || "");
+      // Convert isolated single-token Cyrillic homoglyph syllables (e.g. "(81610,210,0)\u0435" in "doubl\u0435XL") on Latin lines
+      if (lineHasLatin && rawText) {
+        rawText = rawText.replace(
+          /[аеіорсухАВЕІКМНОРСТХ]/g,
+          (ch) => CYRILLIC_HOMOGLYPH_MAP[ch] || ch
+        );
+      }
       if (rawText) {
         rawTokens.push({ start: wStart, end: wEnd, rawText });
       }
@@ -410,44 +620,95 @@ export function parseYrc(yrcText: string, trackTitle = "", artistName = ""): Syn
 
     if (rawTokens.length === 0) continue;
 
-    // Merge syllable/punctuation fragments that do not end with whitespace into whole space-separated words
-    const mergedWords: SyncedLyricWord[] = [];
+    const lineAlphaNum = extractAlphaNumSeq(rawTokens.map((t) => t.rawText).join(""));
+    const refBoundaries = computeReferenceWordBoundaries(
+      lineStartSec,
+      lineAlphaNum,
+      referenceLrcLines
+    );
+
+    // Merge true syllable/punctuation fragments while preserving standalone pause spaces & reference LRC word boundaries
+    const mergedWords: Array<SyncedLyricWord & { _closed?: boolean }> = [];
+    let consumedAlphaNum = 0;
+
     for (const tok of rawTokens) {
       const cleanTxt = tok.rawText.trim();
       const endsWithSpace = /\s$/.test(tok.rawText);
       const startsWithSpace = /^\s/.test(tok.rawText);
-      const isPurePunct = /^[,.;:!?\)\]\}”'"—–-]+$/.test(cleanTxt);
+      const isPurePunct = Boolean(cleanTxt) && /^[,.;:!?\)\]\}”'"—–-]+$/.test(cleanTxt);
 
-      if (!cleanTxt) continue;
+      // Standalone whitespace pause token (e.g. "(35320,210,0) " between "remember" and "I"):
+      // Close the previous word so the next token NEVER glues onto it!
+      if (!cleanTxt) {
+        if (/\s/.test(tok.rawText) && mergedWords.length > 0) {
+          mergedWords[mergedWords.length - 1]._closed = true;
+        }
+        continue;
+      }
+
+      const tokAlphaLen = extractAlphaNumSeq(cleanTxt).length;
+      const prev = mergedWords.length > 0 ? mergedWords[mergedWords.length - 1] : null;
+      const splitByRefLrc = Boolean(
+        !isPurePunct &&
+          tokAlphaLen > 0 &&
+          consumedAlphaNum > 0 &&
+          refBoundaries &&
+          refBoundaries.has(consumedAlphaNum)
+      );
+      const splitByHeuristic = Boolean(
+        prev && !isPurePunct && shouldForceSplitLyricTokens(prev.text, cleanTxt)
+      );
 
       if (
-        mergedWords.length > 0 &&
-        (isPurePunct || (!startsWithSpace && !(mergedWords[mergedWords.length - 1] as any)._closed))
+        prev &&
+        (isPurePunct ||
+          (!startsWithSpace && !prev._closed && !splitByRefLrc && !splitByHeuristic))
       ) {
-        const prev = mergedWords[mergedWords.length - 1];
         prev.text = `${prev.text}${cleanTxt}`;
         prev.endTime = Math.max(prev.endTime || prev.time, tok.end);
-        (prev as any)._closed = endsWithSpace;
+        prev._closed = endsWithSpace || /[!?.;:]$/.test(cleanTxt);
       } else {
-        const wObj: SyncedLyricWord & { _closed?: boolean } = {
-          time: tok.start,
-          endTime: tok.end,
-          text: cleanTxt,
-          _closed: endsWithSpace,
-        };
-        mergedWords.push(wObj);
+        // Post-split safety: if cleanTxt itself contains an internal glued boundary like "girlfriend,she's",
+        // split it proportionally across tok.start..tok.end so each word renders & highlights cleanly
+        const normalizedParts = normalizeLyricLineSpacing(cleanTxt).split(/\s+/).filter(Boolean);
+        if (normalizedParts.length > 1) {
+          const totalChars = Math.max(1, normalizedParts.reduce((sum, p) => sum + p.length, 0));
+          let subStart = tok.start;
+          const totalDur = Math.max(0.04, tok.end - tok.start);
+          normalizedParts.forEach((part, pIdx) => {
+            const partDur = (part.length / totalChars) * totalDur;
+            const subEnd =
+              pIdx === normalizedParts.length - 1
+                ? tok.end
+                : Math.round((subStart + partDur) * 1000) / 1000;
+            mergedWords.push({
+              time: subStart,
+              endTime: Math.max(subStart + 0.02, subEnd),
+              text: part,
+              _closed: pIdx < normalizedParts.length - 1 ? true : endsWithSpace,
+            });
+            subStart = subEnd;
+          });
+        } else {
+          mergedWords.push({
+            time: tok.start,
+            endTime: tok.end,
+            text: cleanTxt,
+            _closed: endsWithSpace,
+          });
+        }
       }
+
+      consumedAlphaNum += tokAlphaLen;
     }
 
     const cleanWords: SyncedLyricWord[] = mergedWords.map(({ time, endTime, text }) => ({
       time,
       endTime,
-      text,
+      text: text.trim(),
     }));
 
-    const fullText = cleanWords.map((w) => w.text).join(" ").trim();
-    if (!fullText) continue;
-
+    const fullText = normalizeLyricLineSpacing(cleanWords.map((w) => w.text).join(" "));
     if (!fullText) continue;
 
     synced.push({
@@ -473,14 +734,15 @@ interface NetEaseFetchResult {
 async function fetchNetEaseWordSyncedLyrics(
   title: string,
   artist: string,
-  duration = 0
+  duration = 0,
+  album = ""
 ): Promise<NetEaseFetchResult> {
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
     const cleanArtist = stripLyricCollaborators(artist);
-    const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = cleanArtist.toLowerCase();
     const lowerReqTitle = title.toLowerCase();
+    const reqWantsTv = /\btaylors?\s+version\b/i.test(`${title} ${album}`);
 
     const searchRes = await axios.post(
       "https://music.163.com/api/cloudsearch/pc",
@@ -506,19 +768,23 @@ async function fetchNetEaseWordSyncedLyrics(
     for (const s of songs) {
       const sTitle = String(s.name || "");
       const lowerSTitle = sTitle.toLowerCase();
-      const normSTitle = normalizeLyricTitle(sTitle);
       const sArtists: string[] = Array.isArray(s.ar)
         ? s.ar.map((a: any) => String(a.name || "").toLowerCase())
         : [];
       const sDurSec = s.dt ? Math.round(Number(s.dt) / 1000) : 0;
 
-      if (normSTitle !== normTargetTitle && !normSTitle.includes(normTargetTitle)) continue;
+      const titleMatch = isExactOrQualifiedLyricTitleMatch(sTitle, cleanTitle);
+      if (!titleMatch.matched) continue;
       const artistMatched = sArtists.some(
         (a) => a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a)
       );
       if (!artistMatched) continue;
 
-      let score = normSTitle === normTargetTitle ? 120 : 70;
+      let score = titleMatch.exact ? 120 : 85;
+      const itemHasTv = /\btaylors?\s+version\b/i.test(`${lowerSTitle} ${String(s.al?.name || "").toLowerCase()}`);
+      if (reqWantsTv === itemHasTv) score += 45;
+      else score -= 90;
+
       for (const kw of VERSION_KEYWORDS) {
         const reqHas = lowerReqTitle.includes(kw);
         const itemHas = lowerSTitle.includes(kw);
@@ -560,24 +826,12 @@ async function fetchNetEaseWordSyncedLyrics(
       ? bestSong.ar.map((a: any) => a.name).join(", ")
       : cleanArtist;
 
-    let yrcCandidate: { synced: SyncedLyricLine[]; plain: string; lrcDuration: number } | null = null;
-    const yrcRaw = lyrRes?.data?.yrc?.lyric;
-    if (yrcRaw && typeof yrcRaw === "string") {
-      const parsedYrc = parseYrc(yrcRaw, title, cleanArtist);
-      if (parsedYrc.length >= 4) {
-        yrcCandidate = {
-          synced: parsedYrc,
-          plain: parsedYrc.map((l) => l.text).join("\n"),
-          lrcDuration,
-        };
-      }
-    }
-
     let lrcCandidate: any | null = null;
+    let parsedCompanionLrc: SyncedLyricLine[] = [];
     const lrcRaw = lyrRes?.data?.lrc?.lyric;
     if (lrcRaw && typeof lrcRaw === "string" && /\[\d{2}:\d{2}/.test(lrcRaw)) {
-      const parsedLrc = parseLrc(lrcRaw, title, cleanArtist);
-      if (parsedLrc.length >= 4) {
+      parsedCompanionLrc = parseLrc(lrcRaw, title, cleanArtist);
+      if (parsedCompanionLrc.length >= 4) {
         lrcCandidate = {
           id: `netease_${bestSong.id}`,
           trackName: String(bestSong.name || title),
@@ -585,8 +839,21 @@ async function fetchNetEaseWordSyncedLyrics(
           albumName: String(bestSong.al?.name || ""),
           duration: lrcDuration,
           syncedLyrics: lrcRaw,
-          plainLyrics: parsedLrc.map((l) => l.text).join("\n"),
+          plainLyrics: parsedCompanionLrc.map((l) => l.text).join("\n"),
           _provider: "netease-lrc",
+        };
+      }
+    }
+
+    let yrcCandidate: { synced: SyncedLyricLine[]; plain: string; lrcDuration: number } | null = null;
+    const yrcRaw = lyrRes?.data?.yrc?.lyric;
+    if (yrcRaw && typeof yrcRaw === "string") {
+      const parsedYrc = parseYrc(yrcRaw, title, cleanArtist, parsedCompanionLrc);
+      if (parsedYrc.length >= 4) {
+        yrcCandidate = {
+          synced: parsedYrc,
+          plain: parsedYrc.map((l) => l.text).join("\n"),
+          lrcDuration,
         };
       }
     }
@@ -605,7 +872,6 @@ async function fetchQQMusicCandidates(
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
     const cleanArtist = stripLyricCollaborators(artist);
-    const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = normalizeLyricTitle(cleanArtist);
     const lowerReqTitle = title.toLowerCase();
 
@@ -630,21 +896,21 @@ async function fetchQQMusicCandidates(
     for (const s of list) {
       const sTitle = String(s.songname || "");
       const lowerSTitle = sTitle.toLowerCase();
-      const normSTitle = normalizeLyricTitle(sTitle);
       const sSingers: string[] = Array.isArray(s.singer)
         ? s.singer.map((a: any) => normalizeLyricTitle(String(a.name || "")))
         : [];
       const sDurSec = Number(s.interval || 0);
 
       if (!s.songmid) continue;
-      if (normSTitle !== normTargetTitle && !normSTitle.includes(normTargetTitle)) continue;
+      const qqTitleMatch = isExactOrQualifiedLyricTitleMatch(sTitle, cleanTitle);
+      if (!qqTitleMatch.matched) continue;
 
       const artistMatched = sSingers.some(
         (a) => a && (a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a))
       );
       if (!artistMatched) continue;
 
-      let score = normSTitle === normTargetTitle ? 120 : 70;
+      let score = qqTitleMatch.exact ? 120 : 85;
       for (const kw of VERSION_KEYWORDS) {
         const reqHas = lowerReqTitle.includes(kw);
         const itemHas = lowerSTitle.includes(kw);
@@ -751,16 +1017,18 @@ export async function fetchLyrics(
   title: string,
   artist: string,
   duration = 0,
-  refresh = false
+  refresh = false,
+  album = ""
 ): Promise<LyricsResponse> {
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
-  const key = `v7:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const tvTag = /\btaylors?\s+version\b/i.test(`${title} ${album}`) ? "|tv" : "";
+  const key = `v8:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
 
   if (!legacyLyricsCachePurged) {
     legacyLyricsCachePurged = true;
     try {
-      await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v7:%'`);
+      await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v8:%'`);
     } catch {
       // Ignore cleanup error
     }
@@ -770,7 +1038,7 @@ export async function fetchLyrics(
     return inFlightLyricsRequests.get(key)!;
   }
 
-  const promise = fetchLyricsInternal(key, title, artist, effectiveDuration, refresh);
+  const promise = fetchLyricsInternal(key, title, artist, effectiveDuration, refresh, album);
   if (!refresh) {
     inFlightLyricsRequests.set(key, promise);
     promise.finally(() => {
@@ -785,7 +1053,8 @@ async function fetchLyricsInternal(
   title: string,
   artist: string,
   duration = 0,
-  refresh = false
+  refresh = false,
+  album = ""
 ): Promise<LyricsResponse> {
   if (!refresh) {
     try {
@@ -816,17 +1085,16 @@ async function fetchLyricsInternal(
   try {
     const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
     const cleanArtist = stripLyricCollaborators(artist);
-    const normTargetTitle = normalizeLyricTitle(cleanTitle);
     const targetArtist = cleanArtist.toLowerCase();
     const lowerRequestedTitle = title.toLowerCase();
 
     // Query LRCLIB, NetEase (YRC + LRC), and QQ Music Synced LRC in parallel with Early-Exit Racing:
-    // As soon as NetEase YRC word-sync OR LRCLIB synced lyrics resolve, give slower providers at most
-    // a 350-400ms grace window instead of blocking on a multi-second timeout.
+    // As soon as NetEase YRC word-sync OR LRCLIB synced lyrics resolve, give slower providers a balanced
+    // grace window (900ms for 2-step NetEase YRC word-sync) instead of blocking on a multi-second timeout.
     const lrclibPromise = lrclibGetWithRetry("https://lrclib.net/api/search", {
       q: `${cleanArtist} ${cleanTitle}`,
     });
-    const netEasePromise = fetchNetEaseWordSyncedLyrics(title, artist, duration);
+    const netEasePromise = fetchNetEaseWordSyncedLyrics(title, artist, duration, album);
     const qqPromise = fetchQQMusicCandidates(title, artist, duration);
 
     const graceWait = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
@@ -847,9 +1115,9 @@ async function fetchLyricsInternal(
     ]);
 
     const [searchRes, netEaseRes, qqCandidates] = await Promise.all([
-      graceWait<any>(lrclibPromise, 400, null),
-      graceWait<NetEaseFetchResult>(netEasePromise, 400, { yrcCandidate: null, lrcCandidate: null }),
-      graceWait<any[]>(qqPromise, 350, []),
+      graceWait<any>(lrclibPromise, 500, null),
+      graceWait<NetEaseFetchResult>(netEasePromise, 900, { yrcCandidate: null, lrcCandidate: null }),
+      graceWait<any[]>(qqPromise, 450, []),
     ]);
 
     const exactRes =
@@ -975,8 +1243,7 @@ async function fetchLyricsInternal(
       // Check if we have at least one exact studio-duration synced candidate (|diff| <= 2.5s)
       const studioMatchedCandidates = enrichedPool.filter((c) => {
         if (c.parsedSynced.length < 3) return false;
-        const normItemTitle = normalizeLyricTitle(c.item.trackName || "");
-        if (normItemTitle !== normTargetTitle && !normItemTitle.includes(normTargetTitle)) {
+        if (!isExactOrQualifiedLyricTitleMatch(c.item.trackName || "", cleanTitle).matched) {
           return false;
         }
         if (duration > 0 && c.item.duration > 0 && Math.abs(c.item.duration - duration) > 2.5) {
@@ -990,8 +1257,7 @@ async function fetchLyricsInternal(
       const validSyncedStarts = enrichedPool
         .filter((c) => {
           if (c.parsedSynced.length < 3) return false;
-          const normItemTitle = normalizeLyricTitle(c.item.trackName || "");
-          if (normItemTitle !== normTargetTitle && !normItemTitle.includes(normTargetTitle)) {
+          if (!isExactOrQualifiedLyricTitleMatch(c.item.trackName || "", cleanTitle).matched) {
             return false;
           }
           if (duration > 0 && c.item.duration > 0 && Math.abs(c.item.duration - duration) > 4.5) {
@@ -1018,21 +1284,19 @@ async function fetchLyricsInternal(
           const lowerItemArtist = (item.artistName || "").toLowerCase();
           const lowerItemTitle = (item.trackName || "").toLowerCase();
           const lowerItemAlbum = (item.albumName || "").toLowerCase();
-          const normItemTitle = normalizeLyricTitle(item.trackName || "");
           const normItemArtist = normalizeLyricTitle(item.artistName || "");
           const normTargetArtist = normalizeLyricTitle(cleanArtist);
 
-          // 1. Strict title verification
-          const titleExact =
-            normItemTitle === normTargetTitle || lowerItemTitle === cleanTitle.toLowerCase();
-          const titleContains =
-            normTargetTitle.length >= 3 &&
-            (normItemTitle.includes(normTargetTitle) || normTargetTitle.includes(normItemTitle));
+          // 1. Strict title verification (prevents substring false matches like "Freestyle" for "Style")
+          const itemTitleMatch = isExactOrQualifiedLyricTitleMatch(
+            item.trackName || "",
+            cleanTitle
+          );
 
-          if (titleExact) {
+          if (itemTitleMatch.exact) {
             score += 130;
-          } else if (titleContains) {
-            score += 65;
+          } else if (itemTitleMatch.matched) {
+            score += 80;
           } else {
             return { ...c, score: -9999 };
           }

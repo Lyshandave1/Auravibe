@@ -166,6 +166,7 @@ router.get("/music/youtube", async (req, res) => {
   try {
     const title = ((req.query.title as string) || "").trim();
     const artist = ((req.query.artist as string) || "").trim();
+    const album = ((req.query.album as string) || "").trim();
     const duration = parseInt(req.query.duration as string, 10) || 0;
     const refresh = req.query.refresh === "true";
 
@@ -174,9 +175,9 @@ router.get("/music/youtube", async (req, res) => {
     }
 
     // Fire-and-forget background lyrics warm-up so PostgreSQL caches lyrics alongside YouTube resolution
-    fetchLyrics(title, artist, duration, false).catch(() => {});
+    fetchLyrics(title, artist, duration, false, album).catch(() => {});
 
-    const ids = await resolveYoutubeVideos(title, artist, duration, refresh);
+    const ids = await resolveYoutubeVideos(title, artist, duration, refresh, album);
     return res.json({ ids, videoId: ids[0] || null });
   } catch (error: any) {
     return res.status(500).json({ detail: error.message, ids: [], videoId: null });
@@ -206,7 +207,7 @@ router.get("/music/prewarm", prewarmStreamsHandler);
 router.get("/music/stream/:videoId", async (req, res) => {
   try {
     const videoId = String(req.params.videoId || "").trim();
-    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    if (videoId !== "cloudmaster" && !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
       return res.status(400).json({ detail: "Invalid videoId" });
     }
 
@@ -214,6 +215,7 @@ router.get("/music/stream/:videoId", async (req, res) => {
     const metaHint = {
       title: typeof req.query.title === "string" ? req.query.title : undefined,
       artist: typeof req.query.artist === "string" ? req.query.artist : undefined,
+      album: typeof req.query.album === "string" ? req.query.album : undefined,
       duration: req.query.duration ? Number(req.query.duration) || 0 : undefined,
     };
 

@@ -11,13 +11,45 @@ import {
   userUploads,
   followedArtists,
 } from "../db/schema.js";
-import { eq, and, desc, asc, inArray } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import multer from "multer";
 import path from "path";
 import { getUploadsPath, streamLocalFile } from "../services/storage.service.js";
 
 const router = Router();
+
+// Upsert canonical song row and self-heal missing album, coverUrl, audioUrl, or 0/30s placeholder duration
+async function upsertCanonicalSong(executor: typeof db | any, songData: any) {
+  const newAlbum = String(songData.album || "").trim();
+  const newCover = String(songData.coverUrl || "").trim();
+  const newAudio = String(songData.audioUrl || "").trim();
+  const newDur = Math.round(Number(songData.duration || 0));
+
+  await executor
+    .insert(songs)
+    .values({
+      id: String(songData.id),
+      title: songData.title || "Untitled",
+      artist: songData.artist || "Unknown Artist",
+      album: newAlbum,
+      coverUrl: newCover,
+      audioUrl: newAudio,
+      duration: newDur,
+      genre: songData.genre || "",
+      source: songData.source || "itunes",
+      playbackMode: songData.playbackMode || "resolver",
+    })
+    .onConflictDoUpdate({
+      target: songs.id,
+      set: {
+        album: sql`CASE WHEN ${songs.album} IS NULL OR ${songs.album} = '' THEN ${newAlbum} ELSE ${songs.album} END`,
+        coverUrl: sql`CASE WHEN ${songs.coverUrl} IS NULL OR ${songs.coverUrl} = '' THEN ${newCover} ELSE ${songs.coverUrl} END`,
+        audioUrl: sql`CASE WHEN ${songs.audioUrl} IS NULL OR ${songs.audioUrl} = '' THEN ${newAudio} ELSE ${songs.audioUrl} END`,
+        duration: sql`CASE WHEN (${songs.duration} IS NULL OR ${songs.duration} <= 30) AND ${newDur} > 30 THEN ${newDur} ELSE ${songs.duration} END`,
+      },
+    });
+}
 
 const ALLOWED_AUDIO_EXTS = new Set([
   ".mp3",
@@ -95,22 +127,8 @@ router.post(
         return res.status(400).json({ detail: "Missing song data" });
       }
 
-      // Ensure canonical song exists
-      await db
-        .insert(songs)
-        .values({
-          id: songData.id,
-          title: songData.title || "Untitled",
-          artist: songData.artist || "Unknown Artist",
-          album: songData.album || "",
-          coverUrl: songData.coverUrl || "",
-          audioUrl: songData.audioUrl || "",
-          duration: songData.duration || 0,
-          genre: songData.genre || "",
-          source: songData.source || "itunes",
-          playbackMode: songData.playbackMode || "resolver",
-        })
-        .onConflictDoNothing();
+      // Ensure canonical song exists and self-heals missing metadata
+      await upsertCanonicalSong(db, songData);
 
       const existing = await db.query.favorites.findFirst({
         where: and(eq(favorites.userId, userId), eq(favorites.songId, songData.id)),
@@ -141,21 +159,7 @@ router.post("/favorites", authenticateToken, async (req: AuthenticatedRequest, r
     const songData = req.body.song || req.body;
     if (!songData?.id) return res.status(400).json({ detail: "Missing song data" });
 
-    await db
-      .insert(songs)
-      .values({
-        id: songData.id,
-        title: songData.title || "Untitled",
-        artist: songData.artist || "Unknown Artist",
-        album: songData.album || "",
-        coverUrl: songData.coverUrl || "",
-        audioUrl: songData.audioUrl || "",
-        duration: songData.duration || 0,
-        genre: songData.genre || "",
-        source: songData.source || "itunes",
-        playbackMode: songData.playbackMode || "resolver",
-      })
-      .onConflictDoNothing();
+    await upsertCanonicalSong(db, songData);
 
     await db
       .insert(favorites)
@@ -429,22 +433,8 @@ const addSongToPlaylist = async (req: AuthenticatedRequest, res: Response) => {
     }
 
     await db.transaction(async (tx) => {
-      // 1. Ensure canonical song
-      await tx
-        .insert(songs)
-        .values({
-          id: songData.id,
-          title: songData.title || "Untitled",
-          artist: songData.artist || "Unknown Artist",
-          album: songData.album || "",
-          coverUrl: songData.coverUrl || "",
-          audioUrl: songData.audioUrl || "",
-          duration: songData.duration || 0,
-          genre: songData.genre || "",
-          source: songData.source || "itunes",
-          playbackMode: songData.playbackMode || "resolver",
-        })
-        .onConflictDoNothing();
+      // 1. Ensure canonical song and self-heal missing metadata
+      await upsertCanonicalSong(tx, songData);
 
       // 2. Count existing tracks for next order
       const currentTracks = await tx.query.playlistTracks.findMany({
@@ -568,20 +558,7 @@ router.post("/history", authenticateToken, async (req: AuthenticatedRequest, res
     const songData = req.body?.song || req.body;
     if (!songData?.id) return res.status(400).json({ detail: "Song required" });
 
-    await db
-      .insert(songs)
-      .values({
-        id: songData.id,
-        title: songData.title || "Untitled",
-        artist: songData.artist || "Unknown Artist",
-        album: songData.album || "",
-        coverUrl: songData.coverUrl || "",
-        audioUrl: songData.audioUrl || "",
-        duration: songData.duration || 0,
-        genre: songData.genre || "",
-        source: songData.source || "itunes",
-      })
-      .onConflictDoNothing();
+    await upsertCanonicalSong(db, songData);
 
     const [entry] = await db
       .insert(listeningHistory)

@@ -79,7 +79,8 @@ export const usePlayer = (): PlayerContextType => {
 // -> Transparent Mastering Glue Compressor (-3.5 dB, 1.5:1) -> +2.45x (+7.8 dB) Clean Loudness Gain Stage
 // -> -0.3 dBFS True-Peak Brickwall Ceiling Limiter (zero mid-song pumping/ducking).
 const DIRECT_AUDIO_BOOST = 2.45;
-const YOUTUBE_RESOLVER_VERSION = 10;
+const YOUTUBE_RESOLVER_VERSION = 11;
+const STREAM_ENGINE_VERSION = "2";
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
 
 const prefersDirectAudio = (song: Song | null): boolean =>
@@ -858,6 +859,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             params: {
               title: song.title,
               artist: song.artist,
+              album: song.album || undefined,
               duration: song.duration ? Math.round(song.duration) : 0,
               refresh: forceRefresh ? true : undefined,
             },
@@ -934,7 +936,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     ): boolean => {
       if (!failedVid || !song) return false;
       masterStreamActiveVideoIdRef.current = null;
-      masterStreamFailedIdsRef.current.add(failedVid);
+      const failKey = failedVid === "cloudmaster" ? `cloudmaster:${song.id}` : failedVid;
+      masterStreamFailedIdsRef.current.add(failKey);
       if (currentSongRef.current?.id !== song.id) return true;
 
       const cIds: string[] =
@@ -944,7 +947,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ? allowAudioFallbackOverride
           : ytAllowsAudioFallbackRef.current;
 
-      if (startYtIframePlaybackRef.current && cIds.length > 0) {
+      if (startYtIframePlaybackRef.current && (cIds.length > 0 || failedVid === "cloudmaster")) {
         startYtIframePlaybackRef.current(song, cIds, fallbackStartSec, allowFallback);
         return true;
       }
@@ -1201,8 +1204,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.crossOrigin = "anonymous";
       ensureDirectAudioBoost();
       const streamParams = new URLSearchParams();
+      streamParams.set("v", STREAM_ENGINE_VERSION);
       if (song.title) streamParams.set("title", song.title);
       if (song.artist) streamParams.set("artist", song.artist);
+      if (song.album) streamParams.set("album", song.album);
       if (song.duration) streamParams.set("duration", String(Math.round(song.duration)));
       const streamQuery = streamParams.toString();
       audio.src = resolveUrl(
@@ -1301,6 +1306,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!cachedIds && activePlayIdRef.current !== playId) return;
 
       if (!ids || !ids.length) {
+        // Cloud Rate-Limit Resilience: Even if YouTube search returns empty IDs on a cloud datacenter IP,
+        // still stream the full-length 320kbps studio master via "cloudmaster" before falling back to 30s previews!
+        const cmKey = `cloudmaster:${song.id}`;
+        if (song.title && song.artist && !masterStreamFailedIdsRef.current.has(cmKey)) {
+          playViaMasterStream(song, "cloudmaster", [], startSec, allowAudioFallback);
+          return;
+        }
         if (allowAudioFallback && song.audioUrl) {
           if (audioActiveSongIdRef.current !== song.id) {
             playViaAudio(song, startSec);
@@ -1346,6 +1358,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!playableSource) {
         handleTrackFailure(song, null);
         return;
+      }
+
+      // Immediately unlock/resume Web Audio API synchronously inside the user's tap gesture
+      // so iOS Safari & Android Chrome never suspend AudioContext after async YouTube ID resolution
+      ensureDirectAudioBoost();
+      if (audioContextRef.current && audioContextRef.current.state !== "running") {
+        audioContextRef.current.resume().catch(() => {});
       }
 
       // Immediately cancel any in-flight promises and update UI state in 0ms
@@ -1421,6 +1440,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     },
     [
+      ensureDirectAudioBoost,
       isAuthed,
       promptSignIn,
       handleTrackFailure,
@@ -1644,7 +1664,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setNeedsPlaybackTap(false);
     setIsPlaying(true);
 
-    if (audioContextRef.current?.state === "suspended") {
+    ensureDirectAudioBoost();
+    if (audioContextRef.current && audioContextRef.current.state !== "running") {
       audioContextRef.current.resume().catch(() => {});
     }
 
@@ -1680,6 +1701,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [
+    ensureDirectAudioBoost,
     isAuthed,
     promptSignIn,
     currentSong,
@@ -2016,6 +2038,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     };
     const onPlaying = () => {
+      if (audioContextRef.current && audioContextRef.current.state !== "running") {
+        audioContextRef.current.resume().catch(() => {});
+      }
       if (
         engineRef.current === "audio" &&
         audioActiveSongIdRef.current === currentSongRef.current?.id &&
@@ -2420,6 +2445,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const handleVisibilityChange = () => {
       // Intentionally do not force-play on backgrounding so external apps (TikTok, Instagram, phone calls)
       // can gracefully pause playback when taking audio focus.
+      // On foreground wakeup, resume interrupted mobile AudioContext if audio is still actively playing.
+      if (
+        !document.hidden &&
+        isPlayingRef.current &&
+        audioContextRef.current &&
+        audioContextRef.current.state !== "running"
+      ) {
+        audioContextRef.current.resume().catch(() => {});
+      }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);

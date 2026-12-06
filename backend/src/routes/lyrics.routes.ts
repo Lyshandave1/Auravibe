@@ -12,6 +12,7 @@ router.get("/lyrics", async (req, res) => {
   try {
     const title = ((req.query.title as string) || (req.query.track_name as string) || "").trim();
     const artist = ((req.query.artist as string) || (req.query.artist_name as string) || "").trim();
+    const album = ((req.query.album as string) || (req.query.album_name as string) || "").trim();
     const duration = parseInt(req.query.duration as string, 10) || 0;
     const refresh = req.query.refresh === "true";
 
@@ -19,7 +20,7 @@ router.get("/lyrics", async (req, res) => {
       return res.status(400).json({ detail: "title is required" });
     }
 
-    const lyricsData = await fetchLyrics(title, artist, duration, refresh);
+    const lyricsData = await fetchLyrics(title, artist, duration, refresh, album);
     return res.json(lyricsData);
   } catch (error: any) {
     return res.status(500).json({ detail: error.message });

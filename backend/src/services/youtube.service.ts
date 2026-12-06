@@ -23,6 +23,7 @@ export interface ResolvedDirectAudioStream {
 export interface TrackStreamMeta {
   title?: string;
   artist?: string;
+  album?: string;
   duration?: number;
 }
 
@@ -38,6 +39,17 @@ let cachedVisitorSession: YoutubeVisitorSession | null = null;
 let inFlightVisitorSession: Promise<YoutubeVisitorSession | null> | null = null;
 let cachedSoundCloudClientId = "Me902VCqB1VmYOCc7W9v0XM17WgIHGSL";
 
+// Detect cloud datacenter runtimes (Railway, Render, Fly.io, Vercel) where YouTube blocks InnerTube IPs,
+// eliminating 3-5s of doomed YouTube player probes on cold-start streams
+const IS_CLOUD_DATACENTER = Boolean(
+  process.env.RAILWAY_ENVIRONMENT ||
+    process.env.RAILWAY_PROJECT_ID ||
+    process.env.RAILWAY_SERVICE_ID ||
+    process.env.RENDER ||
+    process.env.FLY_APP_NAME ||
+    process.env.VERCEL
+);
+
 // Backup circuit-breakers for yt-dlp fallback and InnerTube outages
 let ytDlpBinaryMissing = false;
 let consecutiveYtDlpFailures = 0;
@@ -46,11 +58,11 @@ let consecutiveVisionOsFailures = 0;
 let visionOsCircuitBrokenUntil = 0;
 
 function isYtDlpCircuitOpen(): boolean {
-  return ytDlpBinaryMissing || ytDlpCircuitBrokenUntil > Date.now();
+  return IS_CLOUD_DATACENTER || ytDlpBinaryMissing || ytDlpCircuitBrokenUntil > Date.now();
 }
 
 function isVisionOsCircuitOpen(): boolean {
-  return visionOsCircuitBrokenUntil > Date.now();
+  return IS_CLOUD_DATACENTER || visionOsCircuitBrokenUntil > Date.now();
 }
 
 function isAllDirectStreamCircuitsOpen(): boolean {
@@ -60,19 +72,24 @@ function isAllDirectStreamCircuitsOpen(): boolean {
 async function resolveTrackMetaForStream(
   videoId: string,
   hint?: TrackStreamMeta
-): Promise<{ title: string; artist: string; duration: number } | null> {
-  const cached = videoMetaCache.get<{ title: string; artist: string; duration: number }>(videoId);
+): Promise<{ title: string; artist: string; album: string; duration: number } | null> {
+  const cached = videoMetaCache.get<{ title: string; artist: string; album?: string; duration: number }>(videoId);
   const rawTitle = (hint?.title || cached?.title || "").trim();
   const rawArtist = (hint?.artist || cached?.artist || "").trim();
+  const rawAlbum = (hint?.album || cached?.album || "").trim();
   const rawDur = Number(hint?.duration || cached?.duration || 0);
 
   if (rawTitle && rawArtist) {
     const dur =
       rawDur > 45 ? rawDur : await resolveCanonicalTrackDuration(rawTitle, rawArtist, rawDur);
-    const meta = { title: rawTitle, artist: rawArtist, duration: dur };
-    videoMetaCache.set(videoId, meta);
+    const meta = { title: rawTitle, artist: rawArtist, album: rawAlbum, duration: dur };
+    if (videoId !== "cloudmaster") {
+      videoMetaCache.set(videoId, meta);
+    }
     return meta;
   }
+
+  if (videoId === "cloudmaster") return null;
 
   // Fallback: fetch metadata from YouTube oEmbed (always unblocked on cloud datacenter IPs)
   try {
@@ -98,7 +115,7 @@ async function resolveTrackMetaForStream(
         .trim();
       if (parsedTitle && parsedArtist) {
         const dur = await resolveCanonicalTrackDuration(parsedTitle, parsedArtist, 0);
-        const meta = { title: parsedTitle, artist: parsedArtist, duration: dur };
+        const meta = { title: parsedTitle, artist: parsedArtist, album: rawAlbum, duration: dur };
         videoMetaCache.set(videoId, meta);
         return meta;
       }
@@ -112,10 +129,57 @@ function normalizeAsciiText(str = ""): string {
 }
 
 const CLOUD_ALT_VERSION_REJECT =
-  /\b(karaoke|8-bit|8bit|chiptune|emulation|tribute|originally performed|originally perfomed|made famous|made popular|in the style of|violin|piano ver|piano version|guitar cover|drum cover|bass cover|vocal cover|slowed|reverb|sped up|nightcore|daycore|instrumental|minus one|backing|remix|rmx|vip|bootleg|rework|edit|ukg|flip|mashup|megamix|concert film|live at|live from|official live|tiny desk|session|long pond|cover|acoustic|unplugged|demo|lullaby|music box|ringtone|1 hour|1hour|loop|extended|radio edit|dj|acapella|a cappella|filtered|小孩版|伴奏|纯音乐|翻唱)\b/i;
+  /\b(karaoke|8-bit|8bit|chiptune|emulation|tribute|soundalike|re-recorded|rerecorded|unofficial|ai\s*cover|originally performed|originally perfomed|made famous|made popular|in the style of|violin|piano ver|piano version|piano bar|ukulele|string quartet|vitamin string|rockabye|guitar cover|drum cover|bass cover|vocal cover|slowed|reverb|sped up|nightcore|daycore|instrumental|minus one|backing|remix|rmx|vip|bootleg|rework|edit|ukg|flip|mashup|megamix|concert film|live at|live from|official live|tiny desk|session|long pond|cover|acoustic|unplugged|demo|lullaby|music box|ringtone|commentary|wedding|1 hour|1hour|loop|extended|radio edit|dj|acapella|a cappella|filtered|小孩版|伴奏|纯音乐|翻唱|翻自)\b/i;
 
 const CLOUD_QUALIFIED_ALT_REJECT =
-  /\b(?:karaoke|piano|guitar|drum|violin|acoustic|orchestral|cello|sax|saxo|live|short|chopped|screwed|dance|club|house|trap|drill|techno|hardstyle|phonk|lofi|lo-fi|jazz|rock|metal)\s+(?:ver\.?|version|mix|dub|edit)\b/i;
+  /\b(?:karaoke|piano|guitar|drum|violin|ukulele|acoustic|orchestral|cello|sax|saxo|saxophone|live|short|chopped|screwed|dance|club|house|trap|drill|techno|hardstyle|phonk|lofi|lo-fi|jazz|rock|metal|wedding|r&b|soul)\s+(?:ver\.?|version|mix|dub|edit|cover)\b/i;
+
+const COVER_OR_KARAOKE_ARTIST_REGEX =
+  /\b(karaoke|8\s*-?\s*bit|ukulele\s+boys|piano\s+bar|soundwaves|charttraxx|party\s+tyme|amazing\s+karaoke|backing\s+business|karaoke\s+sesh|hit\s+crew|countdown\s+singers|starlite|ameritz|done\s+again|sunfly|zoom\s+karaoke|sing\s+king|tribute|string\s+quartet|vitamin\s+string|rockabye|lullaby|music\s+box|chiptune|cover\s+band|session\s+players|群星)\b/i;
+
+const BOOTLEG_OR_COMPILATION_ALBUM_REGEX =
+  /\b(party\s+dudes|pop\s+hits|radio\s+hits|ultimate\s+pop|trending\s+hits|viral\s+hits|hits\s+20\d{2}|hits\s+brasil|sad\s+songs|fall\s+vibes|runway\s+vibes|housewife|miss\s+you\s+so\s+bad|crying\s+my\s+heart|girl\s+power|songs\s+from\s+|tribute\s+to|karaoke|8-bit\s+universe|vol\.?\s*\d+|volume\s+\d+|compilation|workout|megamix|covers?\s+20\d{2}|翻唱)\b/i;
+
+function splitExpectedPerformers(artist = "", title = ""): string[] {
+  const out: string[] = [];
+  const pushClean = (raw: string) => {
+    if (!raw) return;
+    if (/^\s*ben&ben\b/i.test(raw)) {
+      const n = normalizeAlnum("Ben&Ben");
+      if (n && !out.includes(n)) out.push(n);
+      return;
+    }
+    const parts = raw
+      .split(/,\s*|;\s*|\s+(?:&|\/|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i)
+      .map((p) => normalizeAlnum(p))
+      .filter((p) => p.length >= 2);
+    for (const p of parts) {
+      if (!out.includes(p)) out.push(p);
+    }
+  };
+
+  pushClean(artist);
+
+  if (title) {
+    const featMatches = title.matchAll(/[\(\[](?:feat\.?|featuring|ft\.?|with)\s+([^\)\]]+)[\)\]]/gi);
+    for (const m of featMatches) {
+      if (m[1]) pushClean(m[1]);
+    }
+    const inlineFeat = title.match(/\b(?:feat\.?|featuring|ft\.?)\s+([^\(\[\)\]-]+)/i);
+    if (inlineFeat?.[1]) pushClean(inlineFeat[1]);
+  }
+
+  return out;
+}
+
+function isArtistTokenEqualOrContained(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aCompact = a.replace(/\s+/g, "");
+  const bCompact = b.replace(/\s+/g, "");
+  if (aCompact.length >= 4 && aCompact === bCompact) return true;
+  return hasKeywordInText(a, b) || hasKeywordInText(b, a);
+}
 
 function stripOfficialCloudSuffixes(str = ""): string {
   return normalizeAsciiText(str)
@@ -161,10 +225,15 @@ function extractCloudBaseTitle(candTitle: string, targetArtist: string): string 
   return cleaned;
 }
 
-function hasDisallowedAltVersion(text: string, targetTitle: string, targetArtist = ""): boolean {
+function hasDisallowedAltVersion(
+  text: string,
+  targetTitle: string,
+  targetArtist = "",
+  targetAlbum = ""
+): boolean {
   if (!text) return false;
   const asciiText = normalizeAsciiText(text).toLowerCase();
-  const asciiReq = normalizeAsciiText(`${targetTitle} ${targetArtist}`).toLowerCase();
+  const asciiReq = normalizeAsciiText(`${targetTitle} ${targetArtist} ${targetAlbum}`).toLowerCase();
   const rejectMatch = asciiText.match(CLOUD_ALT_VERSION_REJECT);
   if (rejectMatch && !asciiReq.includes(rejectMatch[1].toLowerCase())) {
     return true;
@@ -173,7 +242,10 @@ function hasDisallowedAltVersion(text: string, targetTitle: string, targetArtist
   if (qualMatch && !asciiReq.includes(qualMatch[0].toLowerCase())) {
     return true;
   }
-  return /\b(?:by\.?|covered by)\b/i.test(asciiText);
+  if (COVER_OR_KARAOKE_ARTIST_REGEX.test(asciiText) && !COVER_OR_KARAOKE_ARTIST_REGEX.test(asciiReq)) {
+    return true;
+  }
+  return /\b(?:by\.?|covered by|performed by)\b/i.test(asciiText);
 }
 
 function isMatchingCloudAudioCandidate(
@@ -185,7 +257,8 @@ function isMatchingCloudAudioCandidate(
   targetArtist: string,
   expectedDuration: number,
   maxDurationDiffSec: number,
-  requireStrictArtistMeta = true
+  requireStrictArtistMeta = true,
+  targetAlbum = ""
 ): boolean {
   if (!candTitle) return false;
   const cleanTargetTitle =
@@ -194,9 +267,9 @@ function isMatchingCloudAudioCandidate(
       .trim() || targetTitle;
 
   if (
-    hasDisallowedAltVersion(candTitle, targetTitle, targetArtist) ||
-    hasDisallowedAltVersion(candArtistText, targetTitle, targetArtist) ||
-    hasDisallowedAltVersion(candAlbumName, targetTitle, targetArtist)
+    hasDisallowedAltVersion(candTitle, targetTitle, targetArtist, targetAlbum) ||
+    hasDisallowedAltVersion(candArtistText, targetTitle, targetArtist, targetAlbum) ||
+    hasDisallowedAltVersion(candAlbumName, targetTitle, targetArtist, targetAlbum)
   ) {
     return false;
   }
@@ -280,10 +353,11 @@ async function unlockNetEaseViaGdStudio(songId: number | string): Promise<string
   return null;
 }
 
-async function resolveViaNetEaseDirectStream(
+export async function resolveViaNetEaseDirectStream(
   title: string,
   artist: string,
-  expectedDuration: number
+  expectedDuration: number,
+  targetAlbum = ""
 ): Promise<ResolvedDirectAudioStream | null> {
   const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
   const cleanArtist = stripCollaborators(artist);
@@ -301,81 +375,196 @@ async function resolveViaNetEaseDirectStream(
     const body = new URLSearchParams({
       s: `${cleanTitle} ${cleanArtist}`,
       type: "1",
-      limit: "15",
+      limit: "20",
       offset: "0",
     }).toString();
 
-    const searchRes = await axios.post("https://music.163.com/api/search/get", body, {
+    // Use cloudsearch/pc for rich official metadata: originCoverType (1=original, 2=cover), fee, pop, structured ar[]
+    const searchRes = await axios.post("https://music.163.com/api/cloudsearch/pc", body, {
       headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
-      timeout: 3500,
+      timeout: 3800,
     });
 
-    const normTargetArtist = normalizeAlnum(cleanArtist);
+    const expectedPerformers = splitExpectedPerformers(artist, title);
+    const primaryExpected = expectedPerformers[0] || normalizeAlnum(cleanArtist);
     const normTargetTitle = normalizeAlnum(cleanTitle);
+    const normTargetAlbum = normalizeAlnum(stripOfficialCloudSuffixes(targetAlbum));
+    const reqContextNorm = normalizeAlnum(`${title} ${targetAlbum}`);
+    const reqWantsTaylorsVersion = /\btaylors?\s+version\b/.test(reqContextNorm);
+    const reqWantsCover = /\bcover\b/i.test(title);
 
     const songs: any[] = searchRes.data?.result?.songs || [];
-    const matchingSongs = songs
-      .filter((s) => {
-        const artistsStr = Array.isArray(s.artists)
-          ? s.artists.map((a: any) => a?.name || "").join(" ")
-          : "";
-        const albumName = String(s.album?.name || "");
-        const durSec = Math.round(Number(s.duration || 0) / 1000);
-        return isMatchingCloudAudioCandidate(
-          String(s.name || ""),
-          artistsStr,
-          albumName,
-          durSec,
-          title,
-          artist,
-          expectedDuration,
-          4,
-          true
-        );
-      })
+    const scoredCandidates = songs
       .map((s) => {
-        const durSec = Math.round(Number(s.duration || 0) / 1000);
-        const normName = normalizeAlnum(String(s.name || ""));
-        const artistsStr = normalizeAlnum(
-          Array.isArray(s.artists) ? s.artists.map((a: any) => a?.name || "").join(" ") : ""
+        // 1. Hard-reject NetEase cover recordings (originCoverType === 2) and no-copyright replacements
+        if (!reqWantsCover && Number(s.originCoverType) === 2) return null;
+        if (s.noCopyrightRcmd) return null;
+
+        const rawArtists: string[] = Array.isArray(s.ar)
+          ? s.ar
+              .flatMap((a: any) => String(a?.name || "").split(/[;/]/))
+              .map((n: string) => n.trim())
+              .filter(Boolean)
+          : Array.isArray(s.artists)
+            ? s.artists.map((a: any) => String(a?.name || "").trim()).filter(Boolean)
+            : [];
+        if (rawArtists.length === 0) return null;
+
+        // Reject cover/karaoke/tribute studio performer names
+        if (!reqWantsCover && rawArtists.some((a) => COVER_OR_KARAOKE_ARTIST_REGEX.test(a))) {
+          return null;
+        }
+
+        const artistsJoined = rawArtists.join(", ");
+        const albumName = String(s.al?.name ?? s.album?.name ?? "");
+        const durMs = Number(s.dt ?? s.duration ?? 0);
+        const durSec = Math.round(durMs / 1000);
+
+        if (
+          !isMatchingCloudAudioCandidate(
+            String(s.name || ""),
+            artistsJoined,
+            albumName,
+            durSec,
+            title,
+            artist,
+            expectedDuration,
+            5,
+            true,
+            targetAlbum
+          )
+        ) {
+          return null;
+        }
+
+        // 2. Strict Lead-Performer & Songwriter-Soundalike Hijack Guard:
+        // Soundalike covers (e.g. "Alda Rikson, Taylor Swift, Shellback, Ali Payami, Max Martin" or
+        // "Taylor Swift, Ali Payami, Alda Rikson" or "Shannon Nelson, Bruno Mars, ...") inject songwriter credits
+        // + an unrequested cover vocalist onto a solo track.
+        const normCandArtists = rawArtists.map((a) => normalizeAlnum(a)).filter(Boolean);
+        const matchedPerformers = normCandArtists.filter((ca) =>
+          expectedPerformers.some((ep) => isArtistTokenEqualOrContained(ca, ep))
         );
-        let score = normName === normTargetTitle ? 200 : 120;
-        if (artistsStr === normTargetArtist) score += 150;
-        else if (artistsStr.includes(normTargetArtist)) score += 90;
+        const unmatchedPerformers = normCandArtists.filter(
+          (ca) => !expectedPerformers.some((ep) => isArtistTokenEqualOrContained(ca, ep))
+        );
+
+        if (matchedPerformers.length === 0) return null;
+
+        // Solo tracks never legitimately have 2+ uncredited extra artists/songwriters in artist billing
+        if (expectedPerformers.length <= 1 && unmatchedPerformers.length >= 2) {
+          return null;
+        }
+        // Even for multi-artist tracks, 3+ unrequested extra credits indicates songwriter-stuffed compilation spam
+        if (unmatchedPerformers.length >= 3) {
+          return null;
+        }
+
+        const leadMatchesPrimary = isArtistTokenEqualOrContained(normCandArtists[0], primaryExpected);
+        const leadMatchesAnyExpected = expectedPerformers.some((ep) =>
+          isArtistTokenEqualOrContained(normCandArtists[0], ep)
+        );
+        const fee = Number(s.fee ?? s.privilege?.fee ?? 0);
+        const pop = Number(s.pop ?? 0);
+
+        // Block non-VIP / low-popularity tracks where an unknown cover artist is billed first (e.g. "Shannon Nelson / Bruno Mars")
+        if (!leadMatchesAnyExpected && (fee !== 1 || pop < 75)) {
+          return null;
+        }
+
+        // 3. Score authentic studio master priority
+        const sName = String(s.name || "");
+        const normName = normalizeAlnum(stripOfficialCloudSuffixes(sName));
+        const normAlbum = normalizeAlnum(stripOfficialCloudSuffixes(albumName));
+        const candContextNorm = normalizeAlnum(`${sName} ${albumName}`);
+        const candIsTaylorsVersion = /\btaylors?\s+version\b/.test(candContextNorm);
+
+        let score = normName === normTargetTitle ? 220 : 140;
+
+        if (leadMatchesPrimary && unmatchedPerformers.length === 0) {
+          score += 200;
+        } else if (leadMatchesAnyExpected && unmatchedPerformers.length === 0) {
+          score += 160;
+        } else if (leadMatchesPrimary) {
+          score += 60 - unmatchedPerformers.length * 120;
+        } else {
+          score -= 90 + unmatchedPerformers.length * 140;
+        }
+
+        // Exact edition alignment (e.g. 2014 "1989" Style vs 2023 "Style (Taylor's Version)")
+        if (reqWantsTaylorsVersion === candIsTaylorsVersion) {
+          score += 120;
+        } else {
+          score -= 180;
+        }
+
+        // Album fidelity vs compilation/bootleg spam
+        if (normTargetAlbum && normAlbum) {
+          if (normAlbum === normTargetAlbum) {
+            score += 180;
+          } else if (normAlbum.includes(normTargetAlbum) || normTargetAlbum.includes(normAlbum)) {
+            score += 120;
+          }
+        } else if (normAlbum === normTargetTitle) {
+          score += 55;
+        }
+
+        if (
+          BOOTLEG_OR_COMPILATION_ALBUM_REGEX.test(albumName) &&
+          !BOOTLEG_OR_COMPILATION_ALBUM_REGEX.test(targetAlbum)
+        ) {
+          score -= 260;
+        }
+
+        if (Number(s.originCoverType) === 1) score += 85;
+        if (fee === 1) score += 55;
+        score += Math.round(Math.min(100, Math.max(0, pop)) * 0.85);
+
         if (expectedDuration > 0 && durSec > 0) {
           const diff = Math.abs(durSec - expectedDuration);
-          if (diff <= 2) score += 160;
-          else score -= diff * 25;
+          if (diff <= 1) score += 175;
+          else if (diff <= 2) score += 135;
+          else if (diff <= 3) score += 70;
+          else score -= diff * 35;
         }
+
         return { song: s, score };
       })
-      .sort((a, b) => b.score - a.score)
-      .map((entry) => entry.song);
+      .filter((entry): entry is { song: any; score: number } => Boolean(entry && entry.score > 120))
+      .sort((a, b) => b.score - a.score);
 
-    if (!matchingSongs.length) return null;
+    if (!scoredCandidates.length) return null;
 
-    // Step 1: Check if any matching official studio track is directly unlocked at 320kbps on NetEase
-    const idsParam = `[${matchingSongs.slice(0, 8).map((s) => s.id).join(",")}]`;
-    const playRes = await axios.get(
-      `https://music.163.com/api/song/enhance/player/url?ids=${encodeURIComponent(idsParam)}&br=320000`,
-      { headers, timeout: 3500 }
-    );
-    const entries: any[] = playRes.data?.data || [];
-    for (const song of matchingSongs) {
-      const match = entries.find(
-        (d) => Number(d.id) === Number(song.id) && typeof d.url === "string" && d.url.startsWith("http") && !d.freeTrialInfo
+    const topCandidates = scoredCandidates.slice(0, 4).map((e) => e.song);
+
+    // Batch-check direct NetEase URLs once, then iterate STRICTLY IN RANK ORDER (#1 studio master first!)
+    // Never skip a #1 VIP studio master in favor of a lower-ranked free compilation track!
+    const idsParam = `[${topCandidates.map((s) => s.id).join(",")}]`;
+    const playRes = await axios
+      .get(
+        `https://music.163.com/api/song/enhance/player/url?ids=${encodeURIComponent(idsParam)}&br=320000`,
+        { headers, timeout: 3500 }
+      )
+      .catch(() => null);
+    const entries: any[] = playRes?.data?.data || [];
+
+    for (const song of topCandidates) {
+      const directMatch = entries.find(
+        (d) =>
+          Number(d.id) === Number(song.id) &&
+          typeof d.url === "string" &&
+          d.url.startsWith("http") &&
+          !d.freeTrialInfo
       );
-      if (match?.url) {
+      if (directMatch?.url) {
         return {
           kind: "url",
-          url: match.url,
+          url: directMatch.url,
           contentType: "audio/mpeg",
         };
       }
-    }
 
-    // Step 2: Top official studio track is VIP-locked on direct NetEase API — unlock 320kbps master via GDStudio
-    for (const song of matchingSongs.slice(0, 2)) {
+      // Candidate is VIP-locked (fee === 1) on direct NetEase API — unlock genuine 320kbps master via GDStudio immediately!
       const unlockedUrl = await unlockNetEaseViaGdStudio(song.id);
       if (unlockedUrl) {
         return {
@@ -454,6 +643,32 @@ async function resolveViaSoundCloudDirectBuffer(
         if (!hasAac) return false;
 
         const candArtists = `${t.user?.username || ""} ${t.publisher_metadata?.artist || ""}`;
+        const scExtraMeta = `${t.tag_list || ""} ${t.permalink_url || ""} ${String(t.description || "").slice(0, 240)}`;
+        if (
+          /\b(cover|covered|sung by|sang by|vocal by|my version|tribute|karaoke|nightcore|slowed|sped|reverb|pitched|mashup|bootleg|rework|unofficial|ai\s*cover|mp3xa|8-bit|ukulele)\b/i.test(
+            scExtraMeta
+          ) &&
+          !/\bcover\b/i.test(title)
+        ) {
+          return false;
+        }
+
+        // Require official SoundCloud Go+/ISRC label metadata OR a verified artist account matching targetArtist
+        const normUser = normalizeAlnum(String(t.user?.username || ""));
+        const normPubArtist = normalizeAlnum(String(t.publisher_metadata?.artist || ""));
+        const hasOfficialIsrc =
+          Boolean(t.publisher_metadata?.isrc) &&
+          Boolean(normPubArtist) &&
+          isArtistTokenEqualOrContained(normPubArtist, normTargetArtist);
+        const hasVerifiedUploader =
+          Boolean(t.user?.verified) &&
+          Boolean(normUser) &&
+          isArtistTokenEqualOrContained(normUser, normTargetArtist);
+
+        if (!hasOfficialIsrc && !hasVerifiedUploader) {
+          return false;
+        }
+
         return isMatchingCloudAudioCandidate(
           String(t.title || ""),
           candArtists,
@@ -657,8 +872,13 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
     let result = await queryPlayer(session);
 
     if (!result.url || result.status !== "OK") {
-      session = await getYoutubeVisitorSession(videoId, true);
-      result = await queryPlayer(session);
+      // If YouTube explicitly returned LOGIN_REQUIRED (datacenter/bot IP block), trip cooldown immediately without wasting a second roundtrip
+      if (result.status === "LOGIN_REQUIRED" || result.status === "UNPLAYABLE") {
+        consecutiveVisionOsFailures += 2;
+      } else {
+        session = await getYoutubeVisitorSession(videoId, true);
+        result = await queryPlayer(session);
+      }
     }
 
     if (result.url) {
@@ -668,14 +888,14 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
     }
 
     consecutiveVisionOsFailures++;
-    if (consecutiveVisionOsFailures >= 3) {
-      visionOsCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
-      console.warn("[AudioEngine] Opening 10m VISIONOS InnerTube cooldown (switching to cloud CDN engines)");
+    if (consecutiveVisionOsFailures >= 2) {
+      visionOsCircuitBrokenUntil = Date.now() + 15 * 60 * 1000;
+      console.warn("[AudioEngine] Opening 15m VISIONOS InnerTube cooldown (switching to cloud CDN engines)");
     }
   } catch (err: any) {
     consecutiveVisionOsFailures++;
-    if (consecutiveVisionOsFailures >= 3) {
-      visionOsCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+    if (consecutiveVisionOsFailures >= 2) {
+      visionOsCircuitBrokenUntil = Date.now() + 15 * 60 * 1000;
     }
     console.warn(`[AudioEngine] VISIONOS InnerTube warning for ${videoId}:`, err?.message);
   }
@@ -688,60 +908,77 @@ export async function resolveDirectAudioStream(
   metaHint?: TrackStreamMeta
 ): Promise<ResolvedDirectAudioStream | null> {
   const cleanId = (videoId || "").trim();
-  if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null;
+  const isCloudMasterSentinel = cleanId === "cloudmaster";
+  if (!isCloudMasterSentinel && !/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null;
+
+  const cacheKey = isCloudMasterSentinel
+    ? `cm:${(metaHint?.artist || "").toLowerCase().trim()}|${(metaHint?.title || "").toLowerCase().trim()}|${Math.round(metaHint?.duration || 0)}|${(metaHint?.album || "").toLowerCase().trim()}`
+    : cleanId;
+
+  if (isCloudMasterSentinel && (!metaHint?.title || !metaHint?.artist)) {
+    return null;
+  }
 
   if (!forceRefresh) {
-    const cachedBuf = directAudioBufferCache.get<Buffer>(cleanId);
+    const cachedBuf = directAudioBufferCache.get<Buffer>(cacheKey);
     if (cachedBuf) return { kind: "buffer", buffer: cachedBuf, contentType: "audio/mp4" };
 
-    const cachedUrl = streamUrlCache.get<{ url: string; contentType: string }>(cleanId);
+    const cachedUrl = streamUrlCache.get<{ url: string; contentType: string }>(cacheKey);
     if (cachedUrl) return { kind: "url", url: cachedUrl.url, contentType: cachedUrl.contentType };
 
-    if (inFlightStreamResolvers.has(cleanId)) {
-      return inFlightStreamResolvers.get(cleanId)!;
+    if (inFlightStreamResolvers.has(cacheKey)) {
+      return inFlightStreamResolvers.get(cacheKey)!;
     }
   }
 
   const promise = (async (): Promise<ResolvedDirectAudioStream | null> => {
     try {
-      // Layer 1: Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms when IP is not datacenter-blocked)
-      const innertubeUrl = await resolveViaVisionOsInnertube(cleanId);
-      if (innertubeUrl) {
-        streamUrlCache.set(cleanId, { url: innertubeUrl, contentType: "audio/mp4" }, 10800);
-        return { kind: "url", url: innertubeUrl, contentType: "audio/mp4" };
-      }
-
-      // Layer 2: Cloud-datacenter-proof Audio Engines (NetEase 320kbps MP3 -> SoundCloud 160kbps AAC fMP4)
       const trackMeta = await resolveTrackMetaForStream(cleanId, metaHint);
+
+      // Layer 1 (Unified Localhost + Live Cloud Primary): Official 320kbps Studio Master (NetEase + GDStudio)
+      // Ensures 100% identical audio fidelity, zero MV intro bumpers, and 1:1 lyric sync across localhost and live Railway!
       if (trackMeta) {
         const neteaseStream = await resolveViaNetEaseDirectStream(
           trackMeta.title,
           trackMeta.artist,
-          trackMeta.duration
+          trackMeta.duration,
+          trackMeta.album
         );
         if (neteaseStream?.url) {
           // Signed NetEase MP3 CDN URLs carry an ~25-minute expiry window; cache for 12m to stay fresh
           streamUrlCache.set(
-            cleanId,
+            cacheKey,
             { url: neteaseStream.url, contentType: neteaseStream.contentType },
             720
           );
           return neteaseStream;
         }
+      }
 
+      // Layer 2: Pure-Node.js VISIONOS 1.02 InnerTube extraction (for YouTube-exclusive tracks when IP is not datacenter-blocked)
+      if (!isCloudMasterSentinel) {
+        const innertubeUrl = await resolveViaVisionOsInnertube(cleanId);
+        if (innertubeUrl) {
+          streamUrlCache.set(cacheKey, { url: innertubeUrl, contentType: "audio/mp4" }, 10800);
+          return { kind: "url", url: innertubeUrl, contentType: "audio/mp4" };
+        }
+      }
+
+      // Layer 3: Verified SoundCloud 160kbps AAC fMP4 Buffer
+      if (trackMeta) {
         const scBufferStream = await resolveViaSoundCloudDirectBuffer(
           trackMeta.title,
           trackMeta.artist,
           trackMeta.duration
         );
         if (scBufferStream?.buffer) {
-          directAudioBufferCache.set(cleanId, scBufferStream.buffer, 1800);
+          directAudioBufferCache.set(cacheKey, scBufferStream.buffer, 1800);
           return scBufferStream;
         }
       }
 
-      // Layer 3: yt-dlp CLI fallback (local machines)
-      if (!isYtDlpCircuitOpen()) {
+      // Layer 4: yt-dlp CLI fallback (local machines for YouTube-only tracks)
+      if (!isCloudMasterSentinel && !isYtDlpCircuitOpen()) {
         try {
           const { stdout } = await execFileAsync(
             "yt-dlp",
@@ -766,7 +1003,7 @@ export async function resolveDirectAudioStream(
           if (url) {
             consecutiveYtDlpFailures = 0;
             ytDlpCircuitBrokenUntil = 0;
-            streamUrlCache.set(cleanId, { url, contentType: "audio/mp4" }, 10800);
+            streamUrlCache.set(cacheKey, { url, contentType: "audio/mp4" }, 10800);
             return { kind: "url", url, contentType: "audio/mp4" };
           }
           consecutiveYtDlpFailures++;
@@ -785,12 +1022,12 @@ export async function resolveDirectAudioStream(
         }
       }
     } finally {
-      inFlightStreamResolvers.delete(cleanId);
+      inFlightStreamResolvers.delete(cacheKey);
     }
     return null;
   })();
 
-  inFlightStreamResolvers.set(cleanId, promise);
+  inFlightStreamResolvers.set(cacheKey, promise);
   return promise;
 }
 
@@ -904,6 +1141,9 @@ const YT_VERSION_KEYWORDS = [
   "vocals only",
   "mr removed",
   "reimagined",
+  "wedding",
+  "unofficial",
+  "ai cover",
   "cover",
 ];
 
@@ -1035,6 +1275,17 @@ function scoreCandidate(
     } else if (reqHas && !candHas) {
       score -= 220;
     }
+  }
+
+  // Preserve exact edition alignment for "Taylor's Version" vs original studio release
+  const reqHasTaylorsVer = /\btaylors?\s+version\b/.test(normalizeAlnum(rawRequestedTitle || cleanTitle));
+  const candHasTaylorsVer = /\btaylors?\s+version\b/.test(`${normTitle} ${normSnippet}`);
+  if (reqHasTaylorsVer && candHasTaylorsVer) {
+    score += 160;
+  } else if (!reqHasTaylorsVer && candHasTaylorsVer) {
+    score -= 220;
+  } else if (reqHasTaylorsVer && !candHasTaylorsVer) {
+    score -= 220;
   }
 
   // 1. Strict title match (hard-disqualify unrelated songs even if on the same artist's Topic channel)
@@ -1220,16 +1471,18 @@ export async function resolveYoutubeVideos(
   title: string,
   artist: string,
   duration = 0,
-  refresh = false
+  refresh = false,
+  album = ""
 ): Promise<string[]> {
   if (!legacyCachePurged) {
     legacyCachePurged = true;
-    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v7:%'`).catch(() => {});
+    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {});
   }
 
   const effectiveDuration = await resolveCanonicalTrackDuration(title, artist, duration);
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
-  const key = `v7:${artist}|${title}|${durBucket}`.toLowerCase().trim();
+  const tvTag = /\btaylors?\s+version\b/i.test(`${title} ${album}`) ? "|tv" : "";
+  const key = `v8:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
 
   if (!refresh) {
     try {
@@ -1239,7 +1492,7 @@ export async function resolveYoutubeVideos(
       if (cached && Array.isArray(cached.videoIds) && cached.videoIds.length > 0) {
         const ids = cached.videoIds as string[];
         ids.forEach((vid) =>
-          videoMetaCache.set(vid, { title, artist, duration: effectiveDuration })
+          videoMetaCache.set(vid, { title, artist, album, duration: effectiveDuration })
         );
         prewarmDirectAudioStream(ids[0]);
         return ids;
@@ -1383,7 +1636,7 @@ export async function resolveYoutubeVideos(
 
   if (collectedIds.length > 0) {
     collectedIds.forEach((vid) =>
-      videoMetaCache.set(vid, { title, artist, duration: effectiveDuration })
+      videoMetaCache.set(vid, { title, artist, album, duration: effectiveDuration })
     );
     // Immediately begin pre-warming the top #1 studio master M4A audio stream in background
     prewarmDirectAudioStream(collectedIds[0]);

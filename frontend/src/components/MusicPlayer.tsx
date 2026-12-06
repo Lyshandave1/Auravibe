@@ -548,7 +548,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto"
+      className="fixed inset-0 h-[100dvh] z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto"
       data-testid="now-playing"
     >
       {/* Apple Music Living Liquid Mesh Background (GPU-Composited Layers) */}
@@ -562,7 +562,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
         {/* Base Blurred Cover Backdrop */}
         <div
           key={`art-base-${activeSong.id}`}
-          className="absolute inset-0 bg-cover bg-center blur-[60px] scale-125 opacity-60 saturate-[1.85] brightness-[0.78] transition-opacity duration-700 ease-out pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center blur-[38px] sm:blur-[60px] scale-125 opacity-60 saturate-[1.85] brightness-[0.78] transition-opacity duration-700 ease-out pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
@@ -571,7 +571,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
         {/* Counter-Rotating Orbiting Blurred Artwork Mesh Layers */}
         <div
           key={`art-orbit-1-${activeSong.id}`}
-          className="absolute -inset-[25%] bg-cover bg-center blur-[72px] opacity-65 saturate-[2.1] animate-am-art-orbit-1 pointer-events-none"
+          className="absolute -inset-[25%] bg-cover bg-center blur-[44px] sm:blur-[72px] opacity-65 saturate-[2.1] animate-am-art-orbit-1 pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
@@ -616,7 +616,10 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
       </div>
 
       {/* Top Header Actions */}
-      <div className="absolute top-9 sm:top-8 lg:top-8 inset-x-5 sm:inset-x-8 lg:inset-x-12 landscape:max-lg:top-4 landscape:max-lg:inset-x-6 flex items-center justify-between z-20 pointer-events-auto">
+      <div
+        className="absolute inset-x-5 sm:inset-x-8 lg:inset-x-12 landscape:max-lg:top-4 landscape:max-lg:inset-x-6 flex items-center justify-between z-20 pointer-events-auto"
+        style={{ top: "max(1.5rem, calc(var(--av-safe-top) + 0.75rem))" }}
+      >
         <button
           onClick={onClose}
           data-testid="now-playing-close"
@@ -643,7 +646,10 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
         </div>
       </div>
 
-      <div className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 pb-4 sm:pb-8 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-hidden select-none">
+      <div
+        className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-hidden select-none"
+        style={{ paddingBottom: "max(1rem, calc(var(--av-safe-bottom) + 0.75rem))" }}
+      >
         {/* Left: art + controls */}
         <div
           className={`flex-col items-center lg:items-center xl:items-center justify-center gap-2 sm:gap-5 lg:gap-6 landscape:max-lg:gap-1.5 h-full ${
