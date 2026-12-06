@@ -12,15 +12,195 @@ const execFileAsync = promisify(execFile);
 const streamUrlCache = new NodeCache({ stdTTL: 10800, checkperiod: 600 });
 const inFlightStreamResolvers = new Map<string, Promise<string | null>>();
 
-// Circuit-breaker for cloud hosts where yt-dlp binary is missing or datacenter IP is rate-limited/blocked
-let ytDlpBinaryMissing = false;
-let consecutiveStreamFailures = 0;
-let streamCircuitBrokenUntil = 0;
+// Cached YouTube session (VISITOR_DATA + cookies) for Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms per track)
+interface YoutubeVisitorSession {
+  visitorData: string;
+  cookieHeader: string;
+  expiresAt: number;
+}
+let cachedVisitorSession: YoutubeVisitorSession | null = null;
+let inFlightVisitorSession: Promise<YoutubeVisitorSession | null> | null = null;
 
-function isDirectStreamCircuitOpen(): boolean {
-  if (ytDlpBinaryMissing) return true;
-  if (streamCircuitBrokenUntil > Date.now()) return true;
-  return false;
+// Backup circuit-breakers for yt-dlp fallback and InnerTube outages
+let ytDlpBinaryMissing = false;
+let consecutiveYtDlpFailures = 0;
+let ytDlpCircuitBrokenUntil = 0;
+let consecutiveVisionOsFailures = 0;
+let visionOsCircuitBrokenUntil = 0;
+
+function isYtDlpCircuitOpen(): boolean {
+  return ytDlpBinaryMissing || ytDlpCircuitBrokenUntil > Date.now();
+}
+
+function isVisionOsCircuitOpen(): boolean {
+  return visionOsCircuitBrokenUntil > Date.now();
+}
+
+function isAllDirectStreamCircuitsOpen(): boolean {
+  return isVisionOsCircuitOpen() && isYtDlpCircuitOpen();
+}
+
+async function getYoutubeVisitorSession(
+  seedVideoId: string,
+  forceRefresh = false
+): Promise<YoutubeVisitorSession | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedVisitorSession && cachedVisitorSession.expiresAt > now) {
+    return cachedVisitorSession;
+  }
+  if (!forceRefresh && inFlightVisitorSession) {
+    return inFlightVisitorSession;
+  }
+
+  const promise = (async (): Promise<YoutubeVisitorSession | null> => {
+    try {
+      const res = await axios.get(
+        `https://www.youtube.com/watch?v=${encodeURIComponent(seedVideoId)}&bpctr=9999999999&has_verified=1`,
+        {
+          timeout: 5000,
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+            "Accept-Language": "en-us,en;q=0.5",
+            Cookie: "PREF=hl=en&tz=UTC; SOCS=CAI",
+          },
+        }
+      );
+
+      const html = typeof res.data === "string" ? res.data : "";
+      const visitorMatch =
+        html.match(/"VISITOR_DATA":"([^"]+)"/) || html.match(/"visitorData":"([^"]+)"/);
+      const visitorData = visitorMatch ? visitorMatch[1] : "";
+
+      const cookieMap = new Map<string, string>([
+        ["PREF", "hl=en&tz=UTC"],
+        ["SOCS", "CAI"],
+      ]);
+      const setCookies = res.headers["set-cookie"];
+      if (Array.isArray(setCookies)) {
+        for (const raw of setCookies) {
+          const pair = String(raw || "").split(";")[0].trim();
+          const eqIdx = pair.indexOf("=");
+          if (eqIdx > 0) {
+            cookieMap.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+          }
+        }
+      }
+      const cookieHeader = Array.from(cookieMap.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+
+      const session: YoutubeVisitorSession = {
+        visitorData,
+        cookieHeader,
+        expiresAt: Date.now() + 30 * 60 * 1000,
+      };
+      cachedVisitorSession = session;
+      return session;
+    } catch (err: any) {
+      console.warn("[AudioEngine] Failed to obtain YouTube visitor session:", err?.message);
+      return null;
+    } finally {
+      inFlightVisitorSession = null;
+    }
+  })();
+
+  inFlightVisitorSession = promise;
+  return promise;
+}
+
+async function resolveViaVisionOsInnertube(videoId: string): Promise<string | null> {
+  if (isVisionOsCircuitOpen()) return null;
+
+  const queryPlayer = async (session: YoutubeVisitorSession | null): Promise<{ url: string | null; status: string }> => {
+    const res = await axios.post(
+      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+      {
+        context: {
+          client: {
+            clientName: "VISIONOS",
+            clientVersion: "1.02",
+            deviceMake: "Apple",
+            deviceModel: "RealityDevice17,1",
+            userAgent:
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            osName: "visionOS",
+            osVersion: "26.5.23O471",
+            hl: "en",
+            timeZone: "UTC",
+            utcOffsetMinutes: 0,
+          },
+        },
+        videoId,
+        playbackContext: {
+          contentPlaybackContext: {
+            html5Preference: "HTML5_PREF_WANTS",
+            signatureTimestamp: 20774,
+          },
+        },
+        contentCheckOk: true,
+        racyCheckOk: true,
+      },
+      {
+        timeout: 5000,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+          "Content-Type": "application/json",
+          "X-Youtube-Client-Name": "101",
+          "X-Youtube-Client-Version": "1.02",
+          Origin: "https://www.youtube.com",
+          ...(session?.visitorData ? { "X-Goog-Visitor-Id": session.visitorData } : {}),
+          Cookie: session?.cookieHeader || "PREF=hl=en&tz=UTC; SOCS=CAI",
+        },
+      }
+    );
+
+    const status = String(res.data?.playabilityStatus?.status || "");
+    const formats: any[] = res.data?.streamingData?.adaptiveFormats || [];
+    const audioFormats = formats
+      .filter((f) => f && typeof f.url === "string" && String(f.mimeType || "").startsWith("audio/"))
+      .sort((a, b) => {
+        const aIs140 = Number(a.itag) === 140 ? 1 : 0;
+        const bIs140 = Number(b.itag) === 140 ? 1 : 0;
+        if (aIs140 !== bIs140) return bIs140 - aIs140;
+        const aMp4 = String(a.mimeType || "").startsWith("audio/mp4") ? 1 : 0;
+        const bMp4 = String(b.mimeType || "").startsWith("audio/mp4") ? 1 : 0;
+        if (aMp4 !== bMp4) return bMp4 - aMp4;
+        return Number(b.bitrate || 0) - Number(a.bitrate || 0);
+      });
+
+    return { url: audioFormats[0]?.url || null, status };
+  };
+
+  try {
+    let session = await getYoutubeVisitorSession(videoId, false);
+    let result = await queryPlayer(session);
+
+    if (!result.url || result.status !== "OK") {
+      session = await getYoutubeVisitorSession(videoId, true);
+      result = await queryPlayer(session);
+    }
+
+    if (result.url) {
+      consecutiveVisionOsFailures = 0;
+      visionOsCircuitBrokenUntil = 0;
+      return result.url;
+    }
+
+    consecutiveVisionOsFailures++;
+    if (consecutiveVisionOsFailures >= 5) {
+      visionOsCircuitBrokenUntil = Date.now() + 5 * 60 * 1000;
+      console.warn("[AudioEngine] Opening 5m VISIONOS InnerTube cooldown after 5 consecutive misses");
+    }
+  } catch (err: any) {
+    consecutiveVisionOsFailures++;
+    if (consecutiveVisionOsFailures >= 5) {
+      visionOsCircuitBrokenUntil = Date.now() + 5 * 60 * 1000;
+    }
+    console.warn(`[AudioEngine] VISIONOS InnerTube warning for ${videoId}:`, err?.message);
+  }
+  return null;
 }
 
 export async function resolveDirectAudioStreamUrl(
@@ -29,7 +209,7 @@ export async function resolveDirectAudioStreamUrl(
 ): Promise<string | null> {
   const cleanId = (videoId || "").trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null;
-  if (isDirectStreamCircuitOpen()) return null;
+  if (isAllDirectStreamCircuitsOpen()) return null;
 
   if (!forceRefresh) {
     const cached = streamUrlCache.get<string>(cleanId);
@@ -41,48 +221,60 @@ export async function resolveDirectAudioStreamUrl(
 
   const promise = (async () => {
     try {
-      const { stdout } = await execFileAsync(
-        "yt-dlp",
-        [
-          "-f",
-          "bestaudio[ext=m4a]/bestaudio",
-          "-g",
-          "--no-playlist",
-          "--no-warnings",
-          "--no-check-certificates",
-          "--geo-bypass",
-          "--socket-timeout",
-          "6",
-          `https://www.youtube.com/watch?v=${cleanId}`,
-        ],
-        { timeout: 11000 }
-      );
-      const url = (stdout || "")
-        .trim()
-        .split(/\r?\n/)
-        .find((line) => line.startsWith("https://"));
-      if (url) {
-        consecutiveStreamFailures = 0;
-        streamCircuitBrokenUntil = 0;
-        streamUrlCache.set(cleanId, url, 10800);
-        return url;
+      // Layer 1: Pure-Node.js VISIONOS 1.02 InnerTube extraction (~90ms, zero OS binaries needed for Railway/cloud)
+      const innertubeUrl = await resolveViaVisionOsInnertube(cleanId);
+      if (innertubeUrl) {
+        streamUrlCache.set(cleanId, innertubeUrl, 10800);
+        return innertubeUrl;
       }
-      consecutiveStreamFailures++;
-      if (consecutiveStreamFailures >= 3) {
-        streamCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
-        console.warn("[AudioEngine] Opening 10m direct-stream circuit breaker after 3 empty resolutions");
-      }
-    } catch (err: any) {
-      if (err?.code === "ENOENT") {
-        ytDlpBinaryMissing = true;
-        console.warn("[AudioEngine] yt-dlp binary not found on PATH; disabling direct proxy stream");
-      } else {
-        consecutiveStreamFailures++;
-        if (consecutiveStreamFailures >= 3) {
-          streamCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
-          console.warn("[AudioEngine] Opening 10m direct-stream circuit breaker after 3 consecutive failures");
+
+      // Layer 2: yt-dlp CLI fallback (when available on local machine or container)
+      if (!isYtDlpCircuitOpen()) {
+        try {
+          const { stdout } = await execFileAsync(
+            "yt-dlp",
+            [
+              "-f",
+              "bestaudio[ext=m4a]/bestaudio",
+              "-g",
+              "--no-playlist",
+              "--no-warnings",
+              "--no-check-certificates",
+              "--geo-bypass",
+              "--socket-timeout",
+              "6",
+              `https://www.youtube.com/watch?v=${cleanId}`,
+            ],
+            { timeout: 11000 }
+          );
+          const url = (stdout || "")
+            .trim()
+            .split(/\r?\n/)
+            .find((line) => line.startsWith("https://"));
+          if (url) {
+            consecutiveYtDlpFailures = 0;
+            ytDlpCircuitBrokenUntil = 0;
+            streamUrlCache.set(cleanId, url, 10800);
+            return url;
+          }
+          consecutiveYtDlpFailures++;
+          if (consecutiveYtDlpFailures >= 3) {
+            ytDlpCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+            console.warn("[AudioEngine] Opening 10m yt-dlp cooldown after 3 empty resolutions");
+          }
+        } catch (err: any) {
+          if (err?.code === "ENOENT") {
+            ytDlpBinaryMissing = true;
+            console.warn("[AudioEngine] yt-dlp binary not found on PATH; using pure-Node.js VISIONOS engine");
+          } else {
+            consecutiveYtDlpFailures++;
+            if (consecutiveYtDlpFailures >= 3) {
+              ytDlpCircuitBrokenUntil = Date.now() + 10 * 60 * 1000;
+              console.warn("[AudioEngine] Opening 10m yt-dlp cooldown after 3 consecutive failures");
+            }
+            console.warn(`[AudioEngine] Direct stream resolve warning for ${cleanId}:`, err?.message);
+          }
         }
-        console.warn(`[AudioEngine] Direct stream resolve warning for ${cleanId}:`, err?.message);
       }
     } finally {
       inFlightStreamResolvers.delete(cleanId);
@@ -99,7 +291,7 @@ const prewarmQueue: string[] = [];
 const activePrewarms = new Set<string>();
 
 function pumpPrewarmQueue(): void {
-  if (isDirectStreamCircuitOpen()) {
+  if (isAllDirectStreamCircuitsOpen()) {
     prewarmQueue.length = 0;
     return;
   }
@@ -123,7 +315,7 @@ function pumpPrewarmQueue(): void {
 }
 
 export function prewarmDirectAudioStream(videoId?: string): void {
-  if (isDirectStreamCircuitOpen()) return;
+  if (isAllDirectStreamCircuitsOpen()) return;
   const cleanId = (videoId || "").trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return;
   if (
