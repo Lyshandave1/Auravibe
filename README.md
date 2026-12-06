@@ -1,4 +1,4 @@
-# 🎵 Music — Premium Music Streaming Web Application
+# 🎵 Music — Your Sound. Your Space.
 
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?style=flat&logo=react)](https://reactjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
@@ -9,93 +9,104 @@
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?style=flat&logo=tailwind-css)](https://tailwindcss.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Music** is a modern, high-performance music streaming web application built with **100% TypeScript**, featuring **React 19**, **Node.js + Express**, **Drizzle ORM**, **PostgreSQL 16**, **pgAdmin 4**, **Radix UI**, and **TailwindCSS**. It delivers an immersive, ultra-responsive music experience with synchronized real-time lyrics, full-length audio streaming, user uploads, custom playlists, and multi-language support.
+A modern full-stack music streaming web application built with **React 19**, **Node.js**, **Drizzle ORM**, and **PostgreSQL**. Designed with a sleek dark-mode interface, real-time synchronized lyrics, full-track playback, custom uploads, and multi-language support.
 
 ---
 
-## ✨ Features
+## 🌟 What's Inside
 
-- 🎧 **Dual Playback Engine**: Seamless HTML5 audio streaming with Web Audio API limiter (+2.25x gain stage) and automated YouTube iframe fallback.
-- 📜 **Real-time Synced Lyrics**: Auto-scrolling lyrics synchronized with current playback, with manual lyrics search fallback.
-- 🎨 **Dynamic Hero Carousel**: Automatically curates personalized mixes and smoothly cycles across top trending genres (*Pop, R&B, Rock, Hip-Hop, Dance, K-Pop, Jazz*).
-- 🔒 **In-App Authentication**: Google OAuth and demo authentication with session and bearer token support.
-- 👥 **100% Multi-User Isolation**: Strictly scoped relational tables (playlists, playlist songs, favorites, listening history, search history, user settings, audio uploads).
-- 🌐 **Multi-Language Support**: Localized UI in English (`en`), Filipino (`fil`), Spanish (`es`), and French (`fr`).
-- 📁 **Personal Audio Uploads**: Upload your own audio files (`.mp3`, `.m4a`, `.wav`) with custom artwork.
-- 🐘 **PostgreSQL & Drizzle ORM**: Fully typed schema with relational integrity, foreign key cascades, and pgAdmin 4 management GUI.
-- 🛡️ **100% Type-Safe**: Zero JavaScript source files in both frontend and backend.
+- 🎧 **Smart Audio Playback**: Instant audio streaming with automated YouTube playback fallback so you can listen to full songs from start to finish.
+- 📜 **Real-time Synced Lyrics**: Karaoke-style synchronized lyrics that automatically scroll along with the music (powered by lrclib.net), plus manual lyric search.
+- 🎨 **Dynamic Home Feed**: Personalized hero banner cycling through trending genres (*Pop, R&B, Rock, Hip-Hop, Dance, K-Pop, Jazz*) and featured tracks.
+- 📁 **Personal Library**: Create and curate custom playlists, save favorite tracks, view recent listening history, and upload your own `.mp3` / `.wav` / `.m4a` files with custom album art.
+- 💳 **Stripe Subscriptions**: Seamless Stripe Checkout flow and Customer Portal integration for upgrading accounts to Premium (HD audio, unlimited uploads, and Gold PRO badge).
+- 🌐 **Multi-Language Support**: Switch on the fly between English (`en`), Filipino / Tagalog (`fil`), Spanish (`es`), and French (`fr`).
+- 🔒 **User Accounts**: Clean authentication with persistent sessions, demo accounts, and personalized data isolation for each listener.
 
 ---
 
-## 🛠️ Tech Stack
+## 🛠️ Built With
 
 ### Frontend (`/frontend`)
-- **Framework**: React 19 + TypeScript (`.tsx` / `.ts`)
-- **Router**: React Router 7
-- **Styling**: TailwindCSS, Radix UI Primitives, Lucide Icons
-- **State Management**: React Context API (`AuthContext`, `PlayerContext`, `DataContext`, `LanguageContext`, `UIContext`)
-- **HTTP Client**: Axios with automatic Bearer token interceptor
+- **React 19** with strict TypeScript
+- **TailwindCSS** + **Radix UI** primitives for accessible, responsive components
+- **React Router 7** for smooth client-side routing
+- **Context API** for clean state management (Auth, Player, Data, Language, UI)
+- **Lucide Icons** for modern iconography
 
 ### Backend (`/backend`)
-- **Runtime**: Node.js (v20+) + Express + TypeScript (`.ts`)
-- **ORM & Database**: Drizzle ORM + PostgreSQL 16
-- **Database GUI**: pgAdmin 4 (Docker container)
-- **Audio & Media Integration**: iTunes API, YouTube resolution, lrclib.net (LRC parser & synced lyrics)
-- **File Uploads**: Multer with localized static audio storage
+- **Node.js (v20+)** & **Express** with TypeScript
+- **PostgreSQL 16** managed through **Drizzle ORM**
+- **Docker Compose** running PostgreSQL and pgAdmin 4
+- **Stripe API** for handling payments and subscriptions
+- **lrclib.net & iTunes API** for music metadata and lyrics caching
+- **Multer** for handling local audio and cover art uploads
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Getting Started
 
-### ⚡ One-Command Start
-Run all services (PostgreSQL 16, pgAdmin 4, Backend, and Frontend) with a single command from the project root:
+### Prerequisites
+Make sure you have the following installed on your machine:
+- [Node.js](https://nodejs.org/) (v20 or higher recommended)
+- [Docker Desktop](https://www.docker.com/) (running, for PostgreSQL and pgAdmin)
+- Git
+
+---
+
+### ⚡ One-Command Start (Recommended)
+You can start the entire stack — database, backend, and frontend — with a single command from the project root:
+
 ```bash
 npm run dev
 ```
-- Starts the database stack via Docker Compose (`music-postgres` on port 5432 and `music-pgadmin` on port 5050).
-- Launches the Express TypeScript backend on [http://localhost:5000/api](http://localhost:5000/api).
-- Automatically opens the React 19 web app on **[http://localhost:3000](http://localhost:3000)**.
-- Press `Ctrl + C` to stop all services simultaneously.
+
+What this does:
+1. Starts **PostgreSQL 16** (port `5432`) and **pgAdmin 4** (port `5050`) via Docker Compose.
+2. Launches the **Express API** backend at [http://localhost:5000](http://localhost:5000).
+3. Opens the **React** frontend at [http://localhost:3000](http://localhost:3000).
+
+To stop everything, simply press `Ctrl + C` in the terminal.
 
 ---
 
-### 🛠️ Manual Setup
+### 🔧 Running Services Individually
 
-#### 1. Start Database & pgAdmin (Docker)
+If you prefer running the services separately during development:
+
+#### 1. Start the Database
 ```bash
-# Network
-docker network create music-net
-
-# PostgreSQL 16
-docker run -d --name music-postgres --network music-net -p 5432:5432 -e POSTGRES_USER=music -e POSTGRES_PASSWORD=music -e POSTGRES_DB=music postgres:16-alpine
-
-# pgAdmin 4 Web GUI (Port 5050)
-docker run -d --name music-pgadmin --network music-net -p 5050:80 -e PGADMIN_DEFAULT_EMAIL=admin@music.local -e PGADMIN_DEFAULT_PASSWORD=musicadmin dpage/pgadmin4:latest
+npm run db:up
 ```
 
-#### 2. Backend Setup
+#### 2. Start the Backend
 ```bash
 cd backend
 npm install
 npx drizzle-kit push
-npm run seed       # Seeds genres, categories, slides, artists, and demo user
-npm run dev        # Starts backend on http://localhost:5000/api
+npm run seed       # Populates initial genres, categories, and a demo account
+npm run dev        # Runs backend on http://localhost:5000
 ```
 
-#### 3. Frontend Setup
+#### 3. Start the Frontend
 ```bash
 cd frontend
 npm install
-npm start          # Starts frontend on http://localhost:3000
+npm start          # Runs frontend on http://localhost:3000
 ```
 
 ---
 
 ## 🐘 Database Management (pgAdmin 4)
+
+A pre-configured pgAdmin 4 instance is included in the Docker setup:
+
 - **URL**: [http://localhost:5050](http://localhost:5050)
 - **Email**: `admin@music.local`
 - **Password**: `musicadmin`
-- **Host**: `music-postgres` (or `localhost` if connecting directly)
+
+**PostgreSQL Connection Info:**
+- **Host**: `music-postgres` (or `localhost`)
 - **Port**: `5432`
 - **Database / User / Password**: `music` / `music` / `music`
 
@@ -107,48 +118,36 @@ npm start          # Starts frontend on http://localhost:3000
 Music/
 ├── backend/
 │   ├── src/
-│   │   ├── db/
-│   │   │   ├── index.ts           # Drizzle ORM client connection
-│   │   │   ├── schema.ts          # Relational PostgreSQL schemas
-│   │   │   └── seed.ts            # Database seeder
-│   │   ├── middleware/
-│   │   │   └── auth.ts            # Bearer token & session auth middleware
-│   │   ├── routes/
-│   │   │   ├── auth.ts            # Auth & session endpoints
-│   │   │   ├── content.ts         # Feed, genres, categories, slides
-│   │   │   ├── favorites.ts       # Favorites CRUD
-│   │   │   ├── history.ts         # Play history
-│   │   │   ├── lyrics.ts          # lrclib synced/plain lyrics with DB caching
-│   │   │   ├── music.ts           # Search, YouTube resolver, iTunes feed
-│   │   │   ├── playlists.ts       # Playlist & playlist songs CRUD
-│   │   │   ├── settings.ts        # User settings
-│   │   │   └── uploads.ts         # Audio file uploads
-│   │   ├── services/              # External API & caching services
-│   │   ├── server.ts              # Express application entrypoint
-│   │   └── types.ts               # Core backend type declarations
-│   ├── drizzle.config.ts          # Drizzle kit configuration
+│   │   ├── db/            # Connection, Drizzle relational schema, and seed script
+│   │   ├── middleware/    # Auth token & session verification
+│   │   ├── routes/        # Express route handlers (auth, music, lyrics, user, subscription)
+│   │   ├── services/      # Business logic (Stripe, YouTube resolver, lyrics, storage)
+│   │   ├── types.ts       # Backend types and interfaces
+│   │   └── server.ts      # Express app configuration
+│   ├── drizzle.config.ts  # Drizzle kit configuration
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
 │   ├── src/
-│   │   ├── components/            # UI components, Radix primitives, Player, Lyrics
-│   │   │   ├── cards/             # AlbumCard, ArtistCard, MixCard, PlaylistCard
-│   │   │   ├── modals/            # CreatePlaylist, AddToPlaylist, Upload, etc.
-│   │   │   └── ui/                # 14 Radix UI primitives
-│   │   ├── context/               # Auth, Player, Data, Language, UI contexts
-│   │   ├── lib/                   # Axios API client, utils, formatters
-│   │   ├── pages/                 # Home, Library, Search, Profile, Settings, etc.
-│   │   ├── types/                 # Shared frontend TypeScript interfaces
-│   │   ├── App.tsx                # App routes & layout wrapper
-│   │   └── index.tsx              # React DOM entrypoint
+│   │   ├── components/    # Reusable UI elements, player bar, modals, and song rows
+│   │   ├── context/       # React Contexts (Auth, Player, Data, UI, Language)
+│   │   ├── lib/           # Axios client, helpers, and formatters
+│   │   ├── pages/         # Views: Home, Search, Library, Profile, Settings, etc.
+│   │   ├── types/         # Shared TypeScript interfaces
+│   │   ├── App.tsx        # App layout and route definitions
+│   │   └── index.tsx      # React root entry point
 │   ├── package.json
 │   └── tsconfig.json
-├── start.bat                      # One-click startup script (Docker + Backend + Frontend)
-├── stop.bat                       # One-click shutdown script
-└── README.md
+├── docker-compose.yml     # PostgreSQL 16 & pgAdmin 4 containers
+└── package.json           # Root scripts to orchestrate the entire app
 ```
 
 ---
 
+## 🤝 Contributing
+Contributions, issues, and feature ideas are welcome! Feel free to check the [issues page](https://github.com/Lyshandave/Music/issues) if you'd like to contribute.
+
+---
+
 ## 📜 License
-This project is licensed under the MIT License.
+This project is open-source under the [MIT License](LICENSE).
