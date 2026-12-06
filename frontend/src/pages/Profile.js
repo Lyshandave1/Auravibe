@@ -14,13 +14,13 @@ import { Rail } from "@/components/Rail";
 import { SongRow } from "@/components/SongRow";
 import { AlbumCard } from "@/components/cards/AlbumCard";
 import { PlaylistCard } from "@/components/cards/PlaylistCard";
-import { Pencil, Heart, ListMusic, Play, TrendingUp, Loader2, MapPin, Calendar, Camera, Eye, X, ChevronRight } from "lucide-react";
+import { Pencil, Heart, ListMusic, Play, TrendingUp, Loader2, MapPin, Calendar, Camera, Eye, X, ChevronRight, Clock, Settings, RefreshCw, LogOut } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
   const navigate = useNavigate();
   const { t } = useLanguage();
-  const { user, setUser } = useAuth();
+  const { user, setUser, logout, switchAccount } = useAuth();
   const { favorites, playlists, history } = useData();
   const [stats, setStats] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -31,14 +31,28 @@ export default function Profile() {
   const [uploadingPic, setUploadingPic] = useState(false);
   const fileInputRef = useRef(null);
 
+  const getFallbackLocation = () => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      if (tz.includes("Manila") || tz.includes("Philippines")) return "Philippines";
+      if (tz.includes("Tokyo") || tz.includes("Japan")) return "Japan";
+      if (tz.includes("Singapore")) return "Singapore";
+      if (tz.includes("Seoul") || tz.includes("Korea")) return "South Korea";
+      if (tz.includes("New_York") || tz.includes("Los_Angeles") || tz.includes("Chicago") || tz.includes("America")) return "United States";
+      if (tz.includes("London") || tz.includes("Europe")) return "United Kingdom";
+      if (tz.includes("Sydney") || tz.includes("Australia")) return "Australia";
+      const parts = tz.split("/");
+      if (parts.length > 1) return parts[parts.length - 1].replace(/_/g, " ");
+    } catch {}
+    return "Philippines";
+  };
+
   const [userCountry, setUserCountry] = useState(() => {
-    return localStorage.getItem("av_user_country") || "";
+    return localStorage.getItem("av_user_country") || getFallbackLocation();
   });
 
   // Auto-detect real location dynamically from backend Geo-IP API
   useEffect(() => {
-    if (userCountry) return;
-    
     api.get("/geo/location")
       .then((res) => {
         const country = res.data?.country;
@@ -59,9 +73,9 @@ export default function Profile() {
           })
           .catch(() => {});
       });
-  }, [userCountry]);
+  }, []);
 
-  const detectedLocation = userCountry || "Detecting location...";
+  const detectedLocation = userCountry || getFallbackLocation();
 
   // Format real joined date dynamically from user.created_at timestamp
   const joinedDate = useMemo(() => {
@@ -150,77 +164,139 @@ export default function Profile() {
         className="hidden" 
       />
 
-      {/* Header */}
-      <div className="flex flex-col md:flex-row gap-8 md:items-center mb-12 pt-4">
+      {/* Header - Left-aligned avatar and info on both mobile and desktop */}
+      <div className="flex flex-row gap-4 sm:gap-6 md:gap-8 items-start mb-6 sm:mb-10 pt-2 sm:pt-4 text-left">
         <div className="relative shrink-0">
           <Avatar 
             onClick={() => setViewAvatarOpen(true)}
-            className="w-36 h-36 border border-border/80 shadow-md cursor-pointer hover:opacity-90 transition-opacity"
+            className="w-20 h-20 sm:w-28 sm:h-28 md:w-36 md:h-36 border border-border/80 shadow-md cursor-pointer hover:opacity-90 transition-opacity"
             title="Click to view photo"
           >
             <AvatarImage src={avatarUrl} alt={user.name} />
-            <AvatarFallback className="bg-primary text-primary-foreground text-4xl font-bold">{initials}</AvatarFallback>
+            <AvatarFallback className="bg-primary text-primary-foreground text-xl sm:text-3xl md:text-4xl font-bold">{initials}</AvatarFallback>
           </Avatar>
 
           {/* Camera Button for Changing Picture */}
           <button 
             onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
             disabled={uploadingPic}
-            className="absolute bottom-1 right-1 p-2.5 rounded-full bg-primary hover:bg-primary/90 text-white shadow-lg border-2 border-background cursor-pointer hover:scale-110 active:scale-95 transition-all"
+            className="absolute bottom-0 right-0 p-1.5 sm:p-2 md:p-2.5 rounded-full bg-primary hover:bg-primary/90 text-white shadow-lg border-2 border-background cursor-pointer hover:scale-110 active:scale-95 transition-all"
             title="Change photo"
           >
-            {uploadingPic ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
+            {uploadingPic ? <Loader2 size={12} className="animate-spin" /> : <Camera size={12} className="sm:w-3.5 sm:h-3.5" />}
           </button>
         </div>
 
-        <div className="flex-1 min-w-0 pt-2">
-          {editing ? (
-            <div className="space-y-3 max-w-md">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your Name" className="text-xl font-bold h-11" data-testid="profile-name-input" />
-              <Input value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Add a bio..." className="text-base h-11" data-testid="profile-bio-input" />
-              <div className="flex gap-2 pt-1">
-                <Button onClick={save} disabled={saving} className="rounded-full bg-primary hover:bg-primary/90" data-testid="profile-save">{saving ? "Saving..." : "Save"}</Button>
-                <Button onClick={() => setEditing(false)} variant="ghost" className="rounded-full">Cancel</Button>
-              </div>
+        <div className="flex-1 min-w-0 pt-0.5 sm:pt-1 md:pt-2 w-full flex flex-col items-start text-left">
+          <div className="space-y-1.5 sm:space-y-2 w-full flex flex-col items-start">
+            <div>
+              <h1 className="font-display text-xl sm:text-3xl md:text-5xl font-bold tracking-tight">{user.name}</h1>
+              <p className="text-muted-foreground text-[11px] sm:text-sm mt-0.5">{user.email}</p>
             </div>
-          ) : (
-            <div className="space-y-3">
-              <div>
-                <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight">{user.name}</h1>
-                <p className="text-muted-foreground text-sm mt-1">{user.email}</p>
-              </div>
-              
-              {user.bio && <p className="text-sm text-foreground/90 max-w-xl font-normal leading-relaxed">{user.bio}</p>}
+            
+            {user.bio && <p className="text-xs sm:text-sm text-foreground/90 max-w-xl font-normal leading-relaxed">{user.bio}</p>}
 
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5 bg-accent/60 px-3.5 py-1.5 rounded-full border border-border/50 font-medium text-foreground/80">
-                  <MapPin size={13} className="text-primary" /> {detectedLocation}
-                </span>
-                <span className="flex items-center gap-1.5 bg-accent/60 px-3 py-1.5 rounded-full border border-border/50 font-medium text-foreground/80">
-                  <Calendar size={13} className="text-primary" /> Joined {joinedDate}
-                </span>
+            <div className="flex flex-row items-center gap-2 text-[10.5px] sm:text-xs text-muted-foreground pt-0.5 whitespace-nowrap overflow-hidden">
+              <div className="flex items-center gap-1 shrink-0">
+                <MapPin size={11} className="text-primary shrink-0" />
+                <span className="truncate max-w-[130px] sm:max-w-[200px] text-foreground/80">{detectedLocation}</span>
               </div>
-              
-              <div className="pt-2">
-                <Button onClick={() => { setName(user.name); setBio(user.bio || ""); setEditing(true); }} variant="outline" className="rounded-full gap-2 border-border" data-testid="profile-edit">
-                  <Pencil size={15} /> Edit Profile
-                </Button>
+              <span className="text-border shrink-0">•</span>
+              <div className="flex items-center gap-1 shrink-0">
+                <Calendar size={11} className="text-primary shrink-0" />
+                <span className="text-foreground/80">Joined {joinedDate}</span>
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10" data-testid="profile-stats">
+      {/* Stats - Hidden on mobile, visible on desktop */}
+      <div className="hidden md:grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8" data-testid="profile-stats">
         <StatCard icon={Play} label="Songs played" value={stats?.total_plays ?? 0} />
         <StatCard icon={Heart} label="Favorites" value={favorites.length} />
         <StatCard icon={ListMusic} label="Playlists" value={playlists.length} />
         <StatCard icon={TrendingUp} label="Top artists" value={stats?.top_artists?.length ?? 0} />
       </div>
 
+      {/* Mobile & Desktop Quick Account Actions */}
+      <div className="mb-10" data-testid="profile-account-actions">
+        <h2 className="font-display text-lg md:text-xl font-bold mb-3 flex items-center gap-2">
+          {t("account_actions", "Account & Settings")}
+        </h2>
+        <div className="bg-card/70 dark:bg-card/40 border border-border/70 rounded-2xl overflow-hidden backdrop-blur-md shadow-sm divide-y divide-border/50">
+          <button
+            onClick={() => navigate("/history")}
+            data-testid="profile-action-history"
+            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-accent/60 active:bg-accent transition-colors text-left group cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
+                <Clock size={18} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Listening History</p>
+                <p className="text-xs text-muted-foreground">View and manage songs you played</p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-muted-foreground/60 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            onClick={() => navigate("/settings")}
+            data-testid="profile-action-settings"
+            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-accent/60 active:bg-accent transition-colors text-left group cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
+                <Settings size={18} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Settings</p>
+                <p className="text-xs text-muted-foreground">Theme, audio quality, and preferences</p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-muted-foreground/60 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            onClick={switchAccount}
+            data-testid="profile-action-switch"
+            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-accent/60 active:bg-accent transition-colors text-left group cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
+                <RefreshCw size={18} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Switch Account</p>
+                <p className="text-xs text-muted-foreground">Log in with another account</p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-muted-foreground/60 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            onClick={logout}
+            data-testid="profile-action-signout"
+            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-destructive/10 active:bg-destructive/15 transition-colors text-left group cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-destructive/10 flex items-center justify-center text-destructive group-hover:scale-105 transition-transform">
+                <LogOut size={18} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-destructive">Sign Out</p>
+                <p className="text-xs text-muted-foreground">Log out from this device</p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-destructive/60 group-hover:text-destructive group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+        </div>
+      </div>
+
       {stats?.top_artists?.length > 0 && (
-        <div className="mb-10">
+        <div className="mb-10 hidden md:block">
           <h2 className="font-display text-xl font-bold mb-4">Your Top Artists</h2>
           <div className="flex flex-wrap gap-2">
             {stats.top_artists.map((a, i) => (
@@ -233,21 +309,27 @@ export default function Profile() {
       )}
 
       {favorites.length > 0 && (
-        <Rail title="Favorite Songs" seeAllHref="/library?tab=favorites" testid="profile-favorites">
-          {favorites.slice(0, 10).map((s, i) => <AlbumCard key={s.id} song={s} list={favorites} index={i} testid={`profile-fav-${i}`} />)}
-        </Rail>
+        <div className="hidden md:block">
+          <Rail title="Favorite Songs" seeAllHref="/library?tab=favorites" testid="profile-favorites">
+            {favorites.slice(0, 10).map((s, i) => <AlbumCard key={s.id} song={s} list={favorites} index={i} testid={`profile-fav-${i}`} />)}
+          </Rail>
+        </div>
       )}
 
       {playlists.length > 0 && (
-        <Rail title="Your Playlists" seeAllHref="/library?tab=playlists" testid="profile-playlists">
-          {playlists.map((pl) => <PlaylistCard key={pl.id} playlist={pl} testid={`profile-playlist-${pl.id}`} />)}
-        </Rail>
+        <div className="hidden md:block">
+          <Rail title="Your Playlists" seeAllHref="/library?tab=playlists" testid="profile-playlists">
+            {playlists.map((pl) => <PlaylistCard key={pl.id} playlist={pl} testid={`profile-playlist-${pl.id}`} />)}
+          </Rail>
+        </div>
       )}
 
       {recentSongs.length > 0 && (
-        <Rail title="Recently Played" seeAllHref="/library?tab=recent" testid="profile-recent">
-          {recentSongs.slice(0, 10).map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`profile-recent-${i}`} />)}
-        </Rail>
+        <div className="hidden md:block">
+          <Rail title="Recently Played" seeAllHref="/library?tab=recent" testid="profile-recent">
+            {recentSongs.slice(0, 10).map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`profile-recent-${i}`} />)}
+          </Rail>
+        </div>
       )}
 
       {/* View Avatar Modal */}

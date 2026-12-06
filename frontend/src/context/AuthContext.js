@@ -55,6 +55,14 @@ export function AuthProvider({ children }) {
       const params = new URLSearchParams({ redirect, state });
       const targetUrl = `https://auth.emergentagent.com/?${params.toString()}`;
 
+      // On mobile browsers (phones/tablets), popup windows are heavily restricted or blocked by Chrome/Safari.
+      // Perform a direct full-page redirect so Google login and AuthCallback work reliably on all mobile devices.
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
+      if (isMobile) {
+        window.location.href = targetUrl;
+        return;
+      }
+
       const width = 510;
       const height = 600;
       const left = window.screenX + (window.outerWidth - width) / 2;

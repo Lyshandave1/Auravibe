@@ -34,11 +34,11 @@ export default function Library() {
 
   const TABS = [
     { id: "recent", label: t("library_recently_played", "Recently Played") },
+    { id: "favorites", label: t("library_favorites", "Favorites") },
+    { id: "playlists", label: t("library_playlists", "Playlists") },
     { id: "songs", label: t("library_songs", "Songs") },
     { id: "albums", label: t("library_albums", "Albums") },
     { id: "artists", label: t("library_artists", "Artists") },
-    { id: "playlists", label: t("library_playlists", "Playlists") },
-    { id: "favorites", label: t("library_favorites", "Favorites") },
   ];
 
   useEffect(() => { setSort("added"); }, [tab]);
@@ -155,26 +155,36 @@ export default function Library() {
 
   return (
     <div data-testid="library-page" className="w-full">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4 mb-6 md:mb-8">
         <div>
-          <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">{t("nav_library", "Library")}</h1>
-          <p className="text-muted-foreground mt-1 text-sm">{librarySongs.length} songs • {playlists.length} playlists</p>
+          <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">{t("nav_library", "Library")}</h1>
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">{librarySongs.length} songs • {playlists.length} playlists</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={openUpload} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-upload-btn">
-            <Upload size={16} /> {t("library_upload", "Upload")}
+        {/* Actions aligned to left on mobile, right on desktop */}
+        <div className="flex items-center justify-start gap-2 pt-1 md:pt-0">
+          <Button
+            onClick={openUpload}
+            variant="outline"
+            className="rounded-full gap-1.5 border-border h-8 sm:h-9 px-3 sm:px-4 text-xs font-semibold"
+            data-testid="library-upload-btn"
+          >
+            <Upload size={14} /> {t("library_upload", "Upload")}
           </Button>
-          <Button onClick={openCreatePlaylist} className="rounded-full gap-2" data-testid="library-new-playlist-btn">
-            <Plus size={16} /> {t("library_new_playlist", "New Playlist")}
+          <Button
+            onClick={openCreatePlaylist}
+            className="rounded-full gap-1.5 h-8 sm:h-9 px-3.5 sm:px-4 text-xs font-semibold shadow-sm"
+            data-testid="library-new-playlist-btn"
+          >
+            <Plus size={14} /> {t("library_new_playlist", "New Playlist")}
           </Button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-6 border-b border-border mb-6 overflow-x-auto scrollbar-hide">
+      <div className="flex gap-4 sm:gap-6 border-b border-border mb-5 overflow-x-auto scrollbar-hide">
         {TABS.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)} data-testid={`library-tab-${t.id}`}
-            className={`whitespace-nowrap py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`whitespace-nowrap py-2.5 sm:py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors cursor-pointer ${
               tab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}>
             {t.label}
@@ -182,7 +192,7 @@ export default function Library() {
         ))}
       </div>
 
-      {/* Sort control for song views */}
+      {/* Sort control and playback controls for song views */}
       {["recent", "songs", "favorites"].includes(tab) && (
         (() => {
           const source = tab === "recent" ? recentSongs : tab === "favorites" ? favorites : librarySongs;
@@ -190,14 +200,29 @@ export default function Library() {
           return (
             <div className="animate-fade-in">
               {list.length > 0 && (
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex gap-2">
-                    <Button onClick={() => playCollection(list, 0, false)} className="rounded-full gap-2 bg-primary hover:bg-primary/90" data-testid="library-play-all"><Play size={16} className="fill-current" /> Play</Button>
-                    <Button onClick={() => playCollection(list, 0, true)} variant="outline" className="rounded-full gap-2 border-border" data-testid="library-shuffle"><Shuffle size={16} /> Shuffle</Button>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <Button
+                      onClick={() => playCollection(list, 0, false)}
+                      className="rounded-full gap-1.5 bg-primary hover:bg-primary/90 h-7 sm:h-9 px-3 sm:px-4 text-xs font-semibold shadow-sm"
+                      data-testid="library-play-all"
+                    >
+                      <Play size={13} className="fill-current" /> Play
+                    </Button>
+                    <Button
+                      onClick={() => playCollection(list, 0, true)}
+                      variant="outline"
+                      className="rounded-full gap-1.5 border-border h-7 sm:h-9 px-2.5 sm:px-4 text-xs font-medium"
+                      data-testid="library-shuffle"
+                    >
+                      <Shuffle size={13} /> Shuffle
+                    </Button>
                   </div>
                   {tab !== "recent" && (
                     <Select value={sort} onValueChange={setSort}>
-                      <SelectTrigger className="w-40 rounded-full border-border" data-testid="library-sort"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-32 sm:w-40 rounded-full border-border h-7 sm:h-9 px-2.5 sm:px-3 text-xs font-medium" data-testid="library-sort">
+                        <SelectValue />
+                      </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="added">Recently Added</SelectItem>
                         <SelectItem value="title">Title</SelectItem>

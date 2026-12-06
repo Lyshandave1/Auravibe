@@ -266,7 +266,7 @@ export default function Search() {
           )}
 
           <h2 className="font-display text-[1.5rem] font-bold tracking-[-0.04em] mb-5">{t("categories", "Categories")}</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 md:gap-4 w-full">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3 md:gap-4 w-full">
             {DEFAULT_CATEGORIES.map((c) => {
               const artData = categoryArts[c.name];
               const coverSrc = artData?.coverUrl;
@@ -277,7 +277,7 @@ export default function Search() {
                   key={c.name}
                   onClick={() => submit(c.name, coverSrc)}
                   data-testid={`category-${c.name.toLowerCase()}`}
-                  className={`group relative h-36 md:h-40 rounded-2xl overflow-hidden text-left shadow-sm hover:scale-[1.02] transition-all bg-gradient-to-br ${c.color || "from-neutral-800 to-zinc-900"}`}
+                  className={`group relative h-28 sm:h-36 md:h-40 rounded-xl sm:rounded-2xl overflow-hidden text-left shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all bg-gradient-to-br ${c.color || "from-neutral-800 to-zinc-900"}`}
                 >
                   {/* Dynamic Top Song / Artist Artwork Overlay */}
                   {coverSrc && (
@@ -289,13 +289,13 @@ export default function Search() {
                     />
                   )}
                   {/* Dark overlay for clean typography readability */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/10" />
-                  <div className="absolute inset-x-0 bottom-0 p-3.5 text-white z-10">
-                    <span className="font-display text-lg font-bold drop-shadow-md tracking-tight leading-snug block">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/10" />
+                  <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-3.5 text-white z-10">
+                    <span className="font-display text-sm sm:text-base md:text-lg font-bold drop-shadow-md tracking-tight leading-tight line-clamp-2 block">
                       {c.name}
                     </span>
                     {topArtist && (
-                      <span className="text-[11px] text-white/80 line-clamp-1 mt-0.5 drop-shadow-xs font-medium">
+                      <span className="text-[10px] sm:text-[11px] text-white/80 line-clamp-1 mt-0.5 drop-shadow-xs font-medium">
                         {topArtist}
                       </span>
                     )}

@@ -13,9 +13,16 @@ import { RenamePlaylistModal } from "@/components/modals/RenamePlaylistModal";
 import { SignInDialog } from "@/components/SignInDialog";
 
 import { HeaderSearch } from "@/components/HeaderSearch";
+import { Logo } from "@/components/Logo";
+import { useAuth } from "@/context/AuthContext";
+import { useUI } from "@/context/UIContext";
+import { LogIn } from "lucide-react";
 
 export function AppLayout() {
   const location = useLocation();
+  const { user } = useAuth();
+  const { promptSignIn } = useUI();
+
   const isHome = location.pathname === "/";
   const isLibrary = location.pathname.startsWith("/library");
   const isProfile = location.pathname.startsWith("/profile");
@@ -24,10 +31,25 @@ export function AppLayout() {
   const hideSearch = isHome || isLibrary || isProfile || isHistory || isSettings;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       <div className="relative">
         <Sidebar />
-        <main className="md:ml-[280px] pb-[180px] md:pb-[120px] pt-4 md:pt-6 px-5 md:px-8 pr-6 md:pr-10 max-w-[1600px]" data-testid="main-content">
+        <main className="md:ml-[280px] pb-[calc(var(--av-player-h)+var(--av-nav-h)+var(--av-player-offset)+var(--av-safe-bottom)+1rem)] pt-2 md:pt-6 px-4 md:px-8 pr-4 md:pr-10 max-w-[1600px]" data-testid="main-content">
+          
+          {/* Mobile Top Header (Brand Logo, with Sign In button when signed out) */}
+          <div className="flex md:hidden items-center justify-between py-2.5 mb-2">
+            <Logo size="sm" showTagline={false} />
+            {!user && (
+              <button
+                onClick={promptSignIn}
+                data-testid="mobile-header-signin"
+                className="flex items-center gap-1.5 bg-primary text-primary-foreground rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm active:scale-95 transition-all cursor-pointer"
+              >
+                <LogIn size={13} /> Sign In
+              </button>
+            )}
+          </div>
+
           {!hideSearch && (
             <div className="mb-6 flex items-center justify-center w-full">
               <HeaderSearch />

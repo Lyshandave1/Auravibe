@@ -21,6 +21,13 @@ const GENRE_COLORS = {
 
 const DEFAULT_COLOR = "from-[#f43f5e] to-[#e11d48]";
 
+const FALLBACK_CATEGORIES = [
+  { name: "Apple Music Radio", color: "from-rose-600 via-red-600 to-amber-600", coverUrl: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80", topArtist: "Live Beats" },
+  { name: "Pop", color: "from-pink-500 via-rose-500 to-purple-600", coverUrl: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=400&q=80", topArtist: "Chart Toppers" },
+  { name: "Original Pilipino Music", color: "from-amber-500 via-orange-600 to-red-600", coverUrl: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=400&q=80", topArtist: "Pinoy Hits" },
+  { name: "Alternative", color: "from-emerald-600 via-teal-600 to-cyan-700", coverUrl: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=400&q=80", topArtist: "Indie Vibes" },
+];
+
 export function GenresWidget({ feed }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -30,27 +37,27 @@ export function GenresWidget({ feed }) {
   useEffect(() => {
     api.get("/music/categories")
       .then((res) => {
-        if (Array.isArray(res.data)) {
+        if (Array.isArray(res.data) && res.data.length > 0) {
           setCategoryData(res.data);
         }
       })
       .catch(() => {});
   }, []);
 
-  // Pick 4 categories that have cover images
+  // Pick 4 categories that have cover images, with guaranteed fallbacks
   const displayCategories = useMemo(() => {
-    if (!categoryData || categoryData.length === 0) return [];
-
-    // Only pick categories that have a coverUrl
-    const withCovers = categoryData.filter((c) => c.coverUrl);
-
-    // Take first 4 that have images
-    return withCovers.slice(0, 4).map((cat) => ({
-      name: cat.name,
-      coverUrl: cat.coverUrl,
-      topArtist: cat.topArtist || null,
-      color: GENRE_COLORS[cat.name] || DEFAULT_COLOR,
-    }));
+    if (categoryData && categoryData.length > 0) {
+      const withCovers = categoryData.filter((c) => c.coverUrl);
+      if (withCovers.length >= 4) {
+        return withCovers.slice(0, 4).map((cat) => ({
+          name: cat.name,
+          coverUrl: cat.coverUrl,
+          topArtist: cat.topArtist || null,
+          color: GENRE_COLORS[cat.name] || DEFAULT_COLOR,
+        }));
+      }
+    }
+    return FALLBACK_CATEGORIES;
   }, [categoryData]);
 
   return (

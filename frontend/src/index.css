@@ -4,11 +4,29 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+    --av-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --av-safe-top: env(safe-area-inset-top, 0px);
+    --av-player-h: 68px;
+    --av-nav-h: 56px;
+    --av-player-offset: 8px;
+    --av-player-bottom: calc(var(--av-nav-h) + var(--av-safe-bottom) + var(--av-player-offset));
+}
+
+@media (min-width: 768px) {
+    html {
+        --av-nav-h: 0px;
+        --av-player-offset: 16px;
+        --av-player-bottom: 16px;
+    }
+}
+
 body {
     margin: 0;
     font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
 }
 
 @layer base {
@@ -66,6 +84,9 @@ body {
     body {
         @apply bg-background text-foreground;
     }
+    html, body, #root, .App {
+        min-height: 100dvh;
+    }
     h1, h2, h3, h4, h5 {
         font-family: 'Outfit', sans-serif;
     }
@@ -116,5 +137,11 @@ html { -ms-overflow-style: none; scrollbar-width: none; overflow-y: scroll; }
 }
 .animate-aura-2 {
     animation: aura-float-2 20s ease-in-out infinite;
+}
+
+body.av-now-playing [data-testid="music-player"],
+body.av-now-playing [data-testid="mobile-nav"] {
+    visibility: hidden;
+    pointer-events: none;
 }
 

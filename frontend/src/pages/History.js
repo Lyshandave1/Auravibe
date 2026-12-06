@@ -1,29 +1,41 @@
+import { useNavigate } from "react-router-dom";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
 import { resolveUrl } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Play, Pause, X, Clock, Trash2 } from "lucide-react";
+import { Play, Pause, X, Clock, Trash2, ArrowLeft } from "lucide-react";
 
 const FALLBACK = "https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&q=80";
 
 export default function History() {
+  const navigate = useNavigate();
   const { history, clearHistory, removeHistoryEntry } = useData();
   const { playSong, currentSong, isPlaying, togglePlay } = usePlayer();
   const songs = history.map((h) => h.song);
 
   return (
     <div data-testid="history-page" className="w-full">
-      <div className="flex items-center justify-between mb-8 flex-wrap gap-3">
-        <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Activity</p>
-          <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight mt-2">Listening History</h1>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => navigate(-1)}
+            data-testid="history-back"
+            className="p-1.5 -ml-1 rounded-full hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Go back"
+            aria-label="Back"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold tracking-tight">Listening History</h1>
         </div>
         {history.length > 0 && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" className="rounded-full gap-2 border-border" data-testid="history-clear"><Trash2 size={16} /> Clear History</Button>
+              <Button variant="outline" className="rounded-full gap-1.5 border-border h-8 px-3 text-xs" data-testid="history-clear">
+                <Trash2 size={13} /> Clear History
+              </Button>
             </AlertDialogTrigger>
             <AlertDialogContent className="bg-card border-border">
               <AlertDialogHeader>

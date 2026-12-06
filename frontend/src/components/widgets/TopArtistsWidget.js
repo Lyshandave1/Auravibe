@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Heart, ChevronRight } from "lucide-react";
+import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
@@ -11,6 +12,18 @@ export function TopArtistsWidget({ feed }) {
   const { history, favorites } = useData();
   const { playSong } = usePlayer();
   const navigate = useNavigate();
+  const [backendArtists, setBackendArtists] = useState([]);
+
+  // Fetch top artists from backend if available
+  useEffect(() => {
+    api.get("/music/top-artists")
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setBackendArtists(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Followed artists sync state
   const [followedArtists, setFollowedArtists] = useState(() => {
@@ -35,11 +48,11 @@ export function TopArtistsWidget({ feed }) {
     return followedArtists.some((a) => a?.toLowerCase().trim() === name?.toLowerCase().trim());
   };
 
-  // Top artists calculated 100% dynamically from system data (history + favorites + feed)
+  // Top artists calculated dynamically from system data (backend + history + favorites + feed)
   const topArtists = useMemo(() => {
-    const all = extractSystemTopArtists(feed, history, favorites);
+    const all = extractSystemTopArtists(backendArtists, history, favorites, feed);
     return all.slice(0, 5);
-  }, [feed, history, favorites]);
+  }, [backendArtists, history, favorites, feed]);
 
   const handleArtistClick = (artist) => {
     navigate(`/artist/${encodeURIComponent(artist.name)}`);

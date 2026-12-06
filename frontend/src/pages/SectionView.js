@@ -178,20 +178,22 @@ export default function SectionView() {
     <div className="w-full pb-16 animate-fade-in space-y-6">
       {/* Header section with Apple Music style */}
       <div className="flex flex-col gap-3 border-b border-border/40 pb-5 pt-1">
-        <button
-          onClick={() => navigate(-1)}
-          className="w-8 h-8 rounded-full bg-card/60 hover:bg-card border border-border/60 flex items-center justify-center text-foreground hover:scale-105 transition-all cursor-pointer shadow-xs w-fit"
-          aria-label="Back"
-        >
-          <ChevronLeft size={18} />
-        </button>
-
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-              {config.title}
-            </h1>
-            <p className="text-xs md:text-sm text-muted-foreground">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <button
+                onClick={() => navigate(-1)}
+                className="w-8 h-8 rounded-full bg-card/60 hover:bg-card border border-border/60 flex items-center justify-center text-foreground hover:scale-105 active:scale-95 transition-all cursor-pointer shadow-xs shrink-0"
+                aria-label="Back"
+                title="Go back"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                {config.title}
+              </h1>
+            </div>
+            <p className="text-xs md:text-sm text-muted-foreground ml-10 sm:ml-11">
               {config.subtitle} • <span className="font-mono">
                 {config.isArtistsView
                   ? `${filteredArtists.length} ${filteredArtists.length === 1 ? "artist" : "artists"}`

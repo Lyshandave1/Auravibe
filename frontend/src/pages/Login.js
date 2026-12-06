@@ -11,7 +11,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col md:flex-row" data-testid="login-page">
+    <div className="min-h-dvh bg-background flex flex-col md:flex-row" data-testid="login-page">
       {/* Left: brand / art */}
       <div className="relative hidden md:flex md:w-1/2 items-center justify-center overflow-hidden bg-black">
         <img

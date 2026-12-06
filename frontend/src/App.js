@@ -39,7 +39,7 @@ function SettingsSync() {
 
 function LoadingScreen() {
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+    <div className="min-h-dvh bg-background flex flex-col items-center justify-center gap-4">
       <div className="animate-pulse">
         <LogoIcon size={48} />
       </div>
@@ -105,7 +105,7 @@ function App() {
             <AppRouter />
           </AuthProvider>
         </BrowserRouter>
-        <Toaster theme="dark" position="bottom-center" toastOptions={{ style: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", color: "hsl(var(--foreground))" } }} />
+        <Toaster theme="dark" position="bottom-center" offset="calc(var(--av-player-h) + var(--av-nav-h) + var(--av-player-offset) + var(--av-safe-bottom) + 12px)" toastOptions={{ style: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", color: "hsl(var(--foreground))" } }} />
       </div>
     </ThemeProvider>
   );

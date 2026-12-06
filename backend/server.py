@@ -244,7 +244,14 @@ async def upload_profile_picture(
 async def detect_location(request: Request):
     # Try multiple Geo-IP services
     client_ip = request.client.host if request.client else ""
-    if client_ip in ["127.0.0.1", "localhost", "::1", ""]:
+    is_private_or_local = (
+        not client_ip
+        or client_ip in ["127.0.0.1", "localhost", "::1"]
+        or client_ip.startswith("192.168.")
+        or client_ip.startswith("10.")
+        or client_ip.startswith("172.")
+    )
+    if is_private_or_local:
         # Query public IP geo service directly
         apis = [
             "https://ipwho.is/",
@@ -548,11 +555,6 @@ CATEGORY_DEFS = [
     {"name": "Jazz & Blues", "color": "from-amber-800 via-orange-900 to-zinc-900"},
     {"name": "Workout & Energy", "color": "from-red-600 via-orange-600 to-amber-700"},
 ]
-
-
-@api_router.get("/music/categories")
-async def get_browse_categories():
-    return CATEGORY_DEFS
 
 
 _top_artists_cache = {"data": None, "ts": 0}

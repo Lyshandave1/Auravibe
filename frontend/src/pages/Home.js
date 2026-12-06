@@ -8,9 +8,11 @@ import { useLanguage } from "@/context/LanguageContext";
 import { Rail } from "@/components/Rail";
 import { AlbumCard } from "@/components/cards/AlbumCard";
 import { MixCard } from "@/components/cards/MixCard";
+import { ArtistCard } from "@/components/cards/ArtistCard";
 import { Play, Loader2, ArrowRight } from "lucide-react";
 import { TopArtistsWidget } from "@/components/widgets/TopArtistsWidget";
 import { GenresWidget } from "@/components/widgets/GenresWidget";
+import { extractSystemTopArtists } from "@/lib/artists";
 
 let memoryFeed = null;
 
@@ -56,7 +58,7 @@ const FEATURED_HERO_SLIDES = [
 
 export default function Home() {
   const { user } = useAuth();
-  const { history, settings } = useData();
+  const { history, favorites, settings } = useData();
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -158,35 +160,38 @@ export default function Home() {
     }
   };
 
+  const topArtists = useMemo(() => {
+    return extractSystemTopArtists(feed?.top_artists || [], history, favorites, feed).slice(0, 8);
+  }, [feed, history, favorites]);
+
   if (loading) {
     return <div className="flex items-center justify-center py-40"><Loader2 className="animate-spin text-primary" size={32} /></div>;
   }
 
   return (
     <div data-testid="home-page" className="w-full">
-      {/* 2-Column Grid for Home View: Main content on left, Widgets on right */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_310px] 2xl:grid-cols-[1fr_340px] gap-8 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-8 items-start">
         
-        {/* Left / Center Main Column */}
+        {/* Left / Main Feed Column */}
         <div className="min-w-0 space-y-10">
           {/* Featured Hero Banner */}
           {currentHero && (
-            <div 
-              className="relative rounded-3xl overflow-hidden min-h-[300px] md:h-[340px] bg-gradient-to-r from-[#1c1218] via-[#121217] to-[#0c0c10] border border-border/60 shadow-lg group" 
-              data-testid="home-featured"
+            <div
+              className="relative w-full rounded-3xl overflow-hidden border border-border/60 shadow-xl bg-card transition-all duration-500 min-h-[360px] md:min-h-[420px] flex flex-col justify-end"
               onMouseEnter={() => setIsHovered(true)}
               onMouseLeave={() => setIsHovered(false)}
+              data-testid="home-hero-banner"
             >
-              {/* Background Art with gradient blend */}
-              <img 
-                key={currentHero.id + currentHero.cover}
-                src={resolveUrl(currentHero.cover)} 
-                alt="" 
-                className="absolute right-0 top-0 bottom-0 w-full md:w-3/5 h-full object-cover object-center opacity-65 md:opacity-80 transition-all duration-1000 group-hover:scale-105 animate-fade-in" 
-              />
-              <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-background via-background/95 md:via-background/85 to-transparent z-1" />
-              
-              {/* Hero Content */}
+              <div className="absolute inset-0">
+                <img
+                  src={resolveUrl(currentHero.cover)}
+                  alt={currentHero.title}
+                  className="w-full h-full object-cover object-[center_35%] filter brightness-[0.70] contrast-[1.05] transition-all duration-700 hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-r from-background/90 via-background/40 to-transparent" />
+              </div>
+
               <div className="relative z-10 h-full flex flex-col justify-between p-6 md:p-10">
                 <div>
                   <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-primary">
@@ -245,56 +250,119 @@ export default function Home() {
             </div>
           )}
 
-          {/* Recently Played */}
+          {/* Top Artists - Prominently featured near the top for mobile & tablet */}
+          {topArtists.length > 0 && (
+            <div className="block xl:hidden mb-10" data-testid="rail-top-artists-mobile">
+              <div className="flex items-center justify-between mb-4 pr-1">
+                <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
+                  {t("top_artists", "Top Artists")}
+                </h2>
+                <button
+                  onClick={() => navigate("/section/top-artists")}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors cursor-pointer"
+                >
+                  {t("see_all", "See all")} <ArrowRight size={13} />
+                </button>
+              </div>
+              <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1">
+                {topArtists.map((artist, idx) => (
+                  <ArtistCard
+                    key={artist.name}
+                    artist={artist}
+                    testid={`top-artist-mobile-${idx}`}
+                    onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recently Played - 4 items on mobile (2x2), 5 items on desktop */}
           {recentSongs.length > 0 && (
             <Rail title={t("recently_played", "Recently Played")} seeAllHref="/library?tab=recent" testid="rail-recent">
-              {recentSongs.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={recentSongs} index={i} testid={`recent-card-${i}`} />)}
+              {recentSongs.slice(0, 5).map((s, i) => (
+                <AlbumCard
+                  key={s.id}
+                  song={s}
+                  list={recentSongs}
+                  index={i}
+                  testid={`recent-card-${i}`}
+                  className={i === 4 ? "hidden lg:block" : ""}
+                />
+              ))}
             </Rail>
           )}
 
-          {/* Made For You */}
+          {/* Made For You - 4 items on mobile (2x2), 5 items on desktop */}
           {feed?.mixes?.length > 0 && (
             <Rail title={t("made_for_you", "Made For You")} subtitle={t("mixes_subtitle", "Mixes tailored to your taste")} seeAllHref="/search" testid="rail-mixes">
-              {feed.mixes.slice(0, 5).map((m) => <MixCard key={m.id} mix={m} testid={`mix-${m.id}`} />)}
+              {feed.mixes.slice(0, 5).map((m, i) => (
+                <MixCard
+                  key={m.id}
+                  mix={m}
+                  testid={`mix-${m.id}`}
+                  className={i === 4 ? "hidden lg:block" : ""}
+                />
+              ))}
             </Rail>
           )}
 
-          {/* Popular Right Now */}
+          {/* Popular Right Now - 4 items on mobile (2x2), 5 items on desktop */}
           {feed?.popular?.length > 0 && (
             <Rail title={t("popular_right_now", "Popular Right Now")} seeAllHref="/section/popular" testid="rail-popular">
-              {feed.popular.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.popular} index={i} testid={`popular-card-${i}`} />)}
+              {feed.popular.slice(0, 5).map((s, i) => (
+                <AlbumCard
+                  key={s.id}
+                  song={s}
+                  list={feed.popular}
+                  index={i}
+                  testid={`popular-card-${i}`}
+                  className={i === 4 ? "hidden lg:block" : ""}
+                />
+              ))}
             </Rail>
           )}
 
-          {/* Recommended */}
+          {/* Recommended - 4 items on mobile (2x2), 5 items on desktop */}
           {feed?.recommended?.length > 0 && (
             <Rail title={t("recommended", "Recommended")} seeAllHref="/section/recommended" testid="rail-recommended">
-              {feed.recommended.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.recommended} index={i} testid={`recommended-card-${i}`} />)}
+              {feed.recommended.slice(0, 5).map((s, i) => (
+                <AlbumCard
+                  key={s.id}
+                  song={s}
+                  list={feed.recommended}
+                  index={i}
+                  testid={`recommended-card-${i}`}
+                  className={i === 4 ? "hidden lg:block" : ""}
+                />
+              ))}
             </Rail>
           )}
 
-          {/* Fresh Finds */}
+          {/* Fresh Finds - 4 items on mobile (2x2), 5 items on desktop */}
           {feed?.new_releases?.length > 0 && (
             <Rail title={t("fresh_finds", "Fresh Finds")} seeAllHref="/section/new" testid="rail-new">
-              {feed.new_releases.slice(0, 5).map((s, i) => <AlbumCard key={s.id} song={s} list={feed.new_releases} index={i} testid={`new-card-${i}`} />)}
+              {feed.new_releases.slice(0, 5).map((s, i) => (
+                <AlbumCard
+                  key={s.id}
+                  song={s}
+                  list={feed.new_releases}
+                  index={i}
+                  testid={`new-card-${i}`}
+                  className={i === 4 ? "hidden lg:block" : ""}
+                />
+              ))}
             </Rail>
           )}
         </div>
 
-        {/* Right Sidebar Widgets (Top Artists & Genres) */}
-        <div className="space-y-6 hidden xl:block sticky top-6">
+        {/* Right Sidebar Widgets on Desktop (xl screens only) - Natural scrolling without sticky freeze */}
+        <div className="space-y-6 hidden xl:block">
           <TopArtistsWidget feed={feed} />
           <GenresWidget feed={feed} />
         </div>
 
       </div>
-
-      {/* Mobile/Tablet Fallback for Widgets when screen < xl */}
-      <div className="mt-12 space-y-8 block xl:hidden">
-        <TopArtistsWidget feed={feed} />
-        <GenresWidget feed={feed} />
-      </div>
     </div>
   );
 }
-

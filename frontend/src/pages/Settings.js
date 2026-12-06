@@ -1,4 +1,4 @@
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useData } from "@/context/DataContext";
 import { useAuth } from "@/context/AuthContext";
@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Sun, Moon, Monitor, LogOut, HelpCircle, MessageSquare, Info } from "lucide-react";
+import { Sun, Moon, Monitor, LogOut, HelpCircle, MessageSquare, Info, ArrowLeft } from "lucide-react";
 
 function Row({ title, desc, children }) {
   return (
@@ -20,6 +20,7 @@ function Row({ title, desc, children }) {
 }
 
 export default function Settings() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "appearance";
   const { theme, setTheme } = useTheme();
@@ -51,7 +52,18 @@ export default function Settings() {
 
   return (
     <div data-testid="settings-page" className="w-full">
-      <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight mb-8">{t("settings_title", "Settings")}</h1>
+      <div className="flex items-center gap-3 mb-8">
+        <button
+          onClick={() => navigate(-1)}
+          data-testid="settings-back"
+          className="p-2 -ml-1 rounded-full hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          title="Go back"
+          aria-label="Back"
+        >
+          <ArrowLeft size={22} />
+        </button>
+        <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">{t("settings_title", "Settings")}</h1>
+      </div>
       <Tabs value={tab} onValueChange={(tTab) => setParams({ tab: tTab })}>
         <TabsList className="bg-transparent border-b border-border w-full justify-start h-auto p-0 gap-6 rounded-none mb-6 overflow-x-auto scrollbar-hide">
           {[
@@ -62,7 +74,7 @@ export default function Settings() {
             { id: "application", label: t("settings_application", "Application") },
           ].map(({ id, label }) => (
             <TabsTrigger key={id} value={id} data-testid={`settings-tab-${id}`}
-              className="bg-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground text-muted-foreground border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 py-3 capitalize font-medium">
+              className="bg-transparent data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground text-muted-foreground border-b-2 border-transparent data-[state=active]:border-primary rounded-none px-0 py-3 capitalize font-medium shrink-0">
               {label}
             </TabsTrigger>
           ))}

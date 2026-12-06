@@ -5,6 +5,8 @@
  * neon glow, bold "AuraVibe" wordmark, and "Your Sound. Your Space." tagline.
  */
 
+import { useId } from "react";
+
 /**
  * Standalone soundwave icon (SVG).
  *
@@ -13,8 +15,8 @@
  * @param {boolean} glow      - Enable neon blur glow (default true)
  */
 export function LogoIcon({ size = 32, className = "", glow = true }) {
-  // Unique IDs so multiple instances don't collide
-  const uid = `av-${size}`;
+  const reactId = useId().replace(/:/g, "-");
+  const uid = `av-logo-${size}-${reactId}`;
 
   return (
     <svg
@@ -31,27 +33,13 @@ export function LogoIcon({ size = 32, className = "", glow = true }) {
           <stop offset="0%" stopColor="#FF3366" />
           <stop offset="100%" stopColor="#FF6584" />
         </linearGradient>
-        {glow && (
-          <filter id={`${uid}-glow`} x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="1.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        )}
       </defs>
 
       {/*
         Layout (left → right):
         dot · bar1 · bar2 · bar3 · bar4 · bar5 · dot
-
-        Heights chosen to match the reference image waveform.
       */}
-      <g
-        filter={glow ? `url(#${uid}-glow)` : undefined}
-        fill={`url(#${uid}-grad)`}
-      >
+      <g fill={`url(#${uid}-grad)`} stroke="#FF3366" strokeWidth="0.5">
         {/* Left dot */}
         <circle cx="12" cy="50" r="4" />
 
