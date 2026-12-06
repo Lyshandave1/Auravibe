@@ -69,8 +69,8 @@ export function Lyrics({ song }) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center gap-3 px-4" data-testid="lyrics-none">
         <Music4 size={40} className="text-white/40" />
-        <p className="text-white/80 font-semibold">Lyrics not available for this track</p>
-        <p className="text-xs text-white/50 max-w-xs">We couldn't find lyrics from our providers. Try a different song or check back later.</p>
+        <p className="text-white/80 font-semibold font-apple-lyrics">Lyrics not available for this track</p>
+        <p className="text-xs text-white/50 max-w-xs font-apple-lyrics">We couldn't find lyrics from our providers. Try a different song or check back later.</p>
       </div>
     );
   }
@@ -79,7 +79,7 @@ export function Lyrics({ song }) {
     return (
       <div ref={containerRef} className="h-full overflow-y-auto scrollbar-hide px-6 py-16" data-testid="lyrics-plain">
         {data.plain.split("\n").map((line, i) => (
-          <p key={i} className="text-2xl md:text-3xl font-semibold text-white/70 leading-relaxed py-2.5">{line || "\u00A0"}</p>
+          <p key={i} className="font-apple-lyrics text-2xl md:text-3xl font-extrabold text-white/80 leading-relaxed py-2.5 tracking-[-0.025em]">{line || "\u00A0"}</p>
         ))}
       </div>
     );
@@ -98,30 +98,30 @@ export function Lyrics({ song }) {
       <div className="flex flex-col gap-6 sm:gap-10 lg:gap-16 w-full max-w-3xl -mt-28 sm:-mt-16 lg:mt-0">
         {/* Intro Instrumental Indicator (...) tulad ng Apple Music */}
         {isIntro && (
-          <div className="flex items-center gap-2.5 py-4 sm:py-5">
-            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce [animation-delay:-0.3s]" />
-            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce [animation-delay:-0.15s]" />
-            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/70 animate-bounce" />
+          <div className="flex items-center gap-3 py-4 sm:py-5">
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/80 shadow-[0_0_12px_rgba(255,255,255,0.6)] animate-bounce [animation-delay:-0.3s]" />
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/80 shadow-[0_0_12px_rgba(255,255,255,0.6)] animate-bounce [animation-delay:-0.15s]" />
+            <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white/80 shadow-[0_0_12px_rgba(255,255,255,0.6)] animate-bounce" />
           </div>
         )}
 
-        {/* Active Line (Solid White, Bold, Glowing, Prominent on Mobile) */}
+        {/* Active Line (Apple Music Rounded Typography, Solid White, Bold, Glowing) */}
         {activeLine && (
           <p
             key={`active-${activeIndex}`}
             onClick={() => seek(activeLine.t + 0.05)}
-            className="text-[1.85rem] xs:text-3xl sm:text-4xl lg:text-[3.4rem] font-black text-white tracking-tight leading-[1.28] sm:leading-[1.42] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.4)]"
+            className="font-apple-lyrics text-[1.95rem] xs:text-3xl sm:text-4xl lg:text-[3.5rem] font-black text-white tracking-[-0.03em] leading-[1.22] sm:leading-[1.32] cursor-pointer origin-left transition-all duration-500 [transition-timing-function:cubic-bezier(0.2,0.9,0.3,1)] drop-shadow-[0_2px_14px_rgba(255,255,255,0.22)] drop-shadow-[0_4px_28px_rgba(0,0,0,0.6)]"
           >
             {activeLine.text}
           </p>
         )}
 
-        {/* Next Line (Dimmed, Apple Music Soft Blur & Opacity, Legible on Mobile) */}
+        {/* Next Line (Dimmed, Apple Music Signature Depth-of-Field Blur & Opacity) */}
         {nextLine && (
           <p
             key={`next-${isIntro ? 0 : activeIndex + 1}`}
             onClick={() => seek(nextLine.t + 0.05)}
-            className="text-xl xs:text-2xl sm:text-3xl lg:text-[3.0rem] font-extrabold text-white/45 tracking-tight leading-[1.3] sm:leading-[1.45] cursor-pointer origin-left transition-all duration-700 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] hover:text-white/60 blur-[0.3px]"
+            className="font-apple-lyrics text-xl xs:text-2xl sm:text-3xl lg:text-[2.95rem] font-extrabold text-white/35 tracking-[-0.03em] leading-[1.26] sm:leading-[1.36] cursor-pointer origin-left transition-all duration-500 [transition-timing-function:cubic-bezier(0.2,0.9,0.3,1)] hover:text-white/70 hover:blur-0 blur-[1px]"
           >
             {nextLine.text}
           </p>

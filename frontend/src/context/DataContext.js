@@ -82,13 +82,13 @@ export function DataProvider({ children }) {
   }, []);
 
   const addToPlaylist = useCallback(async (playlistId, song) => {
-    const res = await api.post(`/playlists/${playlistId}/tracks`, song);
+    const res = await api.post(`/playlists/${playlistId}/songs`, song);
     setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? res.data : p)));
     return res.data;
   }, []);
 
   const removeFromPlaylist = useCallback(async (playlistId, songId) => {
-    const res = await api.delete(`/playlists/${playlistId}/tracks/${songId}`);
+    const res = await api.delete(`/playlists/${playlistId}/songs/${songId}`);
     setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? res.data : p)));
     return res.data;
   }, []);

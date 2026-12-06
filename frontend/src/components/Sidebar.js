@@ -1,11 +1,12 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { Home, Search, Library, Clock, Heart, ListMusic, Plus, LogIn } from "lucide-react";
+import { Home, Search, Library, Clock, Heart, ListMusic, Plus, LogIn, Music2 } from "lucide-react";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
+import { resolveUrl } from "@/lib/api";
 
 export function Sidebar() {
   const { playlists } = useData();
@@ -84,20 +85,41 @@ export function Sidebar() {
             <Plus size={15} />
           </button>
         </div>
-        <nav className="px-3 space-y-0.5 pb-6">
+        <nav className="px-3 space-y-1 pb-6">
           {playlists.length === 0 && (
             <p className="px-3.5 py-1 text-xs text-muted-foreground/70">No playlists yet</p>
           )}
-          {playlists.map((pl) => (
-            <button
-              key={pl.id}
-              onClick={() => navigate(`/playlist/${pl.id}`)}
-              data-testid={`sidebar-playlist-${pl.id}`}
-              className="w-full text-left px-3.5 py-1.5 rounded-xl text-sm text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors truncate cursor-pointer"
-            >
-              {pl.name}
-            </button>
-          ))}
+          {playlists.map((pl) => {
+            const cover = pl.songs?.[0]?.coverUrl;
+            return (
+              <button
+                key={pl.id}
+                onClick={() => navigate(`/playlist/${pl.id}`)}
+                data-testid={`sidebar-playlist-${pl.id}`}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-all cursor-pointer group"
+              >
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-elevated border border-border/50 shrink-0 flex items-center justify-center shadow-xs">
+                  {cover ? (
+                    <img
+                      src={resolveUrl(cover)}
+                      alt=""
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                  ) : (
+                    <Music2 size={18} className="text-muted-foreground/60" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-foreground/90 truncate group-hover:text-primary transition-colors">
+                    {pl.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground/60 truncate">
+                    {pl.songs?.length || 0} {pl.songs?.length === 1 ? "song" : "songs"}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </nav>
       </div>
 

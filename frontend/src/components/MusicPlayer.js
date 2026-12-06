@@ -199,37 +199,73 @@ function NowPlaying({ song, initialTab = "player", onClose }) {
     <div className="fixed inset-0 z-[60] bg-[#0c0c0c] text-white animate-fade-in overflow-hidden pointer-events-auto" data-testid="now-playing">
       {/* Apple Music style flowing ambient dynamic color aura */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
+        {/* Living chromatic color base (ensures vibrant fluid motion even for monochrome or dark covers) */}
         <div
-          className="absolute -top-[20%] -left-[15%] w-[90vw] h-[90vw] max-w-[1000px] max-h-[1000px] rounded-full opacity-75 animate-aura-1"
+          className="absolute -top-[10%] -left-[10%] w-[75vw] h-[75vw] max-w-[850px] max-h-[850px] rounded-full opacity-60 animate-aura-1"
+          style={{
+            background: "radial-gradient(circle, rgba(236, 72, 153, 0.75) 0%, rgba(168, 85, 247, 0.45) 50%, transparent 70%)",
+            filter: "blur(90px)",
+          }}
+        />
+        <div
+          className="absolute -bottom-[15%] -right-[10%] w-[80vw] h-[80vw] max-w-[900px] max-h-[900px] rounded-full opacity-60 animate-aura-2"
+          style={{
+            background: "radial-gradient(circle, rgba(99, 102, 241, 0.75) 0%, rgba(59, 130, 246, 0.45) 50%, transparent 70%)",
+            filter: "blur(90px)",
+          }}
+        />
+        <div
+          className="absolute left-[20%] top-[25%] w-[65vw] h-[65vw] max-w-[720px] max-h-[720px] rounded-full opacity-45 animate-aura-3"
+          style={{
+            background: "radial-gradient(circle, rgba(244, 63, 94, 0.65) 0%, rgba(249, 115, 22, 0.4) 50%, transparent 70%)",
+            filter: "blur(85px)",
+          }}
+        />
+
+        {/* Dynamic artwork extraction orbs with rich blending */}
+        <div
+          className="absolute -top-[15%] -left-[10%] w-[90vw] h-[90vw] max-w-[1000px] max-h-[1000px] rounded-full opacity-80 mix-blend-screen animate-aura-1"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            filter: "blur(120px) saturate(1.8) contrast(1.2)",
+            filter: "blur(85px) saturate(2.2) contrast(1.25)",
           }}
         />
         <div
-          className="absolute -bottom-[20%] -right-[15%] w-[95vw] h-[95vw] max-w-[1050px] max-h-[1050px] rounded-full opacity-70 animate-aura-2"
+          className="absolute -bottom-[15%] -right-[10%] w-[95vw] h-[95vw] max-w-[1050px] max-h-[1050px] rounded-full opacity-75 mix-blend-screen animate-aura-2"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            filter: "blur(140px) saturate(2) contrast(1.2)",
+            filter: "blur(95px) saturate(2.4) contrast(1.25)",
           }}
         />
         <div
-          className="absolute left-[24%] top-[18%] w-[62vw] h-[62vw] max-w-[760px] max-h-[760px] rounded-full opacity-45 mix-blend-screen animate-aura-3"
+          className="absolute left-[15%] top-[10%] w-[70vw] h-[70vw] max-w-[800px] max-h-[800px] rounded-full opacity-50 mix-blend-color-dodge animate-aura-3"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            filter: "blur(110px) saturate(2.2) brightness(1.15)",
+            filter: "blur(75px) saturate(2.5) brightness(1.2)",
           }}
         />
-        <div className="absolute inset-[-18%] animate-ambient-sheen opacity-50 mix-blend-soft-light bg-[radial-gradient(circle_at_25%_30%,rgba(255,255,255,0.3),transparent_24%),radial-gradient(circle_at_75%_68%,rgba(255,255,255,0.18),transparent_28%)]" />
-        <div className="absolute inset-0 bg-black/30 backdrop-blur-[42px]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/50" />
+
+        {/* Ambient slow rotating iridescent aura swirl */}
+        <div
+          className="absolute -inset-[30%] opacity-35 mix-blend-overlay animate-aura-swirl pointer-events-none"
+          style={{
+            background: "conic-gradient(from 0deg at 50% 50%, rgba(255, 77, 112, 0.4), rgba(139, 92, 246, 0.4), rgba(56, 189, 248, 0.35), rgba(255, 77, 112, 0.4))",
+            filter: "blur(100px)",
+          }}
+        />
+
+        {/* Ambient sheen and subtle dark vignette for crisp text contrast */}
+        <div className="absolute inset-[-15%] animate-ambient-sheen opacity-40 mix-blend-soft-light bg-[radial-gradient(circle_at_30%_30%,rgba(255,255,255,0.25),transparent_35%),radial-gradient(circle_at_70%_70%,rgba(255,255,255,0.15),transparent_40%)]" />
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-[24px]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/65" />
       </div>
+
 
       {/* Top Header Actions */}
       <div className="absolute top-9 sm:top-8 lg:top-8 inset-x-5 sm:inset-x-8 lg:inset-x-12 landscape:max-lg:top-4 landscape:max-lg:inset-x-6 flex items-center justify-between z-20 pointer-events-auto">

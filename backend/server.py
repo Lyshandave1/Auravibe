@@ -981,6 +981,7 @@ async def delete_playlist(pid: str, user=Depends(get_current_user)):
 
 
 @api_router.post("/playlists/{pid}/songs")
+@api_router.post("/playlists/{pid}/tracks")
 async def add_song_to_playlist(pid: str, song: Song, user=Depends(get_current_user)):
     doc = await db.playlists.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
     if not doc:
@@ -992,6 +993,7 @@ async def add_song_to_playlist(pid: str, song: Song, user=Depends(get_current_us
 
 
 @api_router.delete("/playlists/{pid}/songs/{song_id}")
+@api_router.delete("/playlists/{pid}/tracks/{song_id}")
 async def remove_song_from_playlist(pid: str, song_id: str, user=Depends(get_current_user)):
     doc = await db.playlists.find_one({"id": pid, "user_id": user["user_id"]}, {"_id": 0})
     if not doc:
