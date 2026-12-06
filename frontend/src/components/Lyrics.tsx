@@ -298,7 +298,7 @@ export function Lyrics({ song }: LyricsProps) {
     }
   }, [song, actualDuration]);
 
-  const synced = data?.synced || [];
+  const synced = useMemo(() => data?.synced || [], [data?.synced]);
   const enrichedLines = useMemo(
     () => buildEnrichedLines(synced, actualDuration || duration || song?.duration || 0),
     [synced, actualDuration, duration, song?.duration]
