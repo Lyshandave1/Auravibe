@@ -104,9 +104,9 @@ export function GenresWidget(_props: GenresWidgetProps) {
                     className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
                 <div className="absolute inset-x-0 bottom-0 p-3 z-10">
-                  <span className="font-display text-xs font-bold tracking-tight text-white drop-shadow-md block truncate">
+                  <span className="font-display text-xs sm:text-[13px] font-bold tracking-tight text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.85)] block truncate">
                     {genre.name}
                   </span>
                 </div>

@@ -47,7 +47,7 @@ export function MixCard({ mix, testid = "mix-card", className = "" }: MixCardPro
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
         {mix.songs?.length > 0 && (
-          <span className="absolute top-2 left-2 rounded-full bg-black/60 backdrop-blur-md px-2 py-0.5 text-[10px] font-mono font-semibold text-white/95 border border-white/10">
+          <span className="absolute top-2 left-2 rounded-full bg-black/70 backdrop-blur-md px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-white border border-white/15">
             {mix.songs.length} songs
           </span>
         )}
@@ -68,7 +68,7 @@ export function MixCard({ mix, testid = "mix-card", className = "" }: MixCardPro
           <Play size={15} className="fill-current ml-0.5" />
         </button>
       </div>
-      <p className="mt-1.5 text-[11px] sm:text-xs text-muted-foreground truncate px-0.5">
+      <p className="mt-1.5 text-xs text-muted-foreground truncate px-0.5">
         {mix.description}
       </p>
     </div>

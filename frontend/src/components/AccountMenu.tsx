@@ -88,7 +88,7 @@ export function AccountMenu({
             <div className="min-w-0 flex-1 text-left">
               <p className="text-xs font-semibold truncate leading-tight">{user.name}</p>
               {user.email && (
-                <p className="text-[11px] text-muted-foreground truncate leading-tight">
+                <p className="text-xs text-muted-foreground truncate leading-tight mt-0.5">
                   {user.email}
                 </p>
               )}
@@ -122,11 +122,11 @@ export function AccountMenu({
                 <BadgeCheck size={13} className="text-primary shrink-0" />
               )}
             </p>
-            <p className="text-[11px] text-muted-foreground truncate">{user.email}</p>
+            <p className="text-xs text-muted-foreground truncate">{user.email}</p>
             <button
               onClick={() => go("/profile")}
               data-testid="account-manage"
-              className="text-[11px] text-primary hover:underline font-medium mt-0.5 cursor-pointer"
+              className="text-xs text-primary hover:underline font-semibold mt-0.5 cursor-pointer"
             >
               Manage Account
             </button>

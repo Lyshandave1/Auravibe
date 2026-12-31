@@ -263,8 +263,8 @@ export default function Profile() {
         <Icon size={18} className="text-primary" />
       </div>
       <div>
-        <p className="font-display text-xl font-bold">{value}</p>
-        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="font-display text-xl font-bold tabular-nums">{value}</p>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
       </div>
     </div>
   );
@@ -322,7 +322,7 @@ export default function Profile() {
                   </span>
                 )}
               </div>
-              <p className="text-muted-foreground text-[11px] sm:text-sm mt-0.5">{user.email}</p>
+              <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 break-all">{user.email}</p>
             </div>
 
             {user.bio && (
@@ -331,17 +331,17 @@ export default function Profile() {
               </p>
             )}
 
-            <div className="flex flex-row items-center gap-2 text-[10.5px] sm:text-xs text-muted-foreground pt-0.5 whitespace-nowrap overflow-hidden">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground pt-0.5">
               <div className="flex items-center gap-1 shrink-0">
-                <MapPin size={11} className="text-primary shrink-0" />
-                <span className="truncate max-w-[130px] sm:max-w-[200px] text-foreground/80">
+                <MapPin size={12} className="text-primary shrink-0" />
+                <span className="truncate max-w-[160px] sm:max-w-[220px] text-foreground/85 font-medium">
                   {detectedLocation}
                 </span>
               </div>
               <span className="text-border shrink-0">•</span>
               <div className="flex items-center gap-1 shrink-0">
-                <Calendar size={11} className="text-primary shrink-0" />
-                <span className="text-foreground/80">Joined {joinedDate}</span>
+                <Calendar size={12} className="text-primary shrink-0" />
+                <span className="text-foreground/85 font-medium">Joined {joinedDate}</span>
               </div>
             </div>
           </div>

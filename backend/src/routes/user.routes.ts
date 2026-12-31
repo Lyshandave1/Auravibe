@@ -16,6 +16,7 @@ import { v4 as uuidv4 } from "uuid";
 import multer from "multer";
 import path from "path";
 import { getUploadsPath, streamLocalFile } from "../services/storage.service.js";
+import { sanitizeErrorDetail } from "../middleware/security.js";
 import { resolveManyArtistPortraits } from "../services/music.service.js";
 import { resolveRequestRegion } from "./music.routes.js";
 
@@ -114,7 +115,7 @@ router.get("/favorites", authenticateToken, async (req: AuthenticatedRequest, re
     });
     return res.json(favs.map((f) => ({ ...f.song, added_at: f.addedAt })));
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -150,7 +151,7 @@ router.post(
         return res.json({ favorited: true, is_favorite: true });
       }
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -174,7 +175,7 @@ router.post("/favorites", authenticateToken, async (req: AuthenticatedRequest, r
 
     return res.json({ favorited: true });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -188,7 +189,7 @@ router.delete(
       await db.delete(favorites).where(and(eq(favorites.userId, userId), eq(favorites.songId, id)));
       return res.json({ favorited: false });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -238,7 +239,7 @@ router.get("/artists/followed", authenticateToken, async (req: AuthenticatedRequ
       })
     );
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -289,7 +290,7 @@ router.post(
         return res.json({ following: true, artistName: targetName, coverUrl: coverUrl || "" });
       }
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -323,7 +324,7 @@ router.get("/playlists", authenticateToken, async (req: AuthenticatedRequest, re
 
     return res.json(formatted);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -351,7 +352,7 @@ router.post("/playlists", authenticateToken, async (req: AuthenticatedRequest, r
       song_count: 0,
     });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -395,7 +396,7 @@ router.get(
       }
       return res.json(formatted);
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -422,7 +423,7 @@ router.put(
       const formatted = await getFormattedPlaylist(String(req.params.pid));
       return res.json(formatted || updated);
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -442,7 +443,7 @@ router.delete(
       if (!deleted) return res.status(404).json({ detail: "Playlist not found or unauthorized" });
       return res.json({ success: true, message: "Playlist deleted" });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -494,7 +495,7 @@ const addSongToPlaylist = async (req: AuthenticatedRequest, res: Response) => {
     const updated = await getFormattedPlaylist(pid);
     return res.json(updated || { success: true });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 };
 router.post("/playlists/:pid/songs", authenticateToken, addSongToPlaylist);
@@ -520,7 +521,7 @@ const removeSongFromPlaylist = async (req: AuthenticatedRequest, res: Response) 
     const updated = await getFormattedPlaylist(pid);
     return res.json(updated || { success: true });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 };
 router.delete("/playlists/:pid/songs/:song_id", authenticateToken, removeSongFromPlaylist);
@@ -556,7 +557,7 @@ router.put(
       const updated = await getFormattedPlaylist(pid);
       return res.json(updated || { success: true });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -579,7 +580,7 @@ router.get("/history", authenticateToken, async (req: AuthenticatedRequest, res:
       }))
     );
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -603,7 +604,7 @@ router.post("/history", authenticateToken, async (req: AuthenticatedRequest, res
     invalidateUserStatsCache(req.user!.userId);
     return res.status(201).json(entry);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -623,7 +624,7 @@ router.delete(
       invalidateUserStatsCache(req.user!.userId);
       return res.json({ success: true });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -634,7 +635,7 @@ router.delete("/history", authenticateToken, async (req: AuthenticatedRequest, r
     invalidateUserStatsCache(req.user!.userId);
     return res.json({ success: true, message: "History cleared" });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -693,7 +694,7 @@ router.get("/stats", authenticateToken, async (req: AuthenticatedRequest, res: R
     userStatsCache.set(userId, { data: result, expiresAt: now + 30 * 1000 });
     return res.json(result);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -716,7 +717,7 @@ router.get("/settings", authenticateToken, async (req: AuthenticatedRequest, res
       }
     );
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -754,7 +755,7 @@ router.put("/settings", authenticateToken, async (req: AuthenticatedRequest, res
 
     return res.json(updated);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -864,7 +865,7 @@ router.post(
         playbackMode: "direct",
       });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );
@@ -912,7 +913,7 @@ router.get("/uploads", authenticateToken, async (req: AuthenticatedRequest, res:
 
     return res.json(formatted);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -932,7 +933,7 @@ router.delete(
         );
       return res.json({ success: true, message: "Upload removed" });
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res.status(500).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 );

@@ -517,7 +517,7 @@ export default function Upgrade() {
                     <h2 className="text-xl sm:text-2xl font-bold font-display tracking-tight text-foreground whitespace-nowrap">
                       Auravibe PRO
                     </h2>
-                    <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/20 whitespace-nowrap shrink-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/20 whitespace-nowrap shrink-0">
                       RECOMMENDED
                     </span>
                   </div>
@@ -528,7 +528,7 @@ export default function Upgrade() {
 
                 {/* Top Features */}
                 <div>
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
                     Top features
                   </p>
                   <ul className="space-y-3">

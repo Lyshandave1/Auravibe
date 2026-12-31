@@ -273,7 +273,7 @@ router.get("/music/search", async (req, res) => {
     const results = await searchCatalog(q, limit, region);
     return res.json(results);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -286,7 +286,7 @@ router.get("/music/genre/:genre", async (req, res) => {
     const result = await searchCatalog(genre, limit, region);
     return res.json(result.songs || []);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -431,7 +431,7 @@ router.get("/music/artists/portraits", async (req, res) => {
     const map = await resolveManyArtistPortraits(names, region);
     return res.json(map);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -442,7 +442,7 @@ router.get("/music/artist/:name", async (req, res) => {
     const details = await getArtistDetails(decodeURIComponent(name), region);
     return res.json(details);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -475,7 +475,7 @@ router.get("/music/youtube", async (req, res) => {
     const ids = await resolveYoutubeVideos(title, artist, duration, refresh, album);
     return res.json({ ids, videoId: ids[0] || null });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message, ids: [], videoId: null });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error), ids: [], videoId: null });
   }
 });
 
@@ -716,7 +716,7 @@ router.get("/music/deezer/preview/:track_id", async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     audioStream.data.pipe(res);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 

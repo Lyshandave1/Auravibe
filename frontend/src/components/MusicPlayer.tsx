@@ -206,11 +206,20 @@ export function MusicPlayer() {
   return (
     <>
       <div
-        className="fixed left-0 right-0 z-50 px-3 md:px-6 pointer-events-none flex justify-center"
+        className="fixed left-0 md:left-[280px] right-0 z-50 px-3 md:px-6 pointer-events-none flex justify-center"
         style={{ bottom: "var(--av-player-bottom)" } as React.CSSProperties}
         data-testid="music-player"
       >
-        <div className="relative w-full max-w-[760px] h-[62px] md:h-[76px] rounded-[22px] md:rounded-[26px] border border-border/40 bg-card/95 dark:bg-[#141414]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.6)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
+        <div className="relative w-full max-w-[780px] h-[64px] md:h-[76px] rounded-[22px] md:rounded-[26px] border border-border/80 dark:border-border/50 bg-card/95 dark:bg-[#141416]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.16)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.65)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
+          {/* Mobile Mini-Player Progress Bar */}
+          {currentSong && (
+            <div className="md:hidden absolute inset-x-0 bottom-0 h-[2.5px] bg-white/10 pointer-events-none">
+              <div
+                className="h-full bg-primary transition-[width] duration-200 ease-linear"
+                style={{ width: `${Math.min(100, Math.max(0, (displayProgress / Math.max(1, dur)) * 100))}%` }}
+              />
+            </div>
+          )}
           <div className="h-full flex items-center justify-between gap-2.5 sm:gap-3 md:gap-4">
             {/* Left: Song Info / Blank artwork */}
             <div
@@ -236,12 +245,12 @@ export function MusicPlayer() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p
-                      className="text-sm font-semibold truncate text-foreground"
+                      className="text-sm font-semibold truncate text-foreground leading-tight"
                       data-testid="player-title"
                     >
                       {currentSong.title}
                     </p>
-                    <p className="text-[11px] text-muted-foreground truncate">
+                    <p className="text-xs text-muted-foreground font-medium truncate mt-0.5">
                       {currentSong.artist}
                     </p>
                   </div>
@@ -358,9 +367,9 @@ export function MusicPlayer() {
                 </button>
               </div>
 
-              <div className="hidden md:flex items-center gap-2 w-full max-w-[268px]">
+              <div className="hidden md:flex items-center gap-2.5 w-full max-w-[296px]">
                 <span
-                  className="text-[10px] text-muted-foreground tabular-nums w-8 text-right font-medium"
+                  className="text-xs text-foreground/85 tabular-nums w-10 text-right font-semibold"
                   data-testid="player-current-time"
                 >
                   {formatTime(displayProgress)}
@@ -376,7 +385,7 @@ export function MusicPlayer() {
                   data-testid="player-progress"
                 />
                 <span
-                  className="text-[10px] text-muted-foreground tabular-nums w-8 text-left font-medium"
+                  className="text-xs text-foreground/85 tabular-nums w-11 text-left font-semibold"
                   data-testid="player-duration"
                 >
                   {error ? "err" : `-${formatTime(Math.max(0, dur - displayProgress))}`}
@@ -577,60 +586,55 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
           isolation: "isolate",
         }}
       >
-        {/* Base Blurred Cover Backdrop */}
+        {/* Single Static Blurred Cover Backdrop (GPU-friendly for low-end devices) */}
         <div
           key={`art-base-${activeSong.id}`}
-          className="absolute inset-0 bg-cover bg-center blur-[38px] sm:blur-[60px] scale-125 opacity-60 saturate-[1.85] brightness-[0.78] transition-opacity duration-700 ease-out pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center blur-[36px] sm:blur-[48px] scale-125 opacity-55 saturate-[1.45] brightness-[0.62] transition-opacity duration-700 ease-out pointer-events-none"
           style={{
             backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
           }}
         />
 
-        {/* Counter-Rotating Orbiting Blurred Artwork Mesh Layers */}
+        {/* Three Lightweight GPU-Composited Color Orbs (translate3d only, zero per-frame blur) */}
         <div
-          key={`art-orbit-1-${activeSong.id}`}
-          className="absolute -inset-[25%] bg-cover bg-center blur-[44px] sm:blur-[72px] opacity-65 saturate-[2.1] animate-am-art-orbit-1 pointer-events-none"
-          style={{
-            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
-          }}
-        />
-        <div
-          key={`art-orbit-2-${activeSong.id}`}
-          className="hidden sm:block absolute -inset-[20%] bg-cover bg-center blur-[78px] opacity-60 saturate-[2.0] animate-am-art-orbit-2 pointer-events-none"
-          style={{
-            backgroundImage: `url(${resolveUrl(activeSong.coverUrl)})`,
-          }}
-        />
-
-        {/* Three Vibrant Extracted Color Orbs */}
-        <div
-          className="absolute -top-[22%] -left-[18%] w-[85vw] h-[85vw] max-w-[880px] max-h-[880px] rounded-full opacity-70 animate-warm-liquid-1 pointer-events-none"
+          className="absolute -top-[20%] -left-[16%] w-[78vw] h-[78vw] max-w-[820px] max-h-[820px] rounded-full opacity-75 animate-warm-liquid-1 pointer-events-none"
           style={{
             background: `radial-gradient(circle, ${
-              palette?.[0] || "rgba(225, 29, 72, 0.55)"
+              palette?.[0] || "rgba(225, 29, 72, 0.62)"
+            } 0%, ${
+              palette?.[0] || "rgba(225, 29, 72, 0.45)"
+            } 28%, transparent 70%)`,
+          }}
+        />
+        <div
+          className="absolute -bottom-[22%] -right-[14%] w-[82vw] h-[82vw] max-w-[860px] max-h-[860px] rounded-full opacity-75 animate-warm-liquid-2 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle, ${
+              palette?.[1] || "rgba(147, 51, 234, 0.56)"
+            } 0%, ${
+              palette?.[1] || "rgba(147, 51, 234, 0.38)"
+            } 30%, transparent 72%)`,
+          }}
+        />
+        <div
+          className="absolute top-[16%] left-[22%] w-[68vw] h-[68vw] max-w-[740px] max-h-[740px] rounded-full opacity-65 animate-warm-liquid-3 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle, ${
+              palette?.[2] || "rgba(56, 189, 248, 0.48)"
             } 0%, transparent 68%)`,
           }}
         />
+        {/* Counter-drifting soft shadow cloud for visible light-and-shadow depth on every cover */}
         <div
-          className="absolute -bottom-[24%] -right-[16%] w-[88vw] h-[88vw] max-w-[920px] max-h-[920px] rounded-full opacity-65 animate-warm-liquid-2 pointer-events-none"
+          className="absolute top-[10%] right-[12%] w-[72vw] h-[72vw] max-w-[760px] max-h-[760px] rounded-full opacity-55 animate-warm-liquid-2 pointer-events-none"
           style={{
-            background: `radial-gradient(circle, ${
-              palette?.[1] || "rgba(147, 51, 234, 0.48)"
-            } 0%, transparent 70%)`,
-          }}
-        />
-        <div
-          className="absolute top-[18%] left-[25%] w-[75vw] h-[75vw] max-w-[780px] max-h-[780px] rounded-full opacity-55 animate-warm-liquid-3 pointer-events-none"
-          style={{
-            background: `radial-gradient(circle, ${
-              palette?.[2] || "rgba(56, 189, 248, 0.42)"
-            } 0%, transparent 68%)`,
+            background: "radial-gradient(circle, rgba(6, 8, 14, 0.72) 0%, transparent 68%)",
           }}
         />
 
-        {/* Balanced Readability Scrim preserving vibrant moving colors */}
-        <div className="absolute inset-0 bg-black/22 pointer-events-none" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/15 to-black/55 pointer-events-none" />
+        {/* High-Contrast Adaptive Scrim ensuring crisp, razor-sharp text & numbers over every cover */}
+        <div className="absolute inset-0 bg-black/38 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/52 via-black/30 to-black/74 pointer-events-none" />
       </div>
 
       {/* Top Header Actions */}
@@ -641,7 +645,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
         <button
           onClick={onClose}
           data-testid="now-playing-close"
-          className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-white flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95 shadow-md"
+          className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95 shadow-md"
           aria-label="Close"
         >
           <ChevronDown size={22} />
@@ -651,10 +655,10 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
           {/* Mobile Lyrics Toggle */}
           <button
             onClick={() => setMobileTab((t) => (t === "lyrics" ? "player" : "lyrics"))}
-            className={`lg:hidden landscape:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/10 transition-all cursor-pointer text-xs font-semibold shadow-md active:scale-95 ${
+            className={`lg:hidden landscape:hidden flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-all cursor-pointer text-xs font-semibold shadow-md active:scale-95 ${
               mobileTab === "lyrics"
                 ? "bg-primary text-white border-primary shadow-lg shadow-primary/30"
-                : "bg-white/10 hover:bg-white/20 text-white/80"
+                : "bg-black/35 hover:bg-black/55 backdrop-blur-md border-white/20 text-white"
             }`}
             aria-label="Toggle Lyrics"
           >
@@ -665,12 +669,12 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
       </div>
 
       <div
-        className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1440px] mx-auto overflow-hidden select-none"
+        className="relative z-10 h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1.2fr)] lg:gap-12 xl:gap-16 landscape:max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] landscape:max-lg:gap-4 px-4 sm:px-6 md:px-12 lg:px-16 pt-16 sm:pt-20 lg:py-8 landscape:max-lg:pt-6 landscape:max-lg:pb-3 max-w-[1520px] mx-auto overflow-hidden select-none"
         style={{ paddingBottom: "max(1rem, calc(var(--av-safe-bottom) + 0.75rem))" }}
       >
         {/* Left: art + controls */}
         <div
-          className={`flex-col items-center lg:items-center xl:items-center justify-center gap-2 sm:gap-5 lg:gap-6 landscape:max-lg:gap-1.5 h-full ${
+          className={`flex-col items-center lg:items-center xl:items-center justify-center gap-3 sm:gap-5 lg:gap-6 landscape:max-lg:gap-1.5 h-full ${
             mobileTab === "lyrics" ? "hidden lg:flex landscape:flex" : "flex"
           }`}
         >
@@ -678,15 +682,15 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
             key={activeSong.id}
             src={resolveUrl(activeSong.coverUrl)}
             alt={activeSong.title}
-            className="w-[86vw] h-[86vw] max-w-[360px] max-h-[360px] sm:max-w-none sm:max-h-none sm:w-80 sm:h-80 md:w-[400px] md:h-[400px] lg:w-[440px] lg:h-[440px] xl:w-[480px] xl:h-[480px] lg:max-h-none lg:max-w-none landscape:max-lg:w-28 landscape:max-lg:h-28 landscape:max-lg:sm:w-32 landscape:max-lg:sm:h-32 rounded-2xl sm:rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/15 shrink-0 animate-fade-in"
+            className="w-[min(82vw,340px)] sm:w-[min(68vw,380px)] lg:w-[min(38vw,50vh,460px)] aspect-square landscape:max-lg:w-28 landscape:max-lg:h-28 landscape:max-lg:sm:w-32 landscape:max-lg:sm:h-32 rounded-2xl sm:rounded-3xl object-cover shadow-[0_24px_60px_rgba(0,0,0,0.75)] border border-white/20 shrink-0 animate-fade-in"
           />
-          <div className="w-full max-w-[360px] sm:max-w-[400px] lg:max-w-[440px] xl:max-w-[480px] landscape:max-lg:max-w-[340px]">
+          <div className="w-full max-w-[340px] sm:max-w-[380px] lg:max-w-[min(38vw,50vh,460px)] landscape:max-lg:max-w-[340px]">
             <div className="flex items-start justify-between gap-2 lg:gap-3">
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-base sm:text-2xl md:text-3xl font-bold text-white truncate">
+                <h2 className="font-display text-lg sm:text-2xl md:text-[28px] font-bold text-white [text-shadow:0_2px_10px_rgba(0,0,0,0.55)] truncate">
                   {activeSong.title}
                 </h2>
-                <p className="text-white/70 text-xs sm:text-sm mt-0.5 truncate">
+                <p className="text-white/90 font-medium text-xs sm:text-sm mt-0.5 [text-shadow:0_1px_6px_rgba(0,0,0,0.55)] truncate">
                   {activeSong.artist}
                   {activeSong.album ? ` — ${activeSong.album}` : ""}
                 </p>
@@ -694,8 +698,8 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => toggleFavorite(activeSong)}
-                  className={`p-1.5 sm:p-2 rounded-full transition-colors ${
-                    liked ? "text-primary" : "text-white/60 hover:text-white"
+                  className={`p-1.5 sm:p-2 rounded-full transition-colors cursor-pointer ${
+                    liked ? "text-primary" : "text-white/80 hover:text-white"
                   }`}
                   aria-label="Like"
                 >
@@ -708,7 +712,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                   trigger={
                     <button
                       type="button"
-                      className="p-1.5 sm:p-2 rounded-full text-white/60 hover:text-white transition-colors cursor-pointer"
+                      className="p-1.5 sm:p-2 rounded-full text-white/80 hover:text-white transition-colors cursor-pointer"
                       aria-label="More options"
                     >
                       <MoreHorizontal size={20} />
@@ -717,8 +721,8 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 />
               </div>
             </div>
-            <div className="w-full flex items-center gap-2 mt-1.5 sm:mt-4 landscape:mt-1">
-              <span className="text-[10px] sm:text-xs text-white/60 tabular-nums w-8 sm:w-10 text-right">
+            <div className="w-full flex items-center gap-2.5 mt-2 sm:mt-4 landscape:mt-1">
+              <span className="text-xs font-semibold text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.55)] tabular-nums w-10 text-right">
                 {formatTime(displayProgress)}
               </span>
               <Slider
@@ -728,13 +732,13 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 onValueChange={handleScrubChange}
                 onValueCommit={handleScrubCommit}
                 data-scrubbing={isScrubbing ? "true" : undefined}
-                className="cursor-pointer flex-1"
+                className="cursor-pointer flex-1 [&>span:first-child]:bg-white/30"
                 data-testid="now-playing-progress"
               />
               <button
                 type="button"
                 onClick={() => setShowRemainingTime((r) => !r)}
-                className="text-[10px] sm:text-xs text-white/60 hover:text-white/90 tabular-nums w-9 sm:w-11 text-left cursor-pointer transition-colors"
+                className="text-xs font-semibold text-white/90 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.55)] tabular-nums w-11 text-left cursor-pointer transition-colors"
                 title="Click to toggle remaining / total time"
               >
                 {showRemainingTime
@@ -742,12 +746,12 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                   : formatTime(dur)}
               </button>
             </div>
-            <div className="relative z-20 w-full flex items-center justify-between px-1.5 sm:px-3 mt-2 sm:mt-4 landscape:mt-1">
+            <div className="relative z-20 w-full flex items-center justify-between px-1.5 sm:px-3 mt-2.5 sm:mt-4 landscape:mt-1">
               <button
                 type="button"
                 onClick={toggleShuffle}
                 className={`active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
-                  shuffle ? "text-primary" : "text-white/60 hover:text-white"
+                  shuffle ? "text-primary" : "text-white/80 hover:text-white"
                 }`}
                 aria-label="Shuffle"
               >
@@ -810,7 +814,7 @@ function NowPlaying({ song, initialTab = "player", onClose }: NowPlayingProps) {
                 className={`active:scale-90 transition-transform duration-150 select-none touch-manipulation cursor-pointer ${
                   repeat !== "off"
                     ? "text-primary"
-                    : "text-white/60 hover:text-white"
+                    : "text-white/80 hover:text-white"
                 }`}
                 aria-label="Repeat"
               >

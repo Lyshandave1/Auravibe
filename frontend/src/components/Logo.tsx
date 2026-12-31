@@ -53,8 +53,8 @@ export function Logo({
   className = "",
 }: LogoProps) {
   const config = {
-    sm: { icon: 36, text: "text-xl", tagline: "text-[10px]" },
-    md: { icon: 44, text: "text-2xl", tagline: "text-[11px]" },
+    sm: { icon: 36, text: "text-xl", tagline: "text-[11px]" },
+    md: { icon: 44, text: "text-2xl", tagline: "text-xs" },
     lg: { icon: 52, text: "text-3xl", tagline: "text-xs" },
   };
 

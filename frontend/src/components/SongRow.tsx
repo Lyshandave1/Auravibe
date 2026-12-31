@@ -69,7 +69,7 @@ export function SongRow({
         ) : (
           <>
             <span
-              className={`text-sm text-muted-foreground group-hover:hidden ${number == null ? "hidden" : ""}`}
+              className={`text-sm font-semibold tabular-nums text-foreground/75 group-hover:hidden ${number == null ? "hidden" : ""}`}
             >
               {number}
             </span>
@@ -105,7 +105,7 @@ export function SongRow({
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <p
-              className={`text-sm font-medium truncate ${isCurrent ? "text-primary" : "text-foreground"}`}
+              className={`text-sm font-semibold truncate ${isCurrent ? "text-primary" : "text-foreground"}`}
             >
               {song.title}
             </p>
@@ -118,12 +118,12 @@ export function SongRow({
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground truncate">{song.artist}</p>
+          <p className="text-xs font-medium text-muted-foreground truncate">{song.artist}</p>
         </div>
       </div>
 
       {showAlbum && (
-        <p className="hidden md:block text-sm text-muted-foreground truncate">
+        <p className="hidden md:block text-sm font-medium text-muted-foreground truncate">
           {song.album || "Single"}
         </p>
       )}
@@ -145,7 +145,7 @@ export function SongRow({
       </button>
 
       <div className="flex items-center gap-1.5 justify-end shrink-0" onClick={(e) => e.stopPropagation()}>
-        <span className="text-[11px] md:text-xs text-muted-foreground tabular-nums w-9 text-right">
+        <span className="text-xs font-semibold text-foreground/80 tabular-nums w-11 text-right">
           {song.duration ? formatTime(song.duration) : isFullTrack ? "--:--" : "0:30"}
         </span>
         <SongActions

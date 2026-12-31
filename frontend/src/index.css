@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -27,10 +25,20 @@ body {
     "Manrope",
     -apple-system,
     BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
     sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-weight: 500;
+  text-rendering: optimizeLegibility;
   overflow-x: hidden;
+}
+
+/* Keep native subpixel/ClearType rendering crisp on 1x low-end monitors; smooth only on HiDPI/Retina */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 }
 
 @layer base {
@@ -45,8 +53,8 @@ body {
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 12%;
     --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 12%;
-    --muted-foreground: 240 5% 65%;
+    --muted: 0 0% 13%;
+    --muted-foreground: 240 6% 74%;
     --accent: 0 0% 14%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 62% 45%;
@@ -68,8 +76,8 @@ body {
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 12%;
     --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 12%;
-    --muted-foreground: 240 5% 65%;
+    --muted: 0 0% 13%;
+    --muted-foreground: 240 6% 74%;
     --accent: 0 0% 14%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 62% 45%;
@@ -80,27 +88,27 @@ body {
     --elevated: 0 0% 10%;
   }
   .light {
-    /* Soft neutral light palette — less glare, readable contrast */
-    --background: 240 6% 96%;
-    --foreground: 240 10% 10%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 10%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 10%;
-    --primary: 345 82% 50%;
+    /* Eye-friendly soft neutral light palette — zero harsh glare, high text/number contrast */
+    --background: 220 14% 92%;
+    --foreground: 222 22% 11%;
+    --card: 220 16% 97%;
+    --card-foreground: 222 22% 11%;
+    --popover: 220 16% 98%;
+    --popover-foreground: 222 22% 11%;
+    --primary: 345 84% 48%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 92%;
-    --secondary-foreground: 240 10% 10%;
-    --muted: 240 5% 92%;
-    --muted-foreground: 240 4% 38%;
-    --accent: 240 5% 90%;
-    --accent-foreground: 240 10% 10%;
-    --destructive: 0 72% 51%;
+    --secondary: 220 12% 87%;
+    --secondary-foreground: 222 22% 11%;
+    --muted: 220 12% 87%;
+    --muted-foreground: 220 12% 28%;
+    --accent: 220 12% 86%;
+    --accent-foreground: 222 22% 11%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 6% 85%;
-    --input: 240 6% 82%;
-    --ring: 345 82% 50%;
-    --elevated: 240 5% 94%;
+    --border: 220 10% 78%;
+    --input: 220 10% 76%;
+    --ring: 345 84% 48%;
+    --elevated: 220 12% 88%;
   }
 }
 
@@ -162,7 +170,8 @@ body {
 }
 
 .am-lyric-line {
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.66);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   transition:
     opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1),
     color 0.24s cubic-bezier(0.22, 1, 0.36, 1),
@@ -172,7 +181,9 @@ body {
 
 .am-lyric-line-active {
   color: #ffffff;
-  text-shadow: 0 2px 16px rgba(255, 255, 255, 0.16);
+  text-shadow:
+    0 2px 16px rgba(0, 0, 0, 0.58),
+    0 0 24px rgba(255, 255, 255, 0.22);
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -193,13 +204,13 @@ html {
 }
 
 ::selection {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 77, 112, 0.38);
   color: #ffffff;
 }
 html.light ::selection,
 .light ::selection {
-  background: rgba(0, 0, 0, 0.16);
-  color: #000000;
+  background: rgba(244, 63, 94, 0.32);
+  color: inherit;
 }
 
 @layer base {
@@ -290,46 +301,46 @@ html.light ::selection,
 
 @keyframes warm-liquid-float-1 {
   0% {
-    transform: translate3d(-14%, -10%, 0) rotate(0deg) scale(1.08);
+    transform: translate3d(-18%, -12%, 0) rotate(0deg) scale(1.04);
   }
   33% {
-    transform: translate3d(16%, 10%, 0) rotate(120deg) scale(1.24);
+    transform: translate3d(24%, 14%, 0) rotate(120deg) scale(1.26);
   }
   66% {
-    transform: translate3d(-6%, 16%, 0) rotate(240deg) scale(1.14);
+    transform: translate3d(-8%, 22%, 0) rotate(240deg) scale(1.12);
   }
   100% {
-    transform: translate3d(-14%, -10%, 0) rotate(360deg) scale(1.08);
+    transform: translate3d(-18%, -12%, 0) rotate(360deg) scale(1.04);
   }
 }
 
 @keyframes warm-liquid-float-2 {
   0% {
-    transform: translate3d(12%, 12%, 0) rotate(360deg) scale(1.16);
+    transform: translate3d(18%, 16%, 0) rotate(360deg) scale(1.18);
   }
   33% {
-    transform: translate3d(-16%, -8%, 0) rotate(240deg) scale(1.02);
+    transform: translate3d(-24%, -10%, 0) rotate(240deg) scale(0.96);
   }
   66% {
-    transform: translate3d(-4%, -16%, 0) rotate(120deg) scale(1.26);
+    transform: translate3d(-6%, -22%, 0) rotate(120deg) scale(1.28);
   }
   100% {
-    transform: translate3d(12%, 12%, 0) rotate(0deg) scale(1.16);
+    transform: translate3d(18%, 16%, 0) rotate(0deg) scale(1.18);
   }
 }
 
 @keyframes warm-liquid-float-3 {
   0% {
-    transform: translate3d(-10%, 8%, 0) rotate(0deg) scale(1.04);
+    transform: translate3d(-14%, 12%, 0) rotate(0deg) scale(1);
   }
   35% {
-    transform: translate3d(14%, -12%, 0) rotate(135deg) scale(1.28);
+    transform: translate3d(20%, -18%, 0) rotate(135deg) scale(1.26);
   }
   70% {
-    transform: translate3d(8%, 14%, 0) rotate(260deg) scale(1.02);
+    transform: translate3d(12%, 20%, 0) rotate(260deg) scale(0.94);
   }
   100% {
-    transform: translate3d(-10%, 8%, 0) rotate(360deg) scale(1.04);
+    transform: translate3d(-14%, 12%, 0) rotate(360deg) scale(1);
   }
 }
 

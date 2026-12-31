@@ -111,7 +111,7 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
               className="flex items-center justify-between gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="text-xs font-mono font-semibold text-muted-foreground w-3.5 text-center shrink-0">
+                <span className="text-xs font-semibold tabular-nums text-foreground/75 w-4 text-center shrink-0">
                   {artist.rank || idx + 1}
                 </span>
                 <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 shadow-xs border border-border/40 bg-elevated flex items-center justify-center group-hover:scale-105 transition-transform">
@@ -133,7 +133,7 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
                   <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                     {artist.name}
                   </p>
-                  <p className="text-[11px] text-muted-foreground font-mono truncate">
+                  <p className="text-xs font-medium text-muted-foreground tabular-nums truncate">
                     {artist.listeners ||
                       formatMonthlyListeners(artist.monthlyListeners) ||
                       artist.genre ||

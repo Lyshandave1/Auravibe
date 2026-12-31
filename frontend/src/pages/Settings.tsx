@@ -42,10 +42,10 @@ interface RowProps {
 
 function Row({ title, desc, children }: RowProps) {
   return (
-    <div className="flex items-center justify-between gap-4 py-4 border-b border-border last:border-0">
-      <div className="min-w-0">
-        <p className="font-medium text-sm">{title}</p>
-        {desc && <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>}
+    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4 py-4 border-b border-border last:border-0">
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-sm text-foreground">{title}</p>
+        {desc && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{desc}</p>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -378,17 +378,17 @@ export default function Settings() {
                           Auravibe PRO
                         </h3>
                         {subDetails?.cancelAtPeriodEnd ? (
-                          <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25 whitespace-nowrap shrink-0">
+                          <span className="text-[11px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25 whitespace-nowrap shrink-0">
                             Cancels {formatPeriodEndDate(subDetails.currentPeriodEnd)}
                           </span>
                         ) : subDetails ? (
-                          <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20 whitespace-nowrap shrink-0">
+                          <span className="text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/25 whitespace-nowrap shrink-0">
                             Active
                           </span>
                         ) : null}
                       </div>
                       <div className="flex items-baseline gap-1 mt-1 mb-1.5">
-                        <span className="text-2xl font-extrabold text-foreground">₱65</span>
+                        <span className="text-2xl font-extrabold text-foreground tabular-nums">₱65</span>
                         <span className="text-xs text-muted-foreground">/ month</span>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -419,7 +419,7 @@ export default function Settings() {
                 </div>
 
                 <div className="mt-6 pt-5 border-t border-border/60">
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
                     Your Unlocked Benefits
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -453,7 +453,7 @@ export default function Settings() {
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <span className="font-display font-bold text-lg text-foreground">Free</span>
-                      <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full">
+                      <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full">
                         CURRENT PLAN
                       </span>
                     </div>
@@ -462,7 +462,7 @@ export default function Settings() {
                       Basic audio streaming with cloud upload capacity limits.
                     </p>
                     <div className="flex items-baseline gap-1 mb-5">
-                      <span className="text-3xl font-extrabold text-foreground">₱0</span>
+                      <span className="text-3xl font-extrabold text-foreground tabular-nums">₱0</span>
                       <span className="text-xs text-muted-foreground">/ month</span>
                     </div>
                     <div className="space-y-2.5 text-xs text-foreground/80 pt-3 border-t border-border/50">
@@ -484,7 +484,7 @@ export default function Settings() {
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <span className="font-display font-bold text-lg text-foreground">PRO</span>
-                      <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                      <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                         RECOMMENDED
                       </span>
                     </div>
@@ -493,7 +493,7 @@ export default function Settings() {
                       Studio-grade lossless audio, unlimited uploads, and no ads.
                     </p>
                     <div className="flex items-baseline gap-1 mb-5">
-                      <span className="text-3xl font-extrabold text-foreground">₱65</span>
+                      <span className="text-3xl font-extrabold text-foreground tabular-nums">₱65</span>
                       <span className="text-xs text-muted-foreground">/ month</span>
                     </div>
                     <Button
@@ -554,7 +554,7 @@ export default function Settings() {
             <a
               href="/privacy"
               target="_blank"
-              rel="opener"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors cursor-pointer"
               data-testid="settings-privacy-policy"
             >
@@ -641,7 +641,7 @@ export default function Settings() {
             <a
               href="/terms"
               target="_blank"
-              rel="opener"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-accent text-foreground transition-colors cursor-pointer"
               data-testid="settings-terms"
             >

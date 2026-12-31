@@ -89,7 +89,7 @@ export default function Login() {
             <a
               href="/terms"
               target="_blank"
-              rel="opener"
+              rel="noopener noreferrer"
               className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
               Terms of Service
@@ -98,7 +98,7 @@ export default function Login() {
             <a
               href="/privacy"
               target="_blank"
-              rel="opener"
+              rel="noopener noreferrer"
               className="text-foreground hover:text-primary underline underline-offset-4 transition-colors font-medium inline-block"
             >
               Privacy Policy

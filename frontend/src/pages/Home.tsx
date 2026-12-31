@@ -205,7 +205,7 @@ export default function Home() {
 
   return (
     <div data-testid="home-page" className="w-full">
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-8 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_356px] gap-6 lg:gap-8 items-start">
         {/* Left / Main Feed Column */}
         <div className="min-w-0 space-y-10">
           {/* First-Load Instant Skeletons (never show a blank screen while feed warms up) */}
@@ -251,13 +251,13 @@ export default function Home() {
                   alt={currentHero.title}
                   className="w-full h-full object-cover object-[center_35%] filter brightness-[0.70] contrast-[1.05] transition-all duration-700 hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-                <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/60 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/70 to-background/20" />
+                <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/75 to-transparent" />
               </div>
 
               {/* Floating Album Art Preview on Right for Desktop */}
-              <div className="hidden md:flex absolute right-8 top-1/2 -translate-y-1/2 md:right-12 z-10 pointer-events-none">
-                <div className="relative group/cover rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.65)] border border-white/10 w-44 h-44 lg:w-56 lg:h-56 transform hover:rotate-1 hover:scale-105 transition-transform duration-500">
+              <div className="hidden md:flex absolute right-8 top-1/2 -translate-y-1/2 md:right-10 lg:right-12 z-10 pointer-events-none">
+                <div className="relative group/cover rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.65)] border border-white/15 w-40 h-40 lg:w-52 lg:h-52 xl:w-56 xl:h-56 transform hover:rotate-1 hover:scale-105 transition-transform duration-500">
                   <img
                     src={resolveUrl(currentHero.cover)}
                     alt={currentHero.title}
@@ -266,20 +266,20 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="relative z-10 h-full flex flex-col justify-between p-4 sm:p-6 md:p-10 max-w-2xl">
+              <div className="relative z-10 h-full flex flex-col justify-between p-4 sm:p-6 md:p-10 md:pr-56 lg:pr-72 max-w-3xl">
                 <div>
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-primary">
+                  <span className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
                     {currentHero.tag || "FEATURED"}
                   </span>
-                  <h1 className="font-display text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground mt-1 sm:mt-2 max-w-lg leading-[1.1]">
+                  <h1 className="font-display text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight text-foreground mt-1.5 sm:mt-2 max-w-xl leading-[1.12] line-clamp-3">
                     {currentHero.title}
                   </h1>
                   {currentHero.artistCallout && (
-                    <p className="text-primary/90 font-mono text-xs font-semibold mt-1 sm:mt-2 tracking-wide">
+                    <p className="text-primary font-semibold text-xs sm:text-sm mt-1.5 sm:mt-2 tracking-wide">
                       {currentHero.artistCallout}
                     </p>
                   )}
-                  <p className="text-muted-foreground mt-1 sm:mt-2 text-xs sm:text-sm md:text-base max-w-md line-clamp-2">
+                  <p className="text-foreground/85 mt-1.5 sm:mt-2 text-xs sm:text-sm md:text-base max-w-lg line-clamp-2 leading-relaxed">
                     {currentHero.description}
                   </p>
                 </div>
@@ -400,9 +400,9 @@ export default function Home() {
                         className="absolute inset-0 w-full h-full object-cover object-[center_22%]"
                       />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/10" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
                     <div className="absolute inset-x-0 bottom-0 p-2.5 z-10">
-                      <span className="font-display text-xs sm:text-sm font-bold leading-tight line-clamp-2 block drop-shadow-md">
+                      <span className="font-display text-xs sm:text-sm font-bold leading-tight line-clamp-2 block [text-shadow:0_1px_5px_rgba(0,0,0,0.85)]">
                         {cat.name}
                       </span>
                     </div>

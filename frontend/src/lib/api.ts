@@ -78,6 +78,7 @@ export function setActiveRegionCode(code?: string, countryName?: string): void {
 export const api = axios.create({
   baseURL: API,
   withCredentials: true,
+  timeout: 25000,
 });
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -100,8 +101,10 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 export function resolveUrl(url?: string): string {
   if (!url) return "";
-  if (url.startsWith("http")) return url;
-  return `${BACKEND_URL}${url}`;
+  const trimmed = url.trim();
+  if (/^(https?:\/\/|blob:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) return `${BACKEND_URL}${trimmed}`;
+  return "";
 }
 
 const CATEGORY_STORAGE_PREFIX = "av_categories_v8_";

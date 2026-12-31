@@ -46,7 +46,7 @@ export function MobileNav() {
             data-testid={`mobile-nav-${label.toLowerCase()}`}
             onClick={(e) => handleNavClick(e, item)}
             className={({ isActive }) =>
-              `flex flex-col items-center gap-1 px-3 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
+              `flex flex-col items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                 isActive ? "text-primary" : "text-muted-foreground"
               }`
             }

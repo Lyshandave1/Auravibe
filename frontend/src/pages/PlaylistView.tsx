@@ -233,15 +233,15 @@ export default function PlaylistView() {
           ) : (
             <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground/60">
               <Music2 size={54} />
-              <span className="text-[11px] font-mono uppercase tracking-wider">Empty Cover</span>
+              <span className="text-xs font-semibold uppercase tracking-wider">Empty Cover</span>
             </div>
           )}
         </div>
         <div className="min-w-0">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Playlist
           </p>
-          <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight mt-2 break-words">
+          <h1 className="font-display text-2xl sm:text-4xl md:text-5xl font-bold tracking-tight mt-2 break-words">
             {playlist.name}
           </h1>
           {playlist.description && (
@@ -257,7 +257,7 @@ export default function PlaylistView() {
       </div>
 
       {/* Controls */}
-      <div className="flex items-center gap-3 mb-8">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-8">
         <Button
           onClick={() => playCollection(localSongs, 0, false)}
           disabled={!localSongs.length}
@@ -345,7 +345,7 @@ export default function PlaylistView() {
       {/* Songs in Playlist */}
       {localSongs.length > 0 && (
         <div data-testid="playlist-songs" className="mb-14">
-          <div className="grid grid-cols-[32px_1fr_auto] md:grid-cols-[32px_1fr_1fr_auto_auto] gap-3 md:gap-4 px-3 py-2 text-xs font-mono uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-2">
+          <div className="grid grid-cols-[32px_1fr_auto] md:grid-cols-[32px_1fr_1fr_auto_auto] gap-3 md:gap-4 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-2">
             <span>#</span>
             <span>Title</span>
             <span className="hidden md:inline">Album</span>

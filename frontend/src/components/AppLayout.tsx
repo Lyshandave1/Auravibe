@@ -67,47 +67,49 @@ export function AppLayout() {
         </Sheet>
 
         <main
-          className="md:ml-[280px] pb-[calc(var(--av-player-h)+var(--av-player-offset)+var(--av-safe-bottom)+1.5rem)] pt-2 md:pt-6 px-4 md:px-8 pr-4 md:pr-10 max-w-[1600px]"
+          className="w-full md:pl-[280px] pb-[calc(var(--av-player-h)+var(--av-player-offset)+var(--av-safe-bottom)+2rem)] pt-[max(0.5rem,var(--av-safe-top))] md:pt-6"
           data-testid="main-content"
         >
-          <div className="flex md:hidden items-center justify-between py-2 mb-2">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                data-testid="mobile-menu-trigger"
-                aria-label="Open menu"
-                className="w-10 h-10 -ml-1.5 flex items-center justify-center bg-transparent border-0 text-foreground/90 hover:text-foreground active:scale-95 transition-transform cursor-pointer touch-manipulation"
-              >
-                <Menu size={22} />
-              </button>
-              <Logo size="sm" showTagline={false} />
+          <div className="w-full max-w-[1680px] mx-auto px-4 md:px-8 lg:px-10">
+            <div className="flex md:hidden items-center justify-between py-2 mb-2">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  data-testid="mobile-menu-trigger"
+                  aria-label="Open menu"
+                  className="w-10 h-10 -ml-1.5 flex items-center justify-center bg-transparent border-0 text-foreground/90 hover:text-foreground active:scale-95 transition-transform cursor-pointer touch-manipulation"
+                >
+                  <Menu size={22} />
+                </button>
+                <Logo size="sm" showTagline={false} />
+              </div>
+              {user ? (
+                <AccountMenu
+                  compact
+                  side="bottom"
+                  align="end"
+                  triggerTestId="mobile-header-profile"
+                />
+              ) : (
+                <button
+                  onClick={promptSignIn}
+                  data-testid="mobile-header-signin"
+                  className="flex items-center justify-center bg-primary text-primary-foreground rounded-full px-4 py-1.5 text-xs font-semibold shadow-sm active:scale-95 transition-all cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
             </div>
-            {user ? (
-              <AccountMenu
-                compact
-                side="bottom"
-                align="end"
-                triggerTestId="mobile-header-profile"
-              />
-            ) : (
-              <button
-                onClick={promptSignIn}
-                data-testid="mobile-header-signin"
-                className="flex items-center justify-center bg-primary text-primary-foreground rounded-full px-4 py-1.5 text-xs font-semibold shadow-sm active:scale-95 transition-all cursor-pointer"
-              >
-                Sign In
-              </button>
-            )}
-          </div>
 
-          {!hideSearch && (
-            <div className="mb-6 flex items-center justify-center w-full">
-              <HeaderSearch />
+            {!hideSearch && (
+              <div className="mb-6 flex items-center justify-center w-full">
+                <HeaderSearch />
+              </div>
+            )}
+            <div className="animate-fade-in">
+              <Outlet />
             </div>
-          )}
-          <div className="animate-fade-in">
-            <Outlet />
           </div>
         </main>
       </div>

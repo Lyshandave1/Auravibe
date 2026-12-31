@@ -351,7 +351,7 @@ export default function Library() {
                     />
                   </div>
                   <p className="mt-1.5 sm:mt-2 text-xs sm:text-[13px] font-semibold truncate">{al.name}</p>
-                  <p className="text-[11px] text-muted-foreground truncate">{al.artist}</p>
+                  <p className="text-xs text-muted-foreground truncate">{al.artist}</p>
                 </div>
               ))}
             </div>

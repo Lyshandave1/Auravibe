@@ -1,5 +1,6 @@
 import { Router, Response } from "express";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
+import { createRateLimiter, sanitizeErrorDetail } from "../middleware/security.js";
 import {
   createCheckoutSession,
   createSubscriptionIntent,
@@ -13,6 +14,12 @@ import {
 } from "../services/stripe.service.js";
 
 const router = Router();
+
+const billingRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  keyPrefix: "billing",
+});
 
 // 1. Get Current Subscription Status
 router.get(
@@ -35,6 +42,7 @@ router.get(
 // 2. Create Checkout Session for Upgrade
 router.post(
   "/subscription/intent",
+  billingRateLimiter,
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
@@ -51,13 +59,14 @@ router.post(
       console.error("Subscription intent error:", err);
       return res
         .status(500)
-        .json({ detail: err.message || "Failed to initialize subscription" });
+        .json({ detail: sanitizeErrorDetail(err, "Failed to initialize subscription") });
     }
   }
 );
 
 router.post(
   "/subscription/checkout",
+  billingRateLimiter,
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
@@ -74,7 +83,9 @@ router.post(
       return res.json(session);
     } catch (err: any) {
       console.error("Checkout session error:", err);
-      return res.status(500).json({ detail: err.message || "Failed to create checkout session" });
+      return res
+        .status(500)
+        .json({ detail: sanitizeErrorDetail(err, "Failed to create checkout session") });
     }
   }
 );
@@ -82,6 +93,7 @@ router.post(
 // 3. Create Customer Portal Session for Self-Service Cancellation/Billing
 router.post(
   "/subscription/portal",
+  billingRateLimiter,
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
@@ -95,7 +107,9 @@ router.post(
       return res.json(portal);
     } catch (err: any) {
       console.error("Portal session error:", err);
-      return res.status(500).json({ detail: err.message || "Failed to create portal session" });
+      return res
+        .status(500)
+        .json({ detail: sanitizeErrorDetail(err, "Failed to create portal session") });
     }
   }
 );
@@ -130,6 +144,7 @@ router.post(
 // 5. Cancel Subscription Immediately
 router.post(
   "/subscription/cancel-now",
+  billingRateLimiter,
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
@@ -140,7 +155,9 @@ router.post(
       return res.json(result);
     } catch (err: any) {
       console.error("Cancel now error:", err);
-      return res.status(500).json({ detail: err.message || "Failed to cancel subscription" });
+      return res
+        .status(500)
+        .json({ detail: sanitizeErrorDetail(err, "Failed to cancel subscription") });
     }
   }
 );

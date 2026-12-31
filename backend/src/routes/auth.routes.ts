@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import multer from "multer";
 import path from "path";
 import { getUploadsPath } from "../services/storage.service.js";
-import { createRateLimiter } from "../middleware/security.js";
+import { createRateLimiter, sanitizeErrorDetail } from "../middleware/security.js";
 
 const router = Router();
 
@@ -168,7 +168,7 @@ router.put("/profile", authenticateToken, async (req: AuthenticatedRequest, res:
 
     return res.json(updated);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error, "Failed to update profile") });
   }
 });
 
@@ -192,7 +192,9 @@ router.post(
 
       return res.json(updated);
     } catch (error: any) {
-      return res.status(500).json({ detail: error.message });
+      return res
+        .status(500)
+        .json({ detail: sanitizeErrorDetail(error, "Failed to upload profile picture") });
     }
   }
 );

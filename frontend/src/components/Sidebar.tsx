@@ -77,7 +77,7 @@ export function SidebarContent({
           ))}
         </nav>
 
-        <div className="px-5 mt-6 mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 truncate">
+        <div className="px-5 mt-6 mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
           {t("nav_library", "Library")}
         </div>
         <nav className="px-3 space-y-1">
@@ -98,7 +98,7 @@ export function SidebarContent({
         </nav>
 
         <div className="px-5 mt-6 mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 truncate">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
             {t("library_playlists", "Playlists")}
           </span>
           <button
@@ -115,7 +115,7 @@ export function SidebarContent({
         </div>
         <nav className="px-3 space-y-1 pb-6">
           {playlists.length === 0 && (
-            <p className="px-3.5 py-1 text-xs text-muted-foreground/70">No playlists yet</p>
+            <p className="px-3.5 py-1 text-xs font-medium text-muted-foreground">No playlists yet</p>
           )}
           {playlists
             .filter((pl) => pl && pl.id)
@@ -147,7 +147,7 @@ export function SidebarContent({
                     <p className="text-sm font-medium text-foreground/90 truncate group-hover:text-primary transition-colors">
                       {pl.name || "Untitled Playlist"}
                     </p>
-                    <p className="text-[11px] text-muted-foreground/60 truncate">
+                    <p className="text-xs text-muted-foreground tabular-nums truncate">
                       {count} {count === 1 ? "song" : "songs"}
                     </p>
                   </div>
@@ -168,7 +168,7 @@ export function SidebarContent({
                       Auravibe PRO
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-snug mb-3">
+                  <p className="text-xs text-muted-foreground leading-snug mb-3">
                     Unlock Ultra HD lossless audio and unlimited uploads.
                   </p>
                   <button

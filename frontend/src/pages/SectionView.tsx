@@ -470,7 +470,7 @@ export default function SectionView() {
             </div>
             <p className="text-xs md:text-sm text-muted-foreground ml-10 sm:ml-11">
               {subtitle} •{" "}
-              <span className="font-mono">
+              <span className="font-semibold tabular-nums text-foreground/85">
                 {config.isArtistsView
                   ? `${filteredArtists.length} ${
                       filteredArtists.length === 1 ? "artist" : "artists"
@@ -514,7 +514,7 @@ export default function SectionView() {
         loading && filteredMixes.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-28 gap-3">
             <Loader2 className="animate-spin text-primary" size={32} />
-            <p className="text-xs text-muted-foreground font-mono">Loading personalized mixes...</p>
+            <p className="text-xs font-medium text-muted-foreground">Loading personalized mixes...</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4 md:gap-5 pt-2">
@@ -528,7 +528,7 @@ export default function SectionView() {
         (searchingArtists && filteredArtists.length === 0) ? (
           <div className="flex flex-col items-center justify-center py-28 gap-3">
             <Loader2 className="animate-spin text-primary" size={32} />
-            <p className="text-xs text-muted-foreground font-mono">
+            <p className="text-xs font-medium text-muted-foreground">
               {filterQuery ? `Searching artists for "${filterQuery}"...` : "Loading top artists..."}
             </p>
           </div>
@@ -567,7 +567,7 @@ export default function SectionView() {
                     ) : (
                       <User size={34} className="text-muted-foreground/45" />
                     )}
-                    <div className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/75 backdrop-blur-md flex items-center justify-center text-[11px] font-mono font-bold text-white border border-white/10 shadow-xs">
+                    <div className="absolute top-2 left-2 min-w-[26px] h-6 px-1.5 rounded-full bg-black/80 backdrop-blur-md flex items-center justify-center text-xs font-bold tabular-nums text-white border border-white/15 shadow-xs">
                       {artist.rank || idx + 1}
                     </div>
                   </div>
@@ -585,7 +585,7 @@ export default function SectionView() {
       ) : loading && songs.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-28 gap-3">
           <Loader2 className="animate-spin text-primary" size={32} />
-          <p className="text-xs text-muted-foreground font-mono">Loading chart songs...</p>
+          <p className="text-xs font-medium text-muted-foreground">Loading chart songs...</p>
         </div>
       ) : (
         <div className="pt-1">

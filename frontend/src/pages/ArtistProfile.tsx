@@ -163,7 +163,8 @@ export default function ArtistProfile() {
       `https://twitter.com/intent/tweet?text=${encodeURIComponent(
         text
       )}&url=${encodeURIComponent(url)}`,
-      "_blank"
+      "_blank",
+      "noopener,noreferrer"
     );
     setMenuOpen(false);
   };
@@ -225,9 +226,9 @@ export default function ArtistProfile() {
             {artistInfo?.name || artistName}
           </h1>
 
-          <p className="text-sm md:text-base font-medium text-white/85 drop-shadow-xs pt-1 min-h-[24px] flex items-center gap-2 flex-wrap">
+          <p className="text-sm md:text-base font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.6)] pt-1 min-h-[24px] flex items-center gap-2 flex-wrap">
             {monthlyListeners ? (
-              <span>
+              <span className="tabular-nums">
                 <span className="font-bold text-white">{monthlyListeners}</span> monthly listeners
               </span>
             ) : loading ? (
@@ -236,7 +237,7 @@ export default function ArtistProfile() {
               <span>{artistInfo?.genre || `${songs.length} tracks`}</span>
             )}
             {artistInfo?.musicbrainz?.country && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-white/15 text-white/90">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-black/40 text-white border border-white/15">
                 {artistInfo.musicbrainz.country}
               </span>
             )}
@@ -246,7 +247,7 @@ export default function ArtistProfile() {
               {artistInfo.musicbrainz.tags.slice(0, 4).map((tag, idx) => (
                 <span
                   key={idx}
-                  className="text-[11px] font-mono text-white/70 bg-black/30 backdrop-blur-xs px-2 py-0.5 rounded-md border border-white/10"
+                  className="text-xs font-medium text-white/90 bg-black/45 backdrop-blur-xs px-2.5 py-0.5 rounded-md border border-white/15"
                 >
                   #{tag}
                 </span>
@@ -256,7 +257,7 @@ export default function ArtistProfile() {
         </div>
       </div>
 
-      <div className="py-2 px-0 sm:px-2 md:px-4 flex items-center gap-4 md:gap-5 border-b border-border/40 pb-6">
+      <div className="py-2 px-0 sm:px-2 md:px-4 flex flex-wrap items-center gap-3 sm:gap-4 md:gap-5 border-b border-border/40 pb-6">
         <button
           onClick={() => handlePlayArtist(false)}
           className="w-14 h-14 rounded-full bg-primary text-primary-foreground hover:-translate-y-[1px] active:scale-[0.97] flex items-center justify-center shadow-none transition-all cursor-pointer"
@@ -332,7 +333,7 @@ export default function ArtistProfile() {
             {filterQuery ? `Songs matching "${filterQuery}"` : "Popular"}
           </h2>
           {filterQuery && (
-            <span className="text-xs font-mono text-muted-foreground">
+            <span className="text-xs font-medium tabular-nums text-muted-foreground">
               {filteredSongs.length} {filteredSongs.length === 1 ? "song" : "songs"} found
             </span>
           )}
@@ -422,7 +423,7 @@ export default function ArtistProfile() {
                     <span className="font-display font-semibold text-sm text-foreground text-center line-clamp-1 group-hover:text-primary transition-colors">
                       {rel.name}
                     </span>
-                    <span className="text-[11px] font-mono text-muted-foreground">Artist</span>
+                    <span className="text-xs font-medium text-muted-foreground">Artist</span>
                   </div>
                 );
               })}

@@ -215,10 +215,10 @@ export function HeaderSearch() {
           setIsFocused(false);
         }}
         placeholder={placeholderText}
-        className={`w-full h-11 pl-11 pr-11 rounded-full text-base md:text-sm bg-black/[0.05] dark:bg-white/[0.07] border text-foreground placeholder:text-muted-foreground/80 focus:outline-none transition-all ${
+        className={`w-full h-11 pl-11 pr-11 rounded-full text-base md:text-sm font-medium bg-card/90 dark:bg-white/[0.08] border text-foreground placeholder:text-muted-foreground focus:outline-none transition-all ${
           isFocused
-            ? "border-primary/80 bg-black/[0.07] dark:bg-white/[0.1] shadow-[0_0_15px_rgba(255,51,102,0.15)]"
-            : "border-black/10 dark:border-white/10 hover:border-black/20 dark:hover:border-white/20"
+            ? "border-primary/80 bg-card dark:bg-white/[0.12] shadow-[0_0_15px_rgba(255,51,102,0.16)]"
+            : "border-border/90 dark:border-white/15 hover:border-foreground/30 dark:hover:border-white/25"
         }`}
       />
 

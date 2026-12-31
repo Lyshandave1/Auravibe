@@ -384,13 +384,13 @@ export default function Search() {
                         className="absolute inset-0 w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
                       />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
                     <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-3.5 text-white z-10">
-                      <span className="font-display text-sm sm:text-base md:text-lg font-bold drop-shadow-md tracking-tight leading-tight line-clamp-2 block">
+                      <span className="font-display text-sm sm:text-base md:text-lg font-bold [text-shadow:0_1px_6px_rgba(0,0,0,0.85)] tracking-tight leading-tight line-clamp-2 block">
                         {c.name}
                       </span>
                       {c.description && (
-                        <span className="text-[10px] sm:text-[11px] text-white/80 line-clamp-1 mt-0.5 drop-shadow-xs font-medium">
+                        <span className="text-[11px] sm:text-xs text-white/90 line-clamp-1 mt-0.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.85)] font-medium">
                           {c.description}
                         </span>
                       )}

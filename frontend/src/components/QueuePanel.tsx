@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { usePlayer } from "@/context/PlayerContext";
 import { useUI } from "@/context/UIContext";
 import { resolveUrl } from "@/lib/api";
@@ -31,6 +31,7 @@ export function QueuePanel() {
         data-testid="queue-panel"
       >
         <SheetHeader className="px-6 pt-6 pb-3 border-b border-border">
+          <SheetDescription className="sr-only">Playback queue list</SheetDescription>
           <div className="flex items-center justify-between pr-8">
             <SheetTitle className="font-display text-xl">Queue</SheetTitle>
             {queue.length > 0 && (
@@ -52,7 +53,7 @@ export function QueuePanel() {
 
           {currentSong && (
             <div className="mb-4">
-              <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground px-2 mb-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-2 mb-2">
                 Now Playing
               </p>
               <QueueItem
@@ -67,7 +68,7 @@ export function QueuePanel() {
 
           {upcoming.length > 0 && (
             <>
-              <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground px-2 mb-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-2 mb-2">
                 Next Up
               </p>
               {upcoming.map(({ s, i }) => (

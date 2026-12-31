@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { fetchLyrics } from "../services/lyrics.service.js";
 import { authenticateToken } from "../middleware/auth.js";
+import { sanitizeErrorDetail } from "../middleware/security.js";
 import { db } from "../db/index.js";
 import { lyricsCache } from "../db/schema.js";
 import { sql } from "drizzle-orm";
@@ -23,7 +24,7 @@ router.get("/lyrics", async (req, res) => {
     const lyricsData = await fetchLyrics(title, artist, duration, refresh, album);
     return res.json(lyricsData);
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -36,7 +37,7 @@ router.get("/lyrics/stats", async (_req, res) => {
       status: "operational",
     });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -46,7 +47,7 @@ router.post("/lyrics/cache-clear", authenticateToken, async (_req, res) => {
     await db.delete(lyricsCache);
     return res.json({ success: true, message: "Lyrics cache cleared" });
   } catch (error: any) {
-    return res.status(500).json({ detail: error.message });
+    return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }
 });
 
@@ -141,6 +142,10 @@ async function translateWithPublicApi(
         !translated.startsWith("MYMEMORY WARNING") &&
         !translated.includes("QUERY LENGTH LIMIT")
       ) {
+        if (singlePhraseCache.size >= 1000) {
+          const oldestKey = singlePhraseCache.keys().next().value;
+          if (oldestKey) singlePhraseCache.delete(oldestKey);
+        }
         singlePhraseCache.set(cacheKey, translated);
         return translated;
       }
@@ -277,12 +282,12 @@ router.get("/translations", async (req, res) => {
 
 // 3. Real-time phrase translation via Public API
 router.get("/translate", async (req, res) => {
-  const text = (req.query.text as string) || "";
-  const to = ((req.query.to as string) || "en").toLowerCase();
-  const from = ((req.query.from as string) || "en").toLowerCase();
-  if (!text) return res.json({ translatedText: "" });
+  const rawText = String(req.query.text || "").trim().slice(0, 500);
+  const to = String(req.query.to || "en").toLowerCase().replace(/[^a-z-]/g, "").slice(0, 10) || "en";
+  const from = String(req.query.from || "en").toLowerCase().replace(/[^a-z-]/g, "").slice(0, 10) || "en";
+  if (!rawText) return res.json({ translatedText: "" });
 
-  const translated = await translateWithPublicApi(text, to, from);
+  const translated = await translateWithPublicApi(rawText, to, from);
   return res.json({ translatedText: translated, source: from, target: to });
 });
 

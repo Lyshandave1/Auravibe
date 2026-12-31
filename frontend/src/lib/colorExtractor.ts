@@ -25,9 +25,19 @@ function formatRgbaBoosted(r: number, g: number, b: number, alpha: number): stri
   }
   const boost = max === min ? 1 : 1.15;
   const avg = (r + g + b) / 3;
-  const nr = Math.round(Math.min(255, Math.max(0, avg + (r - avg) * boost)));
-  const ng = Math.round(Math.min(255, Math.max(0, avg + (g - avg) * boost)));
-  const nb = Math.round(Math.min(255, Math.max(0, avg + (b - avg) * boost)));
+  let nr = Math.round(Math.min(255, Math.max(0, avg + (r - avg) * boost)));
+  let ng = Math.round(Math.min(255, Math.max(0, avg + (g - avg) * boost)));
+  let nb = Math.round(Math.min(255, Math.max(0, avg + (b - avg) * boost)));
+
+  // Cap overly bright/yellow/white luminance so white lyrics & controls always stay high-contrast
+  const lum = (nr * 0.299 + ng * 0.587 + nb * 0.114) / 255;
+  if (lum > 0.62) {
+    const scale = 0.62 / lum;
+    nr = Math.round(nr * scale);
+    ng = Math.round(ng * scale);
+    nb = Math.round(nb * scale);
+  }
+
   return `rgba(${nr}, ${ng}, ${nb}, ${alpha})`;
 }
 
@@ -74,19 +84,65 @@ export function extractPaletteFromImage(url: string): Promise<[string, string, s
         for (const c of candidates) {
           if (picked.length >= 3) break;
           const tooClose = picked.some(
-            (p) => Math.abs(p.r - c.r) + Math.abs(p.g - c.g) + Math.abs(p.b - c.b) < 95
+            (p) => Math.abs(p.r - c.r) + Math.abs(p.g - c.g) + Math.abs(p.b - c.b) < 85
           );
           if (!tooClose) picked.push(c);
         }
         while (picked.length < 3) {
-          const fallbackIdx = Math.min(candidates.length - 1, picked.length * Math.floor(candidates.length / 3));
+          const fallbackIdx = Math.min(
+            candidates.length - 1,
+            picked.length * Math.floor(candidates.length / 3)
+          );
           picked.push(candidates[fallbackIdx] || candidates[0]);
         }
 
+        // Check if artwork is monochrome/grayscale (e.g. B&W photo covers)
+        const avgSat =
+          picked.reduce((acc, c) => {
+            const mx = Math.max(c.r, c.g, c.b);
+            const mn = Math.min(c.r, c.g, c.b);
+            return acc + (mx === 0 ? 0 : (mx - mn) / mx);
+          }, 0) / picked.length;
+
+        if (avgSat < 0.14) {
+          // Cinematic monochrome light-and-shadow orbs so B&W covers have clearly visible liquid motion
+          resolve([
+            "rgba(188, 194, 208, 0.56)",
+            "rgba(24, 28, 38, 0.82)",
+            "rgba(128, 136, 152, 0.54)",
+          ]);
+          return;
+        }
+
+        // Ensure visible tonal separation between the 3 orbs even on single-color covers
+        const p0 = picked[0];
+        const p1 = picked[1];
+        const p2 = picked[2];
+        const spread01 = Math.abs(p0.r - p1.r) + Math.abs(p0.g - p1.g) + Math.abs(p0.b - p1.b);
+        const spread02 = Math.abs(p0.r - p2.r) + Math.abs(p0.g - p2.g) + Math.abs(p0.b - p2.b);
+
+        const orb2 =
+          spread01 < 75
+            ? {
+                r: Math.max(12, Math.round(p0.r * 0.42)),
+                g: Math.max(12, Math.round(p0.g * 0.42)),
+                b: Math.max(18, Math.round(p0.b * 0.52)),
+              }
+            : p1;
+
+        const orb3 =
+          spread02 < 75
+            ? {
+                r: Math.min(220, Math.round(p0.r * 0.85 + 32)),
+                g: Math.min(220, Math.round(p0.g * 0.78 + 20)),
+                b: Math.min(235, Math.round(p0.b * 1.05 + 38)),
+              }
+            : p2;
+
         resolve([
-          formatRgbaBoosted(picked[0].r, picked[0].g, picked[0].b, 0.62),
-          formatRgbaBoosted(picked[1].r, picked[1].g, picked[1].b, 0.55),
-          formatRgbaBoosted(picked[2].r, picked[2].g, picked[2].b, 0.48),
+          formatRgbaBoosted(p0.r, p0.g, p0.b, 0.68),
+          formatRgbaBoosted(orb2.r, orb2.g, orb2.b, 0.66),
+          formatRgbaBoosted(orb3.r, orb3.g, orb3.b, 0.58),
         ]);
       } catch {
         resolve(DEFAULT_PALETTE);
