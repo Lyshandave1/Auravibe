@@ -1,11 +1,13 @@
 import React, { useState } from "react";
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { requestNotificationPermissionsAsync } from "expo-audio";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useAppTheme } from "@/context/theme-context";
@@ -303,7 +305,13 @@ export default function SettingsScreen() {
           <Row
             title="Notifications"
             desc="New releases and recommendations"
-            onPress={() => updateSettings({ notifications: !(settings.notifications ?? true) })}
+            onPress={() => {
+              const nextVal = !(settings.notifications ?? true);
+              updateSettings({ notifications: nextVal });
+              if (nextVal && Platform.OS === "android") {
+                requestNotificationPermissionsAsync().catch(() => {});
+              }
+            }}
             right={
               <ToggleSwitch
                 value={settings.notifications ?? true}
