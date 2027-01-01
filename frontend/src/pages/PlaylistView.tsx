@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { api, resolveUrl } from "@/lib/api";
 import { useData } from "@/context/DataContext";
@@ -43,6 +43,7 @@ import {
   Share2,
 } from "lucide-react";
 import { formatTotalDuration, formatTime } from "@/lib/format";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { Song, Playlist } from "@/types";
 
 export default function PlaylistView() {
@@ -72,6 +73,9 @@ export default function PlaylistView() {
   const [recommended, setRecommended] = useState<Song[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(false);
 
+  const hasCachedRef = useRef(Boolean(cached));
+  hasCachedRef.current = Boolean(cached);
+
   useEffect(() => {
     let alive = true;
     if (!id || id === "undefined") {
@@ -79,17 +83,22 @@ export default function PlaylistView() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    // SWR: NEVER flash a loading spinner if this playlist is already cached in DataContext!
+    if (!hasCachedRef.current) {
+      setLoading(true);
+    }
     api
       .get(`/playlists/${id}`)
       .then((r) => {
         if (alive) {
           setPlaylist(r.data);
-          setLocalSongs(r.data.songs || []);
+          const nextSongs = r.data.songs || [];
+          setLocalSongs(nextSongs);
+          if (nextSongs.length > 0) prewarmDesktopTracks(nextSongs, 8);
         }
       })
       .catch(() => {
-        if (alive) setPlaylist(null);
+        if (alive && !hasCachedRef.current) setPlaylist(null);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -98,6 +107,12 @@ export default function PlaylistView() {
       alive = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    if (localSongs.length > 0) {
+      prewarmDesktopTracks(localSongs, 8);
+    }
+  }, [id, localSongs]);
 
   useEffect(() => {
     if (cached && id && id !== "undefined") {
