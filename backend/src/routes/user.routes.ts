@@ -518,6 +518,20 @@ const removeSongFromPlaylist = async (req: AuthenticatedRequest, res: Response) 
     await db
       .delete(playlistTracks)
       .where(and(eq(playlistTracks.playlistId, pid), eq(playlistTracks.songId, song_id)));
+
+    // Sync playlist coverUrl to remaining first track (or clear if now empty)
+    const remaining = await db.query.playlistTracks.findMany({
+      where: eq(playlistTracks.playlistId, pid),
+      orderBy: [asc(playlistTracks.trackOrder)],
+      with: { song: true },
+      limit: 1,
+    });
+    const nextCover = remaining[0]?.song?.coverUrl || "";
+    await db
+      .update(playlists)
+      .set({ coverUrl: nextCover, updatedAt: new Date() })
+      .where(and(eq(playlists.id, pid), eq(playlists.userId, req.user!.userId)));
+
     const updated = await getFormattedPlaylist(pid);
     return res.json(updated || { success: true });
   } catch (error: any) {
