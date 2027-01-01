@@ -28,6 +28,7 @@ import {
   prefetchArtistProfile,
   seedManyArtistPreviews,
 } from "@/lib/artists";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { Song, FeedData, Artist, HomeFeedMix } from "@/types";
 
 interface SectionConfig {
@@ -86,11 +87,9 @@ const SECTION_CONFIGS: Record<string, SectionConfig> = {
 const loadStoredFeedFallback = (): FeedData | null => {
   try {
     const cc = getActiveRegionCode();
-    localStorage.removeItem(`av_home_feed_v13_${cc}`);
-    localStorage.removeItem(`av_home_feed_v14_${cc}`);
-    localStorage.removeItem(`av_home_feed_v15_${cc}`);
-    localStorage.removeItem(`av_home_feed_v16_${cc}`);
-    const raw = localStorage.getItem(`av_home_feed_v17_${cc}`);
+    const raw =
+      localStorage.getItem(`av_home_feed_v18_${cc}`) ||
+      localStorage.getItem(`av_home_feed_v17_${cc}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.popular ? parsed : null;
@@ -185,6 +184,13 @@ export default function SectionView() {
   }, [type, matchedMix, config.feedKey, storedFeed]);
 
   const [songs, setSongs] = useState<Song[]>(initialSeedSongs);
+
+  // Pre-warm top 8 visible tracks in Section / Mix view for instant playback
+  useEffect(() => {
+    if (songs.length > 0) {
+      prewarmDesktopTracks(songs, 8);
+    }
+  }, [songs]);
   const [loading, setLoading] = useState(
     initialSeedSongs.length === 0 &&
       !config.isMixesOverview &&
