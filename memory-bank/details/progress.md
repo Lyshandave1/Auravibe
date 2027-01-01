@@ -33,19 +33,36 @@
   - Created `frontend/src/lib/prewarm.ts` (`prewarmDesktopTracks`, 15-min TTL, max 200 entries).
   - Upgraded `Home.tsx` (top-10 pre-warm + top-4 Top Artists prefetch), `Search.tsx` (`sessionStorage` + RAM cache + top-6 Browse Categories prefetch + top-8 song pre-warm + top-2 artist prefetch), `Library.tsx` (ID + `title::artist` dedup on `recentSongs` + per-tab pre-warm & artist prefetch), `PlaylistView.tsx` (fixed SWR `if (!cached) setLoading(true)` + top-8 pre-warm), `SectionView.tsx` (fixed stale `av_home_feed_v17` → `av_home_feed_v18` + top-8 pre-warm), and `ArtistProfile.tsx` (top-8 pre-warm).
 
-## Verification Status (2027-01-01)
-- Backend `npx tsc --noEmit`: PASS (exit 0)
-- Frontend `npx tsc --noEmit`: PASS (exit 0)
+- [x] **57 Logical Atomic Commits Pushed to GitHub `main` (`59d187a..205f259`) & Hosting Setup (2027-01-02)**
+  - Fixed `frontend/src/pages/PlaylistView.tsx` ESLint `react-hooks/exhaustive-deps` warnings (`hasCachedRef` + `localSongs` dep + `useRef`) so Vercel `CI=true npm run build` passes cleanly (`Compiled successfully.`, `0` warnings).
+  - Added `local.properties` to `.gitignore`; split all genuine changes across `.gitignore`, `backend/src/`, `frontend/src/`, `mobile/`, and `memory-bank/` into 57 clean conventional commits and pushed to `origin/main` (strictly excluding `backend/.env`, `docker-compose.yml`, `backend/yt-cookies.txt`, `local.properties`, `debug.keystore`, `mobile/.claude/`).
+  - Verified **Vercel Live Web** (`https://auravibe-app.vercel.app`) → **`HTTP 200`**.
+  - Authenticated **Railway CLI** via Chrome (`railway login --browserless`), linked `backend/`, and securely set `YOUTUBE_COOKIES_B64` (`--stdin --skip-deploys`). Live Railway backend (`auravibe-production-3bb1.up.railway.app/api/health`) is online (`200 healthy`, still on `59d187a`) while Railway Free/Trial deployments are temporarily paused.
+- [x] **Mobile `v1.1.1` (`versionCode 3`) — Firebase IDP Google Sign-In, Always-Visible Switch Account, Lock Screen Seek Bar & Clean APK (2027-01-02)**
+  - **Firebase IDP Exchange** (`mobile/src/context/auth-context.tsx`): Added `exchangeGoogleTokenForFirebase()` (`identitytoolkit.googleapis.com/v1/accounts:signInWithIdp`) to convert Android's native Google ID token into a Firebase ID token matching Desktop web auth 100%, fixing `Unable to verify authentication token` even against the paused/older live Railway backend.
+  - **Always-Visible Switch Account** (`mobile/src/app/(tabs)/profile.tsx`): Kept `Switch Account` permanently visible in `Account & Settings` alongside `Sign In with Google` / `Sign Out`.
+  - **Lock Screen Seek Bar & Persistent Audio Focus** (`mobile/src/context/player-context.tsx`): Configured `useAudioPlayer(null, { updateInterval: 200, keepAudioSessionActive: true })`, `interruptionMode: "doNotMixPersistent"`, `isLiveStream: false`, and one-shot `MediaSession` re-hydration when `status.isLoaded && status.duration > 1` so ExoPlayer exposes track duration and scrubbing on the Lock Screen.
+  - **Clean Manifest & `v1.1.1` Release APK**: Stripped unused sensitive permissions (`RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `SYSTEM_ALERT_WINDOW` via `tools:node="remove"`), removed leftover adaptive icon layer files, set `CMAKE_OBJECT_PATH_MAX=220`, bumped to `v1.1.1` (`versionCode 3`), built `arm64-v8a` Release APK (`37.96 MB`), and published on LAN (`http://192.168.100.6:8088/auravibe-mobile.apk`).
+
+- [x] **Railway Live Deployment (`5107e31b`), Repo Cleanup & Mobile `v1.1.4` (`versionCode 6`) (2027-01-02)**
+  - **Railway Live Deploy**: Deployed backend (`5107e31b`) with `sanitizeErrorDetail(error)` on `502` audio proxy and `.railwayignore` excluding `*cookies*.txt`. Live benchmarks: *24K Magic* `52ms`, *Rapstar* `50ms`, *GENTO* `56ms`, YouTube-exclusive *Gento Live Wish Bus* `HTTP 206` (`cloudmaster-innertube-aac`, `24` active cookies).
+  - **Native `useAudioPlaylist` Lock Screen & Control Center** (`mobile/src/context/player-context.tsx`): Migrated from single-track `useAudioPlayer` to `useAudioPlaylist` (`supportsNextTrack = true`, `supportsPreviousTrack = true`, `loop: "all"`, `isLiveStream: false`), enabling bright white `|<` / `⏸/▶` / `>|`, draggable Lock Screen seek bar + timestamps, native locked auto-next (`trackChanged`), filtered `playSong`, and pure React 19 `addToQueue`.
+  - **Android `POST_NOTIFICATIONS` & Clean Adaptive Icon**: Added `POST_NOTIFICATIONS` (`AndroidManifest.xml`, `mobile/app.json`) + runtime `requestNotificationPermissionsAsync()` (`player-context.tsx`, `settings.tsx`), stripped `USE_BIOMETRIC` & `USE_FINGERPRINT`, and created pure `#FFFFFF` Adaptive Icon (`mipmap-anydpi-v26/ic_launcher*.xml`) removing the Transsion App Security Scan maroon box.
+  - **Repo Cleanup**: Removed unused `frontend/src/components/MobileNav.tsx`, `design_guidelines.json`, root `local.properties`, `mobile/.claude/`, `backend/dist/`, `.vercel/`, and unused `expo-web-browser` plugin.
+  - Built & verified standalone `arm64-v8a` Release APK (`v1.1.4`, `39.43 MB`, `HTTP 200` on LAN `:8088`).
+
+## Verification Status (2027-01-02)
+- Backend `npx tsc --noEmit` & `npm run build`: PASS (exit 0)
+- Frontend `npx tsc --noEmit` & `CI=true npm run build`: PASS (`Compiled successfully.`, 0 warnings)
 - Mobile `npx tsc --noEmit`: PASS (exit 0)
 - Source JS/JSX check (`frontend/src`, `backend/src`, `mobile/src`): PASS (`0` files)
-- Standalone `arm64-v8a` Release APK: PASS (`37.72 MB`, served on LAN `:8088`)
-- Live Backend Stream Benchmarks: PASS (*Rapstar* `9ms` warm, *Gento* `7.9ms` warm)
-- Android Studio Emulator (`Medium_Phone_API_37.0`, `emulator-5554`): Cold-booted silently, running Expo Go (`exp://192.168.100.6:8081`)
+- Demo token removal & external URL check (`mobile/src`): PASS (`DEMO_HITS=0`, `MOBILE_EXT_OPEN=0`)
+- Standalone `arm64-v8a` Release APK (`v1.1.4`, `versionCode 6`): PASS (`39.43 MB`, `HTTP 200` on LAN `:8088`)
+- Vercel Live Frontend (`https://auravibe-app.vercel.app`): PASS (`HTTP 200`)
+- Railway Live Backend (`https://auravibe-production-3bb1.up.railway.app`): PASS (`5107e31b`, `50ms–85ms` warm streams, `24` active YT cookies)
 
 ## Pending / Next
-- [ ] User verifies Lock Screen media widget, instant playback, and Desktop web instant module loads
-- [ ] Re-enable native in-app Google Sign-In UI on mobile when moving back from Expo Go to Dev Client / Release APK
-- [ ] Commit & push `backend/src/`, `frontend/src/`, and `mobile/` to GitHub/Railway/Vercel only when user explicitly asks
+- [ ] User verifies `v1.1.4` APK on phone (Notification Allow prompt, Lock Screen `|<`/`⏸/▶`/`>|` + seek bar, native Google Sign-In)
 
 ## Known Issues
 | ID | Issue | Priority |
