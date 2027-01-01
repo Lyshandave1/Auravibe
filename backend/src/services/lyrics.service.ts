@@ -1140,8 +1140,8 @@ async function fetchLyricsInternal(
 
     const [searchRes, netEaseRes, qqCandidates] = await Promise.all([
       graceWait<any>(lrclibPromise, 500, null),
-      graceWait<NetEaseFetchResult>(netEasePromise, 900, { yrcCandidate: null, lrcCandidate: null }),
-      graceWait<any[]>(qqPromise, 450, []),
+      graceWait<NetEaseFetchResult>(netEasePromise, 2500, { yrcCandidate: null, lrcCandidate: null }),
+      graceWait<any[]>(qqPromise, 600, []),
     ]);
 
     const exactRes =
