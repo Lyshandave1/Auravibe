@@ -35,6 +35,8 @@ dist
 
 *token.json*
 *credentials.json*
+*cookies*.txt
+yt-cookies.txt
 
 # Logs and debug files
 npm-debug.log*
@@ -84,4 +86,5 @@ memory/test_credentials.md
 
 # Mobile development
 android-sdk/
+local.properties
 .env*
