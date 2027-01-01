@@ -3,7 +3,7 @@
     "name": "Auravibe",
     "slug": "auravibe-mobile",
     "scheme": "auravibe",
-    "version": "1.0.0",
+    "version": "1.1.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "backgroundColor": "#0b0c10",
@@ -14,11 +14,14 @@
     },
     "android": {
       "package": "com.auravibe.mobile",
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ],
       "googleServicesFile": "./google-services.json",
       "backgroundColor": "#0b0c10",
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
-        "backgroundColor": "#0b0c10",
+        "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -39,7 +42,6 @@
           "enableBackgroundPlayback": true
         }
       ],
-      "expo-web-browser",
       "@react-native-google-signin/google-signin"
     ],
     "experiments": {
