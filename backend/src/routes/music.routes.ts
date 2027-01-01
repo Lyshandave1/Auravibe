@@ -687,7 +687,7 @@ router.get("/music/stream/:videoId", async (req, res) => {
     upstream.data.pipe(res);
   } catch (error: any) {
     if (!res.headersSent) {
-      return res.status(502).json({ detail: error.message || "Audio stream proxy failed" });
+      return res.status(502).json({ detail: sanitizeErrorDetail(error) });
     }
   }
 });
