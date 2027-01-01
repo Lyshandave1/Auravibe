@@ -22,12 +22,15 @@ import {
   extractPrimaryArtistNameClient,
   getOfficialArtistPortrait,
   fetchOfficialArtistPortraits,
+  prefetchArtistProfile,
 } from "@/lib/artists";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { Song } from "@/types";
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || "recent";
+  const rawTab = params.get("tab") || "recent";
+  const tab = rawTab === "songs" ? "recent" : rawTab;
   const {
     favorites,
     playlists,
@@ -57,7 +60,6 @@ export default function Library() {
     { id: "recent", label: t("library_recently_played", "Recently Played") },
     { id: "favorites", label: t("library_favorites", "Favorites") },
     { id: "playlists", label: t("library_playlists", "Playlists") },
-    { id: "songs", label: t("library_songs", "Songs") },
     { id: "albums", label: t("library_albums", "Albums") },
     { id: "artists", label: t("library_artists", "Artists") },
   ];
@@ -80,17 +82,37 @@ export default function Library() {
   }, [uploads, favorites]);
 
   const recentSongs = useMemo(() => {
-    const seen = new Set<string>();
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
     const out: Song[] = [];
     const safeHistory = Array.isArray(history) ? history : [];
     for (const h of safeHistory) {
-      if (h?.song?.id && !seen.has(h.song.id)) {
-        seen.add(h.song.id);
-        out.push(h.song);
-      }
+      const s = h?.song;
+      if (!s?.id) continue;
+      const titleKey = `${(s.title || "").toLowerCase().trim()}::${(s.artist || "").toLowerCase().trim()}`;
+      if (seenIds.has(s.id) || (s.title && seenTitles.has(titleKey))) continue;
+      seenIds.add(s.id);
+      if (s.title) seenTitles.add(titleKey);
+      out.push(s);
     }
     return out;
   }, [history]);
+
+  // Pre-warm visible songs & followed artists per active Library tab for instant playback & navigation
+  useEffect(() => {
+    if (tab === "recent" && recentSongs.length > 0) {
+      prewarmDesktopTracks(recentSongs, 8);
+    } else if (tab === "favorites" && Array.isArray(favorites) && favorites.length > 0) {
+      prewarmDesktopTracks(favorites, 8);
+    } else if (tab === "playlists" && Array.isArray(playlists) && playlists.length > 0) {
+      const leads = playlists.slice(0, 6).map((p) => p.songs?.[0]).filter(Boolean) as Song[];
+      if (leads.length > 0) prewarmDesktopTracks(leads, 6);
+    } else if (tab === "artists" && Array.isArray(followedArtists) && followedArtists.length > 0) {
+      followedArtists.slice(0, 4).forEach((fa) => {
+        if (fa?.name) prefetchArtistProfile(fa.name);
+      });
+    }
+  }, [tab, recentSongs, favorites, playlists, followedArtists]);
 
   const sortSongs = (songsList: Song[]) => {
     const arr = [...songsList];
@@ -225,10 +247,9 @@ export default function Library() {
       </div>
 
       {/* Sort control and playback controls for song views */}
-      {["recent", "songs", "favorites"].includes(tab) &&
+      {["recent", "favorites"].includes(tab) &&
         (() => {
-          const source =
-            tab === "recent" ? recentSongs : tab === "favorites" ? favorites : librarySongs;
+          const source = tab === "recent" ? recentSongs : favorites;
           const list = tab === "recent" ? source : sortSongs(source);
 
           if (dataLoading && list.length === 0) {
@@ -285,15 +306,11 @@ export default function Library() {
                 emptyText={
                   tab === "favorites"
                     ? "Songs you like will appear here"
-                    : tab === "recent"
-                      ? "Songs you play will appear here"
-                      : "Your songs will appear here"
+                    : "Songs you play will appear here"
                 }
                 onRemove={
-                  tab === "songs"
-                    ? (s: Song) => (s.source === "upload" ? deleteUpload(s.id) : toggleFavorite(s))
-                    : tab === "favorites"
-                      ? (s: Song) => toggleFavorite(s)
+                  tab === "favorites"
+                    ? (s: Song) => toggleFavorite(s)
                       : null
                 }
                 removeLabel={tab === "favorites" ? "Remove from favorites" : "Remove"}
