@@ -11,7 +11,8 @@ import { useLanguage } from "@/context/LanguageContext";
 import { ArtistCard } from "@/components/cards/ArtistCard";
 import { SongList } from "@/components/SongList";
 import { Rail } from "@/components/Rail";
-import { seedManyArtistPreviews } from "@/lib/artists";
+import { prefetchArtistProfile, seedManyArtistPreviews } from "@/lib/artists";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { X, Loader2, SearchX, Search as SearchIcon } from "lucide-react";
 import { Song, Artist, Album } from "@/types";
 
@@ -26,6 +27,28 @@ interface CategoryItem {
 }
 
 const searchMemoryCache = new Map<string, SearchResults>();
+
+function readSessionSearchCache(key: string): SearchResults | null {
+  const mem = searchMemoryCache.get(key);
+  if (mem) return mem;
+  try {
+    const raw = sessionStorage.getItem(`av_s_${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SearchResults;
+    if (parsed && Array.isArray(parsed.songs)) {
+      searchMemoryCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function writeSessionSearchCache(key: string, data: SearchResults) {
+  searchMemoryCache.set(key, data);
+  try {
+    sessionStorage.setItem(`av_s_${key}`, JSON.stringify(data));
+  } catch {}
+}
 
 const deduplicateClientSongs = (songs: Song[] = []): Song[] => {
   const seen = new Set<string>();
@@ -65,9 +88,9 @@ export default function Search() {
   const [urlParams, setUrlParams] = useSearchParams();
   const initialQuery = urlParams.get("q") || "";
   const regionCode = getActiveRegionCode();
-  const initialCached = searchMemoryCache.get(
-    `${regionCode}:${initialQuery.toLowerCase().trim()}`
-  );
+  const initialCached = initialQuery
+    ? readSessionSearchCache(`${regionCode}:${initialQuery.toLowerCase().trim()}`)
+    : null;
 
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResults | null>(initialCached || null);
@@ -172,6 +195,34 @@ export default function Search() {
     [getHistoryKey]
   );
 
+  // Silently prefetch top 6 visible Browse Categories so clicking any category card is 0ms instant!
+  useEffect(() => {
+    if (!dbCategories.length) return;
+    const cc = getActiveRegionCode();
+    const timer = setTimeout(() => {
+      dbCategories.slice(0, 6).forEach((cat) => {
+        const name = (cat?.name || "").trim();
+        if (!name) return;
+        const cKey = `${cc}:${name.toLowerCase()}`;
+        if (readSessionSearchCache(cKey)) return;
+        api
+          .get("/music/search", { params: { q: name, limit: 40 } })
+          .then((res) => {
+            const cleaned: SearchResults = {
+              ...res.data,
+              songs: deduplicateClientSongs(res.data?.songs || []),
+            };
+            if (Array.isArray(res.data?.artists)) {
+              seedManyArtistPreviews(res.data.artists, true);
+            }
+            writeSessionSearchCache(cKey, cleaned);
+          })
+          .catch(() => {});
+      });
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [dbCategories]);
+
   const runSearch = useCallback(async (term: string) => {
     const cleanTerm = term ? term.trim() : "";
     const cacheKey = `${getActiveRegionCode()}:${cleanTerm.toLowerCase()}`;
@@ -189,11 +240,12 @@ export default function Search() {
       return;
     }
 
-    const existing = searchMemoryCache.get(cacheKey);
+    const existing = readSessionSearchCache(cacheKey);
     if (existing) {
       setResults(existing);
       setSearched(true);
       setLoading(false);
+      if (existing.songs?.length) prewarmDesktopTracks(existing.songs, 8);
       return;
     }
 
@@ -214,9 +266,13 @@ export default function Search() {
         };
         if (Array.isArray(res.data?.artists)) {
           seedManyArtistPreviews(res.data.artists, true);
+          res.data.artists.slice(0, 2).forEach((a: any) => {
+            if (a?.name) prefetchArtistProfile(a.name);
+          });
         }
-        searchMemoryCache.set(cacheKey, cleanedData);
+        writeSessionSearchCache(cacheKey, cleanedData);
         setResults(cleanedData);
+        if (cleanedData.songs.length > 0) prewarmDesktopTracks(cleanedData.songs, 8);
       }
     } catch (err: any) {
       if (
