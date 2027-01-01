@@ -1,3 +1,4 @@
+import axios from "axios";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { TurboModuleRegistry } from "react-native";
 import { api, getStoredToken, setStoredToken } from "@/lib/api";
@@ -7,6 +8,34 @@ import { User } from "@/types/api";
 const GOOGLE_WEB_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
   "711929477090-s0631ngvj6369040a1ddsgq6mkosklnj.apps.googleusercontent.com";
+
+const FIREBASE_WEB_API_KEY =
+  process.env.EXPO_PUBLIC_FIREBASE_API_KEY || "AIzaSyDb7R6aX4r1KecZClHRETzoV7J7kbrGKxk";
+
+/**
+ * Exchanges a native Google OAuth ID token for a cryptographically signed Firebase ID token
+ * (iss: https://securetoken.google.com/auravibe-72bbd), matching Desktop web auth 100%.
+ */
+async function exchangeGoogleTokenForFirebase(googleIdToken: string): Promise<string> {
+  try {
+    const res = await axios.post<{ idToken?: string }>(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
+      {
+        postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
+        requestUri: "https://auravibe-72bbd.firebaseapp.com",
+        returnIdpCredential: true,
+        returnSecureToken: true,
+      },
+      { timeout: 12000 }
+    );
+    if (res.data?.idToken) {
+      return res.data.idToken;
+    }
+  } catch (err) {
+    console.warn("[Auth] Firebase IDP exchange fallback to raw Google token:", err);
+  }
+  return googleIdToken;
+}
 
 type GoogleSignInModule = typeof import("@react-native-google-signin/google-signin");
 
@@ -117,9 +146,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const authToken = await exchangeGoogleTokenForFirebase(idToken);
+
       const res = await api.post<User & { session_token?: string }>("/auth/google", {
-        idToken,
-        credential: idToken,
+        idToken: authToken,
+        credential: authToken,
       });
 
       const sessionToken = res.data?.session_token;
