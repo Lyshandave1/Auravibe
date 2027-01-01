@@ -12,6 +12,7 @@ import {
   fetchAndCacheArtistProfile,
   prefetchArtistProfile,
 } from "@/lib/artists";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { toast } from "sonner";
 import {
   Play,
@@ -65,6 +66,13 @@ export default function ArtistProfile() {
       return titleMatch || albumMatch;
     });
   }, [songs, filterQuery]);
+
+  // Pre-warm top 8 visible tracks on Artist Profile so clicking Play starts instantaneously
+  useEffect(() => {
+    if (songs.length > 0) {
+      prewarmDesktopTracks(songs, 8);
+    }
+  }, [songs]);
 
   const { isFollowingArtist, toggleFollowArtist } = useData();
   const isFollowing = isFollowingArtist(artistName);
