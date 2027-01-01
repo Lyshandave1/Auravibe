@@ -1,5 +1,7 @@
 .env
 .env.*
+yt-cookies.txt
+*cookies*.txt
 node_modules
 dist
 *.log
