@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "711929477090",
+    "project_id": "auravibe-72bbd",
+    "storage_bucket": "auravibe-72bbd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:711929477090:android:f10f4caa1e1b4cee022bbb",
+        "android_client_info": {
+          "package_name": "com.auravibe.mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "711929477090-7unk385m83344d982355s8e303m5lbhv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.auravibe.mobile",
+            "certificate_hash": "a6f07f9d98603317499433f34b5662be244f4768"
+          }
+        },
+        {
+          "client_id": "711929477090-s0631ngvj6369040a1ddsgq6mkosklnj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBEhboIFnvcNUJi9roTlOji0Dev9GVZkwU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "711929477090-s0631ngvj6369040a1ddsgq6mkosklnj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
