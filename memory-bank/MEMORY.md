@@ -9,24 +9,21 @@
 - **Pointers**: Backend `backend/src/`, Web Frontend `frontend/src/`, Mobile App `mobile/src/`, Project rules `AGENTS.md`, Tech stack `memory-bank/details/tech.md`.
 
 ## Current Focus
-> Updated: 2027-01-01
+> Updated: 2027-01-02
 
 - **Active State**:
-  - **Backend ~9ms Instant Audio Engine**: Added Layer 3b InnerTube auto-resolve for `"cloudmaster"` misses (fixes OPM / YouTube-exclusive tracks like *Rapstar* & *Gento* from `404`/12s hang → **`7.9ms–9ms`** warm), 15-min JioSaavn HTTP `402`/`403`/`429` circuit breaker, expanded pre-warming (`12` tracks, `4` parallel workers, active-screen priority queue), and optional gitignored YouTube auth cookie support (`backend/yt-cookies.txt` or env vars).
-  - **Mobile App (`mobile/`) Instant & Lock Screen Overhaul**:
-    - Zero-bounce seek bar (`optimisticSeek` + `<Slider tapToSeek />`), isolated `React.memo` scrubbers (`0` progress re-renders on controls), `350ms`-deferred `recordPlay`, `4.5s` fallback watchdog.
-    - Persistent background playback + Lock Screen & Control Center media widget (`expo-audio` `setActiveForLockScreen(true, metadata, { showSeekForward: true, showSeekBackward: true })`, `interruptionMode: "doNotMix"`, `enableBackgroundPlayback: true` in `mobile/app.json`, stays active even while paused).
-    - Now Playing calm 4-edge roaming orb (`190×190`, `orbX` `7.8s` / `orbY` `5.9s` GPU sine loops).
-    - App-wide 15-min deduplicated `prewarmTracks` + artist/category prefetch across Home, Library (all 5 tabs + ID & `title::artist` dedup + status bar inset fix), Search, Artist Profile, Playlist, Mix, and Section.
-    - 100% in-app `<InAppBrowserModal>` (`react-native-webview`) for Stripe Checkout, Billing Portal, Privacy Policy, and Terms of Service (replacing external browser & stuck Chrome Custom Tabs).
-    - Pure cardless transparent Auravibe 7-bar waveform app icons (`mobile/assets/*` & `mipmap-*/ic_launcher*.png`); standalone `arm64-v8a` Release APK (`37.99 MB`, CMake `CMAKE_OBJECT_PATH_MAX=220`) served on LAN (`:8088`).
-    - **Final Native In-App Google Sign-In**: Removed all Quick Demo Account flows (`DEMO_HITS=0`); wired `signInWithGoogle` with `GoogleSignin.getTokens()` fallback and clear user-facing error sheets (`TurboModuleRegistry.get` guard kept for Expo Go safety).
-  - **Desktop Web (`frontend/src/`) Instant Pre-Warm & SWR Polish**: Added `frontend/src/lib/prewarm.ts` (`prewarmDesktopTracks`, 15-min TTL) and wired pre-warming + prefetching + SWR spinner fixes across `Home.tsx`, `Search.tsx`, `Library.tsx`, `PlaylistView.tsx` (fixed `CI=true` ESLint deps), `SectionView.tsx` (`av_home_feed_v18`), and `ArtistProfile.tsx`.
-  - All three workspaces pass `npx tsc --noEmit` (`backend`, `frontend`, `mobile`), `backend` `npm run build` passes, and `frontend` `CI=true npm run build` passes with `0` warnings and `0` JS/JSX source files.
+  - **57 Atomic Commits Pushed to GitHub `main`** (`59d187a..205f259`): Full backend (`~9ms` instant audio engine, Layer 3b InnerTube auto-resolve, 15m JioSaavn `402` breaker, 12-track/4-parallel pre-warm, optional gitignored YouTube cookies), desktop web (`prewarm.ts` + SWR fixes + `PlaylistView.tsx` `CI=true` ESLint fix), mobile app, and `memory-bank/` pushed cleanly.
+  - **Live Hosting Status**:
+    - **Vercel Web (`https://auravibe-app.vercel.app`)**: Live & verified **`HTTP 200`**.
+    - **Railway Backend (`https://auravibe-production-3bb1.up.railway.app`)**: Live & verified **`HTTP 200`** (`5107e31b`), `YOUTUBE_COOKIES_B64` active (`24` parsed cookies + `SAPISID`), `50ms–85ms` warm streams (`jiosaavn-320` / `netease-gdstudio-320` / `cloudmaster-innertube-aac`), `15m` JioSaavn `402` breaker active, and `502` audio proxy sanitized.
+  - **Mobile App `v1.1.4` (`versionCode 6`, `39.43 MB` Release APK)**:
+    - Native ExoPlayer **`useAudioPlaylist`** (`mobile/src/context/player-context.tsx`): bright white & enabled Lock Screen + Control Center `|<` / `⏸/▶` / `>|`, draggable Lock Screen seek bar (`isLiveStream: false` + duration re-sync), native locked/screen-off queue auto-advance (`loop: "all"` + `trackChanged` listener), pure React 19 `addToQueue`, and filtered `playSong`.
+    - Android 13+ **`POST_NOTIFICATIONS`** (`AndroidManifest.xml` + `mobile/app.json`) + runtime `requestNotificationPermissionsAsync()` on startup & Settings toggle (`mobile/src/app/settings.tsx`).
+    - Pure `#FFFFFF` Android **Adaptive Icon** (`mipmap-anydpi-v26/ic_launcher*.xml` + safe-zone pink 7-bar waveform) eliminating Transsion App Security Scan maroon box, plus stripped unused sensitive permissions (`RECORD_AUDIO`, `STORAGE`, `SYSTEM_ALERT_WINDOW`, `USE_BIOMETRIC`, `USE_FINGERPRINT`).
+    - Native in-app Google Sign-In via Firebase Auth REST `accounts:signInWithIdp` exchange (`DEMO_HITS=0`) + always-visible `Switch Account` in Profile.
+  - **Repo Cleanup**: Removed unused `frontend/src/components/MobileNav.tsx`, `design_guidelines.json`, root `local.properties`, `mobile/.claude/`, `backend/dist/`, `.vercel/`, and unused `expo-web-browser` plugin. All three workspaces pass `npx tsc --noEmit` (`0` errors, `0` JS/JSX source files).
 - **Next Steps**:
-  - [ ] Verify Vercel & Railway auto-deployments after pushing to GitHub `main`
-  - [ ] Add optional `YOUTUBE_COOKIES_B64` to Railway Variables for YouTube-exclusive/OPM reliability on cloud IP
-  - [ ] Test native in-app Google Sign-In in the `37.99 MB` Release APK once Railway deploys `auth.service.ts`
+  - [ ] User verifies `v1.1.4` APK on phone (Notification Allow prompt, Lock Screen `|<`/`⏸/▶`/`>|` + seek bar, native Google Sign-In)
 - **Blockers**: None
 
 ## Decision Highlights (Still Binding)
@@ -43,10 +40,10 @@
 | Backend Security & Error Sanitization | 2026-12-31 | All 500 responses must use `sanitizeErrorDetail(error)` (zero raw `error.message` leaks); enforce rate limits on feedback/billing routes; validate URL schemes in `frontend/src/lib/api.ts` and keep `timeout: 25000`. |
 | Mobile Expo SDK 58 & `expo-audio` | 2027-01-01 | Use `expo-audio` (`useAudioPlayer`, `useAudioPlayerStatus`, synchronous JSI `player.currentTime`) — never `expo-av`. Split `PlayerProgressContext` so 60fps progress updates never re-render tabs. |
 | Mobile Dev API & Lyric Sync Parity | 2027-01-01 | In `__DEV__`, `mobile/src/lib/api.ts` routes to local `:5000` backend (same as desktop) and uses Railway in production; `backend/src/services/lyrics.service.ts` uses `2500ms` NetEase `yrc-word-sync` `graceWait`. Mobile lyrics use identical `fontSize: 24, lineHeight: 32` for active/inactive lines + desktop `effectiveSyncOffset` formula. |
-| 100% Real Data & Auth Mode | 2027-01-01 | Zero hardcoded, fake, or fallback data anywhere (exact live Deezer `nb_fan`, real followed artists only, real-track Featured Banner). Native in-app Google Sign-In (`@react-native-google-signin/google-signin` + Firebase Web Client ID) is configured and preserved, currently paused behind a `TurboModuleRegistry.get` guard with 1 Quick Demo Account button while developing in Expo Go. |
+| 100% Real Data & Auth Mode | 2027-01-02 | Zero hardcoded, fake, or fallback data anywhere (exact live Deezer `nb_fan`, real followed artists only, real-track Featured Banner). Strictly no demo login tokens in mobile app; native in-app Google Sign-In (`@react-native-google-signin/google-signin`) exchanges Google ID tokens via Firebase Auth REST `accounts:signInWithIdp` (`TurboModuleRegistry.get` guard kept for Expo Go safety), and `Switch Account` stays always visible in Profile `Account & Settings`. |
 | Instant Playback, Lock Screen & In-App WebView | 2027-01-01 | Backend `youtube.service.ts` uses Layer 3b InnerTube auto-resolve, 15m JioSaavn `402` breaker, and 12-track/4-parallel pre-warm (`~9ms` warm). Both mobile (`prewarmTracks`) and desktop (`frontend/src/lib/prewarm.ts`) pre-warm visible songs & prefetch top artists/categories. Mobile keeps `setActiveForLockScreen(true)` active even while paused and opens Checkout/Portal/Policy/Terms inside `<InAppBrowserModal>` (`react-native-webview`) — never external browser. |
 | Mobile UI, Tactile & Navigation Standards | 2027-01-01 | Official cardless transparent 7-bar waveform app icon (no dark box/card); Star (`★`) for Favorites (never on track rows); 5-tab Library on both mobile & desktop (no redundant `Songs` tab); lightweight `Tap` (opacity only, no sinking/swelling); zero-bounce seek bar + isolated `React.memo` scrubbers; calm 4-edge roaming Now Playing orb; zero white-flash Android navigation; GPU borderless bottom sheets; unified monochrome Profile/Settings icons with full-row tappable `ToggleSwitch`; launch Android Emulator silently (`CreateNoWindow = $true`). |
-| Windows Android Native Build CMake Fix | 2027-01-01 | Keep `arguments "-DCMAKE_OBJECT_PATH_MAX=180"` (min valid 128) and `buildStagingDirectory file("C:/a/c")` in `mobile/android/app/build.gradle`; never pass `-Pandroid.*` flags on Gradle CLI (edit `gradle.properties` instead); keep user's `debug.keystore` synced to `mobile/android/app/debug.keystore`. |
+| Windows Android Native Build CMake Fix | 2027-01-02 | Keep `arguments "-DCMAKE_OBJECT_PATH_MAX=220"` (`128`/`180` fail on `RNCSlider` in `RelWithDebInfo`) and `buildStagingDirectory file("C:/a/c")` in `mobile/android/app/build.gradle`; never pass `-Pandroid.*` flags on Gradle CLI (edit `gradle.properties` instead); keep user's `debug.keystore` synced to `mobile/android/app/debug.keystore`. |
 
 ## Routing Rules (Intent-Driven)
 
