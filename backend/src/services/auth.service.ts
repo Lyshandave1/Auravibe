@@ -114,12 +114,21 @@ export async function verifyGoogleToken(idToken: string): Promise<AuthUserData> 
     }
   }
 
-  // 2. Fallback to standard Google OAuth2 Client if GOOGLE_CLIENT_ID configured
-  if (process.env.GOOGLE_CLIENT_ID) {
+  // 2. Cryptographic Google OAuth2 ID Token verification (Native Android/iOS & Web Google Sign-In)
+  const validAudiences = Array.from(
+    new Set(
+      [
+        process.env.GOOGLE_CLIENT_ID,
+        "711929477090-s0631ngvj6369040a1ddsgq6mkosklnj.apps.googleusercontent.com",
+      ].filter(Boolean) as string[]
+    )
+  );
+
+  if (validAudiences.length > 0) {
     try {
       const ticket = await googleClient.verifyIdToken({
         idToken,
-        audience: process.env.GOOGLE_CLIENT_ID,
+        audience: validAudiences,
       });
       const payload = ticket.getPayload();
       if (payload && payload.email) {
