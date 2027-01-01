@@ -14,6 +14,15 @@ export default function Login() {
       setLoading(true);
       const success = await loginWithPopup();
       if (success) {
+        const params = new URLSearchParams(window.location.search);
+        const mobileRedirect = (params.get("mobile_redirect") || "").trim();
+        const token = localStorage.getItem("av_token") || "";
+        // Strictly allow only Expo / Auravibe custom schemes for mobile OAuth callback
+        if (mobileRedirect && token && /^(auravibe|exp|exps):\/\//i.test(mobileRedirect)) {
+          const sep = mobileRedirect.includes("?") ? "&" : "?";
+          window.location.href = `${mobileRedirect}${sep}token=${encodeURIComponent(token)}`;
+          return;
+        }
         navigate("/");
       }
     } catch {
