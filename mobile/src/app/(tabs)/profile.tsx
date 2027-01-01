@@ -213,40 +213,39 @@ export default function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
 
-          {/* 4 & 5. Account actions: Signed in → Switch Account + Sign Out | Signed out → Google Sign In */}
-          {user ? (
-            <>
-              <Pressable
-                onPress={handleGoogleSignIn}
-                style={[styles.menuRow, { borderBottomColor: colors.border }]}
-              >
-                <View style={styles.iconPlain}>
-                  <Ionicons name="swap-horizontal-outline" size={20} color={colors.fg} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.menuTitle, { color: colors.fg }]}>
-                    {signingIn ? "Switching Account..." : "Switch Account"}
-                  </Text>
-                  <Text style={[styles.menuSub, { color: colors.muted }]}>
-                    Choose another Google account
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
+          {/* 4. Switch Account (Always visible — opens native in-app Google account picker) */}
+          <Pressable
+            onPress={handleGoogleSignIn}
+            style={[styles.menuRow, { borderBottomColor: colors.border }]}
+          >
+            <View style={styles.iconPlain}>
+              <Ionicons name="swap-horizontal-outline" size={20} color={colors.fg} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.menuTitle, { color: colors.fg }]}>
+                {signingIn ? "Switching Account..." : "Switch Account"}
+              </Text>
+              <Text style={[styles.menuSub, { color: colors.muted }]}>
+                Choose a Google account
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
 
-              <Pressable
-                onPress={handleSignOut}
-                style={[styles.menuRow, { borderBottomWidth: 0 }]}
-              >
-                <View style={styles.iconPlain}>
-                  <Ionicons name="log-out-outline" size={20} color={colors.danger} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.menuTitle, { color: colors.danger }]}>Sign Out</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
-            </>
+          {/* 5. Sign Out (when signed in) or Sign In with Google (when signed out) */}
+          {user ? (
+            <Pressable
+              onPress={handleSignOut}
+              style={[styles.menuRow, { borderBottomWidth: 0 }]}
+            >
+              <View style={styles.iconPlain}>
+                <Ionicons name="log-out-outline" size={20} color={colors.danger} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.menuTitle, { color: colors.danger }]}>Sign Out</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Pressable>
           ) : (
             <Pressable
               onPress={handleGoogleSignIn}
