@@ -4,13 +4,16 @@
 ## Tech Stack
 | Layer | Technology |
 |-------|------------|
-| Language | 100% TypeScript (`.ts` and `.tsx` only in `frontend/src` and `backend/src`) |
-| Backend | Node.js + Express + Drizzle ORM + PostgreSQL 16 |
-| Frontend | React 19 + TypeScript + TailwindCSS + Radix UI + React Context API (`craco`) |
-| Audio Playback | Dual-engine: HTML5 Audio (+2.25x Web Audio API limiter gain stage) + YouTube IFrame fallback |
-| State Contexts | `AuthContext`, `PlayerContext`, `DataContext`, `UIContext`, `LanguageContext` (`en`, `fil`, `es`, `fr`) |
+| Language | 100% TypeScript (`.ts` and `.tsx` only in `frontend/src`, `backend/src`, and `mobile/src`) |
+| Backend | Node.js + Express + Drizzle ORM + PostgreSQL 16 (local `:5000`, prod on Railway) |
+| Web Frontend | React 19 + TypeScript + TailwindCSS + Radix UI + React Context API (`craco`, prod on Vercel) |
+| Mobile App | React Native `0.88.2` + Expo SDK 58 (`expo ~58.1.5`, `expo-dev-client`, `expo-router`, `expo-audio`, `expo-image`, `expo-secure-store`, `expo-system-ui`, `react-native-webview`, `@react-navigation/native`, `@react-native-google-signin/google-signin`, `@react-native-async-storage/async-storage`, `@react-native-community/slider`) |
+| Mobile Auth | Native in-app Google Sign-In (`@react-native-google-signin/google-signin`, Firebase Android `com.auravibe.mobile`, verified by `backend/src/services/auth.service.ts`), guarded with `TurboModuleRegistry.get` for Expo Go compatibility; currently using temporary Quick Demo Account button in Expo Go |
+| Web Audio | Dual-engine: HTML5 Audio (+2.25x Web Audio API limiter gain stage) + YouTube IFrame fallback; instant pre-warming via `frontend/src/lib/prewarm.ts` |
+| Mobile Audio | `expo-audio` (`useAudioPlayer`, `useAudioPlayerStatus`, synchronous JSI `player.currentTime`, `setActiveForLockScreen`, `enableBackgroundPlayback: true`) streaming CloudMaster `/api/music/stream/cloudmaster?v=4` |
+| State Contexts | Web: `AuthContext`, `PlayerContext`, `DataContext`, `UIContext`, `LanguageContext` (`en`, `fil`, `es`, `fr`); Mobile: `AuthContext`, `DataContext`, `PlayerContext` + split `PlayerProgressContext`, `ThemeContext` |
 | Database GUI | pgAdmin 4 (`http://localhost:5050`) |
-| Hosting | Frontend deployed on Vercel (`auravibe-app.vercel.app`) — deploy only on explicit user request |
+| Hosting | Web on Vercel (`auravibe-app.vercel.app`), Backend on Railway (`auravibe-production-3bb1.up.railway.app`) — deploy only on explicit user request |
 
 ## Common Commands
 ```powershell
@@ -21,13 +24,25 @@ npm run dev
 cd backend; npx tsc --noEmit
 cd backend; npm run build
 
-# Frontend typecheck & production build
+# Web frontend typecheck & production build
 cd frontend; npx tsc --noEmit
 cd frontend; npm run build
+
+# Mobile typecheck & Expo Go Metro (current dev mode)
+cd mobile; npx tsc --noEmit
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"; $env:PATH = "$env:ANDROID_HOME\platform-tools;$env:PATH"; adb reverse tcp:8081 tcp:8081; adb reverse tcp:5000 tcp:5000; cd mobile; npx expo start --go --clear
+
+# Build & install native Android Dev Client / Release APK (after native dependency/config changes)
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot"; $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"; cd mobile\android; .\gradlew.bat installDebug --no-daemon
 ```
 
 ## Environment Notes
 - OS: Windows (PowerShell 5.1; use `;` instead of `&&` when chaining commands).
+- Wi-Fi LAN IP: `192.168.100.6` (`192.168.63.1` is VMware VMnet8, `172.27.80.1` is WSL).
+- Android Emulator: AVD `Medium_Phone_API_37.0` (`emulator-5554`, `x86_64`). Launch silently with `ProcessStartInfo.CreateNoWindow = $true`. If Android 17 snapshot corrupts (black screen on Settings/app launch), cold-boot with `-no-snapshot-load`.
+- Windows Native Build (CMake 260-char fix): Keep `arguments "-DCMAKE_OBJECT_PATH_MAX=180"` (min valid 128) and `buildStagingDirectory file("C:/a/c")` in `mobile/android/app/build.gradle`. Never pass `-Pandroid.*` flags on Gradle CLI (set them in `mobile/android/gradle.properties` instead). Keep `C:\Users\Dave\.android\debug.keystore` synced to `mobile/android/app/debug.keystore` for Firebase SHA-1 parity.
+- Optional Backend YouTube Auth Cookies: Loaded from gitignored `backend/yt-cookies.txt` (or `YOUTUBE_COOKIES` / `YOUTUBE_COOKIES_B64` env vars). Never commit cookie files to git.
+- Mobile npm installs: Use `--legacy-peer-deps` if needed due to React 19 peer version alignment (`react@19.3.0` vs `react-dom@19.3.1`).
 - Note: `craco build` in Windows PowerShell can keep the wrapper shell open after printing `Compiled successfully.`; check build output rather than assuming a hang.
 - Never downgrade from PostgreSQL, reintroduce MongoDB, or add raw SQL string concatenation.
 <!-- MACHINE_BLOCK_END -->
