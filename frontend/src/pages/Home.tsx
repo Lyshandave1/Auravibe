@@ -19,7 +19,8 @@ import { ArtistCard } from "@/components/cards/ArtistCard";
 import { Play, ArrowRight } from "lucide-react";
 import { TopArtistsWidget } from "@/components/widgets/TopArtistsWidget";
 import { GenresWidget } from "@/components/widgets/GenresWidget";
-import { extractSystemTopArtists, seedManyArtistPreviews } from "@/lib/artists";
+import { extractSystemTopArtists, prefetchArtistProfile, seedManyArtistPreviews } from "@/lib/artists";
+import { prewarmDesktopTracks } from "@/lib/prewarm";
 import { Song, FeedData } from "@/types";
 
 interface HeroSlide {
@@ -91,6 +92,18 @@ export default function Home() {
       if (Array.isArray(feedData?.top_artists)) {
         seedManyArtistPreviews(feedData.top_artists);
       }
+      // Pre-warm visible Home songs & top 4 artists for 0ms navigation and ~9ms playback
+      const initialSongs: Song[] = [
+        ...(Array.isArray(feedData?.popular) ? feedData.popular.slice(0, 6) : []),
+        ...(Array.isArray(feedData?.new_releases) ? feedData.new_releases.slice(0, 4) : []),
+      ];
+      if (initialSongs.length > 0) prewarmDesktopTracks(initialSongs, 10);
+      setTimeout(() => {
+        const artistsToWarm = Array.isArray(feedData?.top_artists) ? feedData.top_artists : [];
+        artistsToWarm.slice(0, 4).forEach((a: any) => {
+          if (a?.name) prefetchArtistProfile(a.name);
+        });
+      }, 450);
       try {
         localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
       } catch {}
