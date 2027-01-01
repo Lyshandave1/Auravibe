@@ -1,10 +1,98 @@
 import axios from "axios";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
 import { db } from "../db/index.js";
 import { youtubeCache } from "../db/schema.js";
 import { eq, sql } from "drizzle-orm";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import NodeCache from "node-cache";
+
+// Optional authenticated YouTube cookies loader (reads gitignored backend/yt-cookies.txt
+// or YOUTUBE_COOKIES / YOUTUBE_COOKIES_B64 env vars for cloud/Railway deployments)
+interface YoutubeAuthCookieBundle {
+  cookieHeader: string;
+  sapisid: string;
+  filePath: string | null;
+}
+
+let cachedYtAuthCookies: YoutubeAuthCookieBundle | null | undefined = undefined;
+
+function loadYoutubeAuthCookies(): YoutubeAuthCookieBundle | null {
+  if (cachedYtAuthCookies !== undefined) return cachedYtAuthCookies;
+  try {
+    let raw = "";
+    let filePath: string | null = null;
+
+    if (process.env.YOUTUBE_COOKIES_B64) {
+      raw = Buffer.from(process.env.YOUTUBE_COOKIES_B64, "base64").toString("utf-8");
+    } else if (process.env.YOUTUBE_COOKIES) {
+      raw = process.env.YOUTUBE_COOKIES;
+    } else {
+      const candidates = [
+        path.resolve(process.cwd(), "yt-cookies.txt"),
+        path.resolve(process.cwd(), "backend", "yt-cookies.txt"),
+      ];
+      for (const p of candidates) {
+        if (fs.existsSync(p)) {
+          raw = fs.readFileSync(p, "utf-8");
+          filePath = p;
+          break;
+        }
+      }
+    }
+
+    if (!raw.trim()) {
+      cachedYtAuthCookies = null;
+      return null;
+    }
+
+    const pairs: string[] = [];
+    let sapisid = "";
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const cols = trimmed.split("\t");
+      if (cols.length >= 7) {
+        const name = cols[5].trim();
+        const val = cols[6].trim();
+        if (name && val) {
+          pairs.push(`${name}=${val}`);
+          if (name === "SAPISID" || name === "__Secure-3PAPISID") {
+            sapisid = sapisid || val;
+          }
+        }
+      }
+    }
+
+    if (pairs.length === 0) {
+      cachedYtAuthCookies = null;
+      return null;
+    }
+
+    cachedYtAuthCookies = {
+      cookieHeader: pairs.join("; "),
+      sapisid,
+      filePath,
+    };
+    console.log(`[AudioEngine] Loaded ${pairs.length} authenticated YouTube cookies`);
+    return cachedYtAuthCookies;
+  } catch {
+    cachedYtAuthCookies = null;
+    return null;
+  }
+}
+
+function buildSapisidAuthHeader(sapisid: string): string | null {
+  if (!sapisid) return null;
+  const ts = Math.floor(Date.now() / 1000);
+  const hash = crypto
+    .createHash("sha1")
+    .update(`${ts} ${sapisid} https://www.youtube.com`)
+    .digest("hex");
+  return `SAPISIDHASH ${ts}_${hash}`;
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -264,6 +352,7 @@ let consecutiveGdStudioFailures = 0;
 let gdStudioCircuitBrokenUntil = 0;
 let consecutiveSaavnDirectFailures = 0;
 let saavnDirectCircuitBrokenUntil = 0;
+let saavnMirrorCircuitBrokenUntil = 0;
 
 function isYtDlpCircuitOpen(): boolean {
   return IS_CLOUD_DATACENTER || ytDlpBinaryMissing || ytDlpCircuitBrokenUntil > Date.now();
@@ -768,8 +857,8 @@ export async function resolveViaJioSaavnDirectStream(
     }
   }
 
-  // 2. Backup Mirror: Vercel JioSaavn JSON API (~140ms) if direct call missed
-  if (!best) {
+  // 2. Backup Mirror: Vercel JioSaavn JSON API (~140ms) if direct call missed (with 402/403 circuit breaker)
+  if (!best && saavnMirrorCircuitBrokenUntil <= Date.now()) {
     try {
       const res = await axios.get("https://jiosaavn-api-privatecvc2.vercel.app/search/songs", {
         params: { query, limit: 10 },
@@ -799,7 +888,13 @@ export async function resolveViaJioSaavnDirectStream(
       });
       best = scoreAndPickSaavnCandidate(normalized, title, artist, expectedDuration, targetAlbum);
     } catch (err: any) {
-      console.warn("[AudioEngine] JioSaavn mirror lookup warning:", err?.message);
+      const st = err?.response?.status;
+      if (st === 402 || st === 403 || st === 429) {
+        saavnMirrorCircuitBrokenUntil = Date.now() + 15 * 60 * 1000;
+        console.warn(`[AudioEngine] Opening 15m JioSaavn mirror cooldown (HTTP ${st})`);
+      } else {
+        console.warn("[AudioEngine] JioSaavn mirror lookup warning:", err?.message);
+      }
     }
   }
 
@@ -1311,6 +1406,8 @@ async function getYoutubeVisitorSession(
     return inFlightVisitorSession;
   }
 
+  const authCookies = loadYoutubeAuthCookies();
+
   const promise = (async (): Promise<YoutubeVisitorSession | null> => {
     try {
       const res = await axios.get(
@@ -1321,7 +1418,7 @@ async function getYoutubeVisitorSession(
             "User-Agent":
               "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
             "Accept-Language": "en-us,en;q=0.5",
-            Cookie: "PREF=hl=en&tz=UTC; SOCS=CAI",
+            Cookie: authCookies?.cookieHeader || "PREF=hl=en&tz=UTC; SOCS=CAI",
           },
         }
       );
@@ -1335,6 +1432,14 @@ async function getYoutubeVisitorSession(
         ["PREF", "hl=en&tz=UTC"],
         ["SOCS", "CAI"],
       ]);
+      if (authCookies?.cookieHeader) {
+        for (const pair of authCookies.cookieHeader.split("; ")) {
+          const eqIdx = pair.indexOf("=");
+          if (eqIdx > 0) {
+            cookieMap.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+          }
+        }
+      }
       const setCookies = res.headers["set-cookie"];
       if (Array.isArray(setCookies)) {
         for (const raw of setCookies) {
@@ -1370,6 +1475,9 @@ async function getYoutubeVisitorSession(
 
 async function resolveViaVisionOsInnertube(videoId: string): Promise<string | null> {
   if (isVisionOsCircuitOpen()) return null;
+
+  const authCookies = loadYoutubeAuthCookies();
+  const sapisidAuth = authCookies?.sapisid ? buildSapisidAuthHeader(authCookies.sapisid) : null;
 
   const queryPlayer = async (session: YoutubeVisitorSession | null): Promise<{ url: string | null; status: string }> => {
     const res = await axios.post(
@@ -1409,8 +1517,9 @@ async function resolveViaVisionOsInnertube(videoId: string): Promise<string | nu
           "X-Youtube-Client-Name": "101",
           "X-Youtube-Client-Version": "1.02",
           Origin: "https://www.youtube.com",
+          ...(sapisidAuth ? { Authorization: sapisidAuth, "X-Origin": "https://www.youtube.com" } : {}),
           ...(session?.visitorData ? { "X-Goog-Visitor-Id": session.visitorData } : {}),
-          Cookie: session?.cookieHeader || "PREF=hl=en&tz=UTC; SOCS=CAI",
+          Cookie: session?.cookieHeader || authCookies?.cookieHeader || "PREF=hl=en&tz=UTC; SOCS=CAI",
         },
       }
     );
@@ -1624,12 +1733,43 @@ export async function resolveDirectAudioStream(
         }
       }
 
+      // Layer 3b: CloudMaster YouTube InnerTube auto-resolve (for OPM / indie / YouTube-exclusive tracks like Flow-G!)
+      // Eliminates 404 + 12s mobile fallback delay and lets prewarmCloudMasterTracks cache 100% of songs!
+      if (isCloudMasterSentinel && trackMeta?.title && trackMeta?.artist) {
+        try {
+          const ytIds = await resolveYoutubeVideos(
+            trackMeta.title,
+            trackMeta.artist,
+            trackMeta.duration || 0
+          );
+          const ytId = Array.isArray(ytIds) && ytIds[0] ? ytIds[0] : "";
+          if (ytId && /^[a-zA-Z0-9_-]{11}$/.test(ytId)) {
+            const innertubeUrl = await resolveViaVisionOsInnertube(ytId);
+            if (innertubeUrl) {
+              streamUrlCache.set(
+                cacheKey,
+                { url: innertubeUrl, contentType: "audio/mp4", source: "cloudmaster-innertube-aac" },
+                10800
+              );
+              return {
+                kind: "url",
+                url: innertubeUrl,
+                contentType: "audio/mp4",
+                source: "cloudmaster-innertube-aac",
+              };
+            }
+          }
+        } catch {}
+      }
+
       // Layer 4: yt-dlp CLI fallback (local machines for YouTube-only tracks)
       if (!isCloudMasterSentinel && !isYtDlpCircuitOpen()) {
         try {
+          const ytCookieFile = loadYoutubeAuthCookies()?.filePath;
           const { stdout } = await execFileAsync(
             "yt-dlp",
             [
+              ...(ytCookieFile ? ["--cookies", ytCookieFile] : []),
               "-f",
               "bestaudio[ext=m4a]/bestaudio",
               "-g",
@@ -1683,7 +1823,7 @@ export async function resolveDirectAudioStream(
   return promise;
 }
 
-const MAX_BG_PREWARM_CONCURRENCY = 2;
+const MAX_BG_PREWARM_CONCURRENCY = 4;
 const prewarmQueue: string[] = [];
 const activePrewarms = new Set<string>();
 
@@ -1766,15 +1906,22 @@ function pumpCloudPrewarmQueue(): void {
 
 export function prewarmCloudMasterTracks(tracks: TrackStreamMeta[]): void {
   if (!Array.isArray(tracks)) return;
-  for (const t of tracks.slice(0, 4)) {
+  const incoming: TrackStreamMeta[] = [];
+  for (const t of tracks.slice(0, 12)) {
     if (t && t.title && t.artist) {
-      cloudPrewarmQueue.push({
+      incoming.push({
         title: String(t.title).trim(),
         artist: String(t.artist).trim(),
         album: t.album ? String(t.album).trim() : "",
         duration: Number(t.duration || 0),
       });
     }
+  }
+  if (incoming.length === 0) return;
+  // Prioritize the screen the user is currently viewing at the front of the queue (bounded at 28)
+  cloudPrewarmQueue.unshift(...incoming);
+  if (cloudPrewarmQueue.length > 28) {
+    cloudPrewarmQueue.length = 28;
   }
   pumpCloudPrewarmQueue();
 }
