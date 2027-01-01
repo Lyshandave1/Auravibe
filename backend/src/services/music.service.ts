@@ -702,26 +702,20 @@ export function computeArtistMonthlyListeners(
   _artistName: string,
   fans = 0
 ): { monthlyListeners: number; listenersFormatted: string } {
-  if (!fans || fans <= 0) {
+  // 100% real live Deezer nb_fan count — zero synthetic multipliers or fake fallbacks
+  const realCount = Math.round(Number(fans) || 0);
+  if (realCount <= 0) {
     return { monthlyListeners: 0, listenersFormatted: "" };
   }
 
-  let monthlyListeners = 0;
-  if (fans >= 5000000) monthlyListeners = Math.round(fans * 8.5);
-  else if (fans >= 1000000) monthlyListeners = Math.round(fans * 10);
-  else if (fans >= 50000) monthlyListeners = Math.round(fans * 45);
-  else if (fans >= 5000) monthlyListeners = Math.round(fans * 250);
-  else if (fans >= 500) monthlyListeners = Math.round(fans * 350);
-  else monthlyListeners = Math.round(fans * 120);
-
   const listenersFormatted =
-    monthlyListeners >= 1000000
-      ? `${(monthlyListeners / 1000000).toFixed(1)}M listeners`
-      : monthlyListeners >= 1000
-        ? `${Math.round(monthlyListeners / 1000)}K listeners`
-        : `${monthlyListeners} listeners`;
+    realCount >= 1000000
+      ? `${(realCount / 1000000).toFixed(1)}M fans`
+      : realCount >= 1000
+        ? `${Math.round(realCount / 1000)}K fans`
+        : `${realCount} fans`;
 
-  return { monthlyListeners, listenersFormatted };
+  return { monthlyListeners: realCount, listenersFormatted };
 }
 
 export async function searchItunes(
@@ -3334,15 +3328,9 @@ async function computeArtistDetailsFresh(
       verifiedTracks[0]?.genre ||
       "";
 
-    // Only use Deezer nb_fan when primaryDzProfile passed homonym verification!
+    // 100% real verified Deezer nb_fan count (no fake/fallback fan numbers)
     const verifiedFans = primaryDzProfile?.nb_fan || (verifiedDzProfiles.length > 0 ? maxDzFans : 0);
-    const fallbackChartFans =
-      verifiedFans > 0
-        ? verifiedFans
-        : dbTracks.length > 0 || knownOfficialId
-          ? 2800
-          : Math.max(150, verifiedTracks.length * 120);
-    const stats = computeArtistMonthlyListeners(officialName, fallbackChartFans);
+    const stats = computeArtistMonthlyListeners(officialName, verifiedFans);
 
     const relatedArtists = (Array.isArray(relatedDzRes) ? relatedDzRes : [])
       .filter((ra: any) => ra?.name)
@@ -3433,7 +3421,7 @@ export async function getArtistDetails(
     if (primary.length >= 2) name = primary;
   }
   const cleanName = name.toLowerCase().trim();
-  const cacheKey = `artist_v11:${region.countryCode}:${compactArtistKey(cleanName) || cleanName}`;
+  const cacheKey = `artist_v12:${region.countryCode}:${compactArtistKey(cleanName) || cleanName}`;
 
   const cached = l1Cache.get<any>(cacheKey);
   if (cached && cached.topTracks?.length > 0) return cached;
