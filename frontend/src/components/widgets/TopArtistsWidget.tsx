@@ -20,8 +20,17 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
   const { t } = useLanguage();
   const { history, favorites, isFollowingArtist, toggleFollowArtist } = useData();
   const navigate = useNavigate();
-  const [backendArtists, setBackendArtists] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [backendArtists, setBackendArtists] = useState<any[]>(() => {
+    try {
+      const cached = sessionStorage.getItem("av_top_artists_v2");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [loading, setLoading] = useState(() => backendArtists.length === 0);
 
   useEffect(() => {
     let alive = true;
@@ -29,6 +38,9 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
       .then((res) => {
         if (alive && res && Array.isArray(res.data) && res.data.length > 0) {
           setBackendArtists(res.data);
+          try {
+            sessionStorage.setItem("av_top_artists_v2", JSON.stringify(res.data));
+          } catch {}
         }
       })
       .finally(() => {
