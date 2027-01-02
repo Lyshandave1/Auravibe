@@ -137,15 +137,15 @@ const LyricLineItem = React.memo(function LyricLineItem({
   let opacity = 1;
 
   if (isUserScrolling) {
-    opacity = isActive ? 1 : 0.82;
+    opacity = isActive ? 1 : 0.46;
   } else if (isActive) {
     opacity = 1;
   } else if (isJustPassed) {
-    opacity = 0.42;
+    opacity = 0.24;
   } else if (isPast) {
     opacity = 0;
   } else {
-    opacity = 0.96;
+    opacity = 0.42;
   }
 
   return (
@@ -406,16 +406,17 @@ export function Lyrics({ song }: LyricsProps) {
     };
   }, [enrichedLines, measureLayout, computeTargetScrollTop]);
 
-  // Studio Master Zero-Offset Lock + Record-Label Intro-Bumper Compensation
+  // Studio Master Zero-Offset Lock + Audio Output Latency (-0.22s) + Record-Label Intro-Bumper Compensation
   const effectiveSyncOffset = useMemo(() => {
+    const AUDIO_LATENCY_COMP = -0.22;
     const lrcDur = Number(data?.lrcDuration || song?.duration || 0);
     if (actualDuration > 45 && lrcDur > 45) {
       const extraSec = actualDuration - lrcDur;
       if (extraSec >= 3.5 && extraSec <= 18) {
-        return -Math.min(7.5, Math.round(extraSec * 0.53 * 100) / 100);
+        return AUDIO_LATENCY_COMP - Math.min(7.5, Math.round(extraSec * 0.53 * 100) / 100);
       }
     }
-    return 0;
+    return AUDIO_LATENCY_COMP;
   }, [actualDuration, data?.lrcDuration, song?.duration]);
 
   // Helper to paint 3-dot instrumental countdown
