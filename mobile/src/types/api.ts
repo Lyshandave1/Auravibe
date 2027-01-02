@@ -70,6 +70,9 @@ export interface LyricsResponse {
   found: boolean;
   synced: SyncedLyricLine[];
   plain: string;
+  lrcDuration?: number;
+  source?: string;
+  cached?: boolean;
 }
 
 export interface HomeFeedMix {

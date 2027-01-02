@@ -41,11 +41,11 @@ router.get("/lyrics/stats", async (_req, res) => {
   }
 });
 
-// 3. Clear Lyrics Cache (Authenticated Only - OWASP A01)
+// 3. Clear Lyrics Cache (Authenticated Only - OWASP A01; preserves manual v9:override:% entries)
 router.post("/lyrics/cache-clear", authenticateToken, async (_req, res) => {
   try {
-    await db.delete(lyricsCache);
-    return res.json({ success: true, message: "Lyrics cache cleared" });
+    await db.delete(lyricsCache).where(sql`${lyricsCache.key} NOT LIKE 'v9:override:%'`);
+    return res.json({ success: true, message: "Lyrics cache cleared (manual overrides preserved)" });
   } catch (error: any) {
     return res.status(500).json({ detail: sanitizeErrorDetail(error) });
   }

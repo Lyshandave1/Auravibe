@@ -230,6 +230,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const lastFetchedDurRef = useRef(0);
   const lyricsCacheRef = useRef<Map<string, LyricsResponse>>(new Map());
   const lyricsInFlightRef = useRef<Map<string, Promise<LyricsResponse | null>>>(new Map());
+  const lyricsRevalidatedRef = useRef<Set<string>>(new Set());
+  const activeLyricsKeyRef = useRef<string>("");
 
   const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   const nativePlaying = Boolean(status?.playing);
@@ -412,15 +414,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const diskKey = `lyr_${String(song.id || `${song.title}_${song.artist}`)
         .replace(/[^a-zA-Z0-9_-]/g, "_")
         .slice(0, 64)}`;
-      const promise = (async (): Promise<LyricsResponse | null> => {
-        try {
-          const disk = await readCache<LyricsResponse>(diskKey);
-          if (disk?.found && ((disk.synced && disk.synced.length > 0) || disk.plain)) {
-            setBoundedLyricsCache(cacheKey, disk);
-            return disk;
-          }
-        } catch {}
 
+      const fetchFromServer = async (): Promise<LyricsResponse | null> => {
         try {
           const res = await api.get<LyricsResponse>("/lyrics", {
             params: {
@@ -440,6 +435,42 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           return data || null;
         } catch {
           return null;
+        }
+      };
+
+      const promise = (async (): Promise<LyricsResponse | null> => {
+        try {
+          try {
+            const disk = await readCache<LyricsResponse>(diskKey);
+            if (disk?.found && ((disk.synced && disk.synced.length > 0) || disk.plain)) {
+              setBoundedLyricsCache(cacheKey, disk);
+              // Silent SWR background revalidation once per session so manual v9:override fixes
+              // on the backend automatically replace stale AsyncStorage lyrics without adding latency
+              if (!lyricsRevalidatedRef.current.has(cacheKey)) {
+                lyricsRevalidatedRef.current.add(cacheKey);
+                void fetchFromServer().then((fresh) => {
+                  if (!fresh?.found) return;
+                  const freshLines = fresh.synced || [];
+                  const diskLines = disk.synced || [];
+                  const freshFirst = freshLines[0]?.time ?? freshLines[0]?.t ?? -1;
+                  const diskFirst = diskLines[0]?.time ?? diskLines[0]?.t ?? -1;
+                  const changed =
+                    fresh.source === "override" ||
+                    freshLines.length !== diskLines.length ||
+                    Math.abs(Number(freshFirst) - Number(diskFirst)) >= 0.5;
+                  if (changed && activeLyricsKeyRef.current === cacheKey) {
+                    if (freshLines.length > 0) setLyrics(freshLines);
+                    setPlainLyrics(fresh.plain || "");
+                    setLrcDuration(Number((fresh as any)?.lrcDuration || 0));
+                  }
+                });
+              }
+              return disk;
+            }
+          } catch {}
+
+          lyricsRevalidatedRef.current.add(cacheKey);
+          return await fetchFromServer();
         } finally {
           lyricsInFlightRef.current.delete(cacheKey);
         }
@@ -454,6 +485,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Fetch real synced lyrics with 2-tier RAM + AsyncStorage cache & deduplicated in-flight prefetch
   useEffect(() => {
     if (!currentSong) {
+      activeLyricsKeyRef.current = "";
       setLyrics([]);
       setPlainLyrics("");
       setLrcDuration(0);
@@ -462,6 +494,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
 
     const cacheKey = getLyricsCacheKey(currentSong);
+    activeLyricsKeyRef.current = cacheKey;
     const cached = lyricsCacheRef.current.get(cacheKey);
     if (cached) {
       setLyrics(cached.synced || []);
