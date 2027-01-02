@@ -174,6 +174,8 @@ function AppRouter() {
       <Route path="/login" element={<Login />} />
       <Route path="/terms" element={<Legal initialSection="terms" />} />
       <Route path="/privacy" element={<Legal initialSection="privacy" />} />
+      <Route path="/cookies" element={<Legal initialSection="cookies" />} />
+      <Route path="/dmca" element={<Legal initialSection="dmca" />} />
       <Route path="/legal" element={<Legal />} />
       <Route path="/auth/callback" element={<Navigate to="/" replace />} />
       <Route path="/*" element={<Shell />} />
