@@ -381,7 +381,7 @@ export default function ArtistScreen() {
           />
         ) : null}
         <LinearGradient
-          colors={["rgba(0,0,0,0.34)", "rgba(0,0,0,0.28)", "rgba(11,12,16,0.82)"]}
+          colors={["rgba(0,0,0,0.34)", "rgba(0,0,0,0.28)", "rgba(8,8,8,0.86)"]}
           locations={[0, 0.48, 1]}
           style={StyleSheet.absoluteFill}
         />
@@ -567,7 +567,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   heroCard: {
-    backgroundColor: "#14161e",
+    backgroundColor: "#111111",
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
     elevation: 6,
