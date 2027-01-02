@@ -5,7 +5,7 @@
 html {
   --av-safe-bottom: env(safe-area-inset-bottom, 0px);
   --av-safe-top: env(safe-area-inset-top, 0px);
-  --av-player-h: 76px;
+  --av-player-h: 64px;
   --av-nav-h: 0px;
   --av-player-offset: 12px;
   --av-player-bottom: calc(var(--av-safe-bottom) + var(--av-player-offset));
@@ -16,6 +16,13 @@ html {
     --av-nav-h: 0px;
     --av-player-offset: 16px;
     --av-player-bottom: 16px;
+  }
+}
+
+/* Balanced ~90% desktop proportion on 1366x768 / 1080p@125% laptops without CSS zoom blur */
+@media (min-width: 1024px) and (max-width: 1600px) {
+  html {
+    font-size: 14.5px;
   }
 }
 
