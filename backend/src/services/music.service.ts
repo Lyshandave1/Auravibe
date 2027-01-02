@@ -305,7 +305,7 @@ const SPAM_KEYWORDS_REGEX =
   /\b(?:karaoke|tribute to|tribute band|made famous by|originally performed by|in the style of|soundalike|re-recorded|ringtone|backing track|minus one|8-bit|8 bit|chiptune|ukulele boys|piano bar|soundwaves|party tyme|sing king|zoom karaoke|charttraxx|amazing karaoke|vitamin string|rockabye baby|lullaby version|music box version|commentary|silent track|tiktok mashup|techno remix|dj remix|songs for kids|nursery rhymes|relaxing guitar|white noise|sleep music|deep version|boost version|upbeat version|chill version|bass boosted|ultra slowed|8d audio|8d version|parody|fan made|ai cover|ai version|bootleg|sound effect)\b/i;
 
 const COMPILATION_ALBUM_REGEX =
-  /\b(?:soundtrack|original score|film score|game score|video game|original game soundtrack|from\s+gta\s*v?i?|original series|motion picture|ost\b|compilation|greatest hits|best of|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
+  /\b(?:soundtrack|original score|film score|game score|video game|original game soundtrack|from\s+gta\s*v?i?|original series|motion picture|ost\b|compilation|greatest hits|best of|very best|rhino hi-five|hi-five:|20th century masters|the essential|ultimate collection|definitive collection|platinum collection|the collection|hits collection|cover sessions|wedding songs|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
 
 const VARIANT_VERSION_REGEX =
   /\b(?:acoustic|stripped|demo|a cappella|acappella|live|remix|karaoke|instrumental|sped up|slowed|reverb|nightcore|8d audio|8d|deep version|boost version|upbeat version|chill version|piano version|dance version|club version|bass boosted|ultra slowed|reimagined|secret verse|parody|fan made|ai cover|voice memo|commentary|cover|female cover|male cover|piano cover|guitar cover|minus one|backing track|extended mix|club mix|radio edit|orchestral version|lullaby|music box|tiny desk|cozy cove|wish bus)\b|\([\w\s]+\bver\.?\)/i;
@@ -371,8 +371,10 @@ function computeTrackReleaseQuality(song: Song): number {
     score -= 42;
   } else if (/-\s*single$/i.test(album)) {
     score += 12;
+  } else if (/-\s*ep$/i.test(album)) {
+    score += 4;
   } else if (album.length > 0 && !COMPILATION_ALBUM_REGEX.test(album)) {
-    score += 18;
+    score += 22;
   }
 
   if (COMPILATION_ALBUM_REGEX.test(album)) score -= 45;
@@ -2051,16 +2053,16 @@ async function computeSearchCatalogFresh(
     const [storeRes, dzRes, dzArtistsRes] = await Promise.all([
       itunesSearchGet(
         { term: term.trim(), country: cc, media: "music", entity: "song", limit: rawLimit },
-        3400
+        2200
       ).catch(() => ({ data: { results: [] } })),
       deezerGet("https://api.deezer.com/search", {
         params: { q: term.trim(), limit: Math.min(90, rawLimit) },
-        timeout: 3200,
+        timeout: 2000,
       }).catch(() => ({ data: { data: [] } })),
       cleanTerm.length >= 2
         ? deezerGet("https://api.deezer.com/search/artist", {
-            params: { q: term.trim(), limit: 10 },
-            timeout: 3000,
+            params: { q: term.trim(), limit: 8 },
+            timeout: 1800,
           }).catch(() => ({ data: { data: [] } }))
         : Promise.resolve({ data: { data: [] } }),
     ]);
@@ -2097,6 +2099,7 @@ async function computeSearchCatalogFresh(
       id: string;
       name: string;
       imageUrl?: string;
+      hasOfficialPortrait?: boolean;
       nb_fan?: number;
       genre?: string;
       sampleTitle?: string;
@@ -2105,6 +2108,11 @@ async function computeSearchCatalogFresh(
   >();
   const seenAlbums = new Set<string>();
   const albums: SearchResult["albums"] = [];
+
+  const normQueryTitle = normalizeSongTitle(cleanTerm);
+  const queryLooksLikeSongTitle =
+    Boolean(normQueryTitle) &&
+    songsResult.slice(0, 3).some((s) => normalizeSongTitle(s.title) === normQueryTitle);
 
   if (!matchedCategory) {
     for (const da of dzArtistCandidates) {
@@ -2123,16 +2131,26 @@ async function computeSearchCatalogFresh(
 
       if (isExactQuery || startsWith || queryIncludes) {
         const songByArtist = songsResult.find((s) => isStrictArtistMatch(s.artist, aName, s.title));
+        const fans = Number(da.nb_fan || 0);
+        // Reject obscure song-title homonym bands (e.g. 11-listener "I'LL BE" or 0-fan "I'll Be Missing You")
+        if (!songByArtist && songsResult.length > 0 && (fans < 1500 || queryLooksLikeSongTitle)) {
+          continue;
+        }
+        const dzPortraitRaw = da.picture_xl || da.picture_big || da.picture_medium || "";
+        const dzPortrait = isValidDeezerArtistPortrait(dzPortraitRaw) ? dzPortraitRaw : "";
+        if (fans > 0) l1Cache.set(`artist_fans_v5_${key}`, fans, 3600);
         const candidateScore =
           (isExactQuery ? 3500 : startsWith ? 1200 : 450) +
-          Math.min(500, Math.round((da.nb_fan || 0) / 5000));
+          Math.min(500, Math.round(fans / 5000)) +
+          (songByArtist ? 600 : 0);
         const existing = artistsMap.get(key);
         if (!existing || candidateScore > existing.score) {
           artistsMap.set(key, {
             id: `art_${encodeURIComponent(aName.toLowerCase())}`,
             name: aName,
-            imageUrl: songByArtist?.coverUrl || "",
-            nb_fan: da.nb_fan || 0,
+            imageUrl: dzPortrait || songByArtist?.coverUrl || "",
+            hasOfficialPortrait: Boolean(dzPortrait),
+            nb_fan: fans,
             genre: songByArtist?.genre || "",
             sampleTitle: songByArtist?.title,
             score: candidateScore,
@@ -2153,6 +2171,7 @@ async function computeSearchCatalogFresh(
         id: `art_${encodeURIComponent(leadName.toLowerCase())}`,
         name: leadName,
         imageUrl: matchedCategory.coverUrl || leadSong?.coverUrl || "",
+        hasOfficialPortrait: Boolean(matchedCategory.coverUrl),
         genre: matchedCategory.name,
         sampleTitle: matchedCategory.leadSongTitle || leadSong?.title,
         score: 5000,
@@ -2168,17 +2187,22 @@ async function computeSearchCatalogFresh(
       const normQ = normalizeArtistKey(cleanTerm);
       let score = 0;
       if (matchedCategory) score = Math.max(10, 1000 - idx * 20);
-      else if (normA === normQ) score = 1600;
-      else if (normA.startsWith(normQ)) score = 900;
-      else if (cleanTerm.includes(normA) && normA.length >= 3) score = 500;
-      else if (idx === 0) score = 420;
-      else if (idx === 1 && songsResult.length > 1) score = 260;
+      else if (normA === normQ) score = 2800;
+      else if (normA.startsWith(normQ)) score = 1500;
+      else if (cleanTerm.includes(normA) && normA.length >= 3) score = 1100;
+      else if (idx === 0) score = 2400;
+      else if (idx === 1) score = 1600;
+      else if (idx === 2) score = 1100;
+      else if (idx === 3) score = 750;
+      else if (idx === 4) score = 500;
 
       if (score > 0 && !artistsMap.has(key)) {
+        const dzTrackPortrait = dzTrackPortraitMap.get(key) || "";
         artistsMap.set(key, {
           id: `art_${encodeURIComponent(primaryName.toLowerCase())}`,
           name: primaryName,
-          imageUrl: s.coverUrl,
+          imageUrl: dzTrackPortrait || s.coverUrl,
+          hasOfficialPortrait: Boolean(dzTrackPortrait),
           genre: s.genre || "",
           sampleTitle: s.title,
           score,
@@ -2201,22 +2225,44 @@ async function computeSearchCatalogFresh(
     .sort((a, b) => b.score - a.score)
     .slice(0, 6);
 
-  // Resolve homonym-verified official artist portraits for ALL returned search artists (1:1 parity with ArtistProfile & Category lead!)
+  // Instant 0ms portrait resolution from L1 cache & Deezer track/artist payloads,
+  // with a strict 450ms race budget so Search NEVER stalls for 3-5 seconds!
   const pinnedCategoryArtistKey = matchedCategory?.topArtist
     ? compactArtistKey(matchedCategory.topArtist)
     : "";
   await Promise.all(
     topCandidates.map(async (art) => {
+      const aKey = compactArtistKey(art.name) || art.name.toLowerCase();
       if (
         pinnedCategoryArtistKey &&
-        compactArtistKey(art.name) === pinnedCategoryArtistKey &&
+        aKey === pinnedCategoryArtistKey &&
         matchedCategory?.coverUrl
       ) {
         art.imageUrl = matchedCategory.coverUrl;
+        art.hasOfficialPortrait = true;
         return;
       }
-      const img = await resolveArtistImage(art.name, cc, art.sampleTitle);
-      if (img) art.imageUrl = img;
+      const cachedOfficial =
+        l1Cache.get<string>(`artist_official_img_v5_${cc}_${aKey}`) ||
+        l1Cache.get<any>(`artist_v12:${cc}:${aKey}`)?.coverUrl ||
+        "";
+      if (cachedOfficial && isValidCoverUrl(cachedOfficial)) {
+        art.imageUrl = cachedOfficial;
+        art.hasOfficialPortrait = true;
+        return;
+      }
+      if (art.hasOfficialPortrait && art.imageUrl && isValidCoverUrl(art.imageUrl)) {
+        return;
+      }
+      const resolvePromise = resolveArtistImage(art.name, cc, art.sampleTitle).catch(() => "");
+      const fastImg = await Promise.race<string>([
+        resolvePromise,
+        new Promise<string>((resolve) => setTimeout(() => resolve(""), 450)),
+      ]);
+      if (fastImg && isValidCoverUrl(fastImg)) {
+        art.imageUrl = fastImg;
+        art.hasOfficialPortrait = true;
+      }
     })
   );
 
@@ -2227,10 +2273,12 @@ async function computeSearchCatalogFresh(
     const norm = a.name.toLowerCase().trim();
     if (seenNames.has(norm)) continue;
     seenNames.add(norm);
+    if (!a.imageUrl && topCandidates.some((c) => Boolean(c.imageUrl))) continue;
     if (a.imageUrl && seenCovers.has(a.imageUrl)) continue;
     if (a.imageUrl) seenCovers.add(a.imageUrl);
 
-    const verifiedFans = l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(a.name)}`) || 0;
+    const verifiedFans =
+      a.nb_fan || l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(a.name)}`) || 0;
     const stats = computeArtistMonthlyListeners(a.name, verifiedFans);
     artists.push({
       id: a.id,
@@ -2277,7 +2325,7 @@ export async function searchCatalog(
   const cleanTerm = term ? term.trim().toLowerCase() : "";
   if (!cleanTerm) return { songs: [], artists: [], albums: [] };
   const effectiveLimit = Math.min(80, Math.max(40, limit || 60));
-  const dbKey = `search_v12:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
+  const dbKey = `search_v13:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
 
   // Self-healing guard: if term is a Category, verify cached #1 artist & cover match live Category card!
   const isAlignedWithLiveCategory = (data?: SearchResult): boolean => {
