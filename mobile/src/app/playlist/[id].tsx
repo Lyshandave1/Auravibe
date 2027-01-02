@@ -405,7 +405,7 @@ export default function PlaylistDetailScreen() {
 
   const cover =
     plSongs.length > 0
-      ? resolveUrl(playlist?.coverUrl || playlist?.cover_url || plSongs[0]?.coverUrl)
+      ? resolveUrl(playlist?.coverUrl || playlist?.cover_url || plSongs[0]?.coverUrl, "full")
       : "";
   const plSongIds = useMemo(() => new Set(plSongs.map((s) => String(s.id))), [plSongs]);
   const plSongKeys = useMemo(

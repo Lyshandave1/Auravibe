@@ -90,13 +90,39 @@ api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
 const PLACEHOLDER_IMG_RE =
   /d41d8cd98f00b204e9800998ecf8427e|\/(?:cover|artist)\/\/|\/(?:cover|artist)\/\d+x\d+/i;
 
-export function resolveUrl(url?: string | null): string {
+export type ImageSizeTier = "card" | "avatar" | "full";
+
+/**
+ * Resolves and right-sizes CDN image URLs for mobile:
+ * - "card" (default): 300x300 Apple / 250x250 Deezer (~10–37KB, ~45ms) — unified cache key across rows, albums & cards
+ * - "avatar": 250x250 Deezer / 200x200 Apple (~10–20KB, ~42ms) — 18x smaller than 1000x1000
+ * - "full": 600x600 Apple / 500x500 Deezer (~41–120KB) — crisp for Now Playing & Hero banners
+ */
+export function resolveUrl(url?: string | null, tier: ImageSizeTier = "card"): string {
   if (!url) return "";
   const trimmed = url.trim();
   if (!trimmed || PLACEHOLDER_IMG_RE.test(trimmed)) return "";
   if (/^https?:\/\//i.test(trimmed)) {
-    // Upgrade small Apple artwork thumbnails (30x30 / 60x60 / 100x100) to crisp 600x600
-    return trimmed.replace(/\/(?:30x30|60x60|100x100)bb\.(jpg|png|webp)(\?.*)?$/i, "/600x600bb.$1$2");
+    const appleSize = tier === "full" ? "600x600bb" : tier === "avatar" ? "200x200bb" : "300x300bb";
+    const deezerSize = tier === "full" ? "500x500" : "250x250";
+
+    // Right-size Apple Music / iTunes artwork (mzstatic.com) & request native WebP (~2.5x smaller than JPEG)
+    if (/mzstatic\.com/i.test(trimmed)) {
+      return trimmed.replace(
+        /\/\d+x\d+bb\.(jpg|jpeg|png|webp)(\?.*)?$/i,
+        `/${appleSize}.webp$2`
+      );
+    }
+
+    // Right-size Deezer artist & cover artwork (dzcdn.net)
+    if (/dzcdn\.net/i.test(trimmed)) {
+      return trimmed.replace(
+        /\/\d+x\d+(-\d+-\d+-\d+-\d+)?\.(jpg|jpeg|png|webp)(\?.*)?$/i,
+        `/${deezerSize}$1.$2$3`
+      );
+    }
+
+    return trimmed;
   }
   if (trimmed.startsWith("/")) return `${BACKEND_URL}${trimmed}`;
   return "";

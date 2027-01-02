@@ -356,7 +356,8 @@ export default function ArtistScreen() {
   }, [tracks, filterText]);
 
   const heroImg = resolveUrl(
-    data?.image || data?.imageUrl || data?.picture || tracks[0]?.coverUrl
+    data?.image || data?.imageUrl || data?.picture || tracks[0]?.coverUrl,
+    "full"
   );
 
   const currentSongId = currentSong ? String(currentSong.id) : "";

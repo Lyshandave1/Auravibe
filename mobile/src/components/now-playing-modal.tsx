@@ -574,7 +574,7 @@ export function NowPlayingModal() {
   if (!currentSong) return null;
 
   const isFav = favoriteIds.has(String(currentSong.id));
-  const cover = resolveUrl(currentSong.coverUrl);
+  const cover = resolveUrl(currentSong.coverUrl, "full");
 
   const openArtist = () => {
     setMenuOpen(false);
