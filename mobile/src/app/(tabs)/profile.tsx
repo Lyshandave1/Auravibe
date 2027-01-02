@@ -80,74 +80,102 @@ export default function ProfileScreen() {
         {/* Clean Profile Header */}
         <Text style={[styles.heading, { color: colors.fg }]}>Profile</Text>
 
-        {/* Identity Card */}
-        <View
-          style={[
-            styles.identityCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          {avatar ? (
-            <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" />
-          ) : (
-            <View style={[styles.avatar, { backgroundColor: "#f97316", alignItems: "center", justifyContent: "center" }]}>
-              <Text style={styles.avatarInitial}>
-                {(user?.name || user?.email || "A").slice(0, 1).toUpperCase()}
-              </Text>
-            </View>
-          )}
-
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text numberOfLines={1} style={[styles.name, { color: colors.fg }]}>
-                {user?.name || "Guest Listener"}
-              </Text>
-              {(user?.isPro || user?.plan === "premium") && (
-                <View style={[styles.proBadge, { backgroundColor: colors.accent }]}>
-                  <Text style={styles.proBadgeText}>PRO</Text>
+        {/* Identity Card (Signed in) OR Clean Sign-In Card (Signed out — no fake Guest account) */}
+        {user ? (
+          <>
+            <View
+              style={[
+                styles.identityCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              {avatar ? (
+                <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" }]}>
+                  <Text style={styles.avatarInitial}>
+                    {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+                  </Text>
                 </View>
               )}
-            </View>
-            <Text numberOfLines={1} style={[styles.email, { color: colors.muted }]}>
-              {user ? user.email : "Sign in to sync your playlists & favorites"}
-            </Text>
-          </View>
-        </View>
 
-        {/* 2x2 Real Stats Grid (Tappable shortcuts) */}
-        <View style={styles.statsGrid}>
-          {[
-            {
-              val: String(songsPlayed),
-              label: "Songs played",
-              onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Recently Played" } }),
-            },
-            {
-              val: String(favCount),
-              label: "Favorites",
-              onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Favorites" } }),
-            },
-            {
-              val: String(plCount),
-              label: "Playlists",
-              onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Playlists" } }),
-            },
-            {
-              val: String(followedCount),
-              label: "Following",
-              onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Artists" } }),
-            },
-          ].map((item) => (
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text numberOfLines={1} style={[styles.name, { color: colors.fg }]}>
+                    {user.name || user.email}
+                  </Text>
+                  {(user.isPro || user.plan === "premium") && (
+                    <View style={[styles.proBadge, { backgroundColor: colors.accent }]}>
+                      <Text style={styles.proBadgeText}>PRO</Text>
+                    </View>
+                  )}
+                </View>
+                <Text numberOfLines={1} style={[styles.email, { color: colors.muted }]}>
+                  {user.email}
+                </Text>
+              </View>
+            </View>
+
+            {/* 2x2 Real Stats Grid (Only shown when signed in) */}
+            <View style={styles.statsGrid}>
+              {[
+                {
+                  val: String(songsPlayed),
+                  label: "Songs played",
+                  onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Recently Played" } }),
+                },
+                {
+                  val: String(favCount),
+                  label: "Favorites",
+                  onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Favorites" } }),
+                },
+                {
+                  val: String(plCount),
+                  label: "Playlists",
+                  onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Playlists" } }),
+                },
+                {
+                  val: String(followedCount),
+                  label: "Following",
+                  onPress: () => router.push({ pathname: "/(tabs)/library", params: { tab: "Artists" } }),
+                },
+              ].map((item) => (
+                <Pressable
+                  key={item.label}
+                  onPress={item.onPress}
+                  style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                >
+                  <Text style={[styles.statVal, { color: colors.fg }]}>{item.val}</Text>
+                  <Text style={[styles.statLabel, { color: colors.muted }]}>{item.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <View
+            style={[
+              styles.signInCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.signInIconWrap, { backgroundColor: colors.surfaceAlt }]}>
+              <Ionicons name="person-outline" size={26} color={colors.muted} />
+            </View>
+            <Text style={[styles.signInTitle, { color: colors.fg }]}>Not signed in</Text>
+            <Text style={[styles.signInSub, { color: colors.muted }]}>
+              Sign in with Google to sync your playlists, favorites, and listening history.
+            </Text>
             <Pressable
-              key={item.label}
-              onPress={item.onPress}
-              style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              onPress={handleGoogleSignIn}
+              style={[styles.googleBtn, { backgroundColor: colors.accent }]}
             >
-              <Text style={[styles.statVal, { color: colors.fg }]}>{item.val}</Text>
-              <Text style={[styles.statLabel, { color: colors.muted }]}>{item.label}</Text>
+              <Ionicons name="logo-google" size={16} color="#ffffff" />
+              <Text style={styles.googleBtnText}>
+                {signingIn ? "Signing In..." : "Continue with Google"}
+              </Text>
             </Pressable>
-          ))}
-        </View>
+          </View>
+        )}
 
         {/* Account & Settings (Exact 5 items requested) */}
         <Text style={[styles.sectionLabel, { color: colors.muted }]}>ACCOUNT & SETTINGS</Text>
@@ -179,18 +207,18 @@ export default function ProfileScreen() {
             />
           </Pressable>
 
-          {/* 2. Subscription */}
+          {/* 2. Support Auravibe ($1 Donation) */}
           <Pressable
-            onPress={() => router.push("/subscription")}
+            onPress={() => router.push("/support")}
             style={[styles.menuRow, { borderBottomColor: colors.border }]}
           >
             <View style={styles.iconPlain}>
-              <Ionicons name="ribbon-outline" size={20} color={colors.fg} />
+              <Ionicons name="heart-outline" size={20} color={colors.fg} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.menuTitle, { color: colors.fg }]}>Subscription</Text>
+              <Text style={[styles.menuTitle, { color: colors.fg }]}>Support Auravibe</Text>
               <Text style={[styles.menuSub, { color: colors.muted }]}>
-                {user?.isPro || user?.plan === "premium" ? "Auravibe PRO · Active" : "Free Plan · Upgrade to PRO"}
+                Donate $1 · Keep Auravibe free & ad-free
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
@@ -199,7 +227,7 @@ export default function ProfileScreen() {
           {/* 3. Settings (Playback, Account, Privacy, Application) */}
           <Pressable
             onPress={() => router.push("/settings")}
-            style={[styles.menuRow, { borderBottomColor: colors.border }]}
+            style={[styles.menuRow, user ? { borderBottomColor: colors.border } : { borderBottomWidth: 0 }]}
           >
             <View style={styles.iconPlain}>
               <Ionicons name="settings-outline" size={20} color={colors.fg} />
@@ -213,57 +241,40 @@ export default function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
 
-          {/* 4. Switch Account (Always visible — opens native in-app Google account picker) */}
-          <Pressable
-            onPress={handleGoogleSignIn}
-            style={[styles.menuRow, { borderBottomColor: colors.border }]}
-          >
-            <View style={styles.iconPlain}>
-              <Ionicons name="swap-horizontal-outline" size={20} color={colors.fg} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.menuTitle, { color: colors.fg }]}>
-                {signingIn ? "Switching Account..." : "Switch Account"}
-              </Text>
-              <Text style={[styles.menuSub, { color: colors.muted }]}>
-                Choose a Google account
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </Pressable>
+          {/* 4 & 5. Switch Account & Sign Out (Only shown when signed in; signed-out uses top Continue with Google card) */}
+          {user && (
+            <>
+              <Pressable
+                onPress={handleGoogleSignIn}
+                style={[styles.menuRow, { borderBottomColor: colors.border }]}
+              >
+                <View style={styles.iconPlain}>
+                  <Ionicons name="swap-horizontal-outline" size={20} color={colors.fg} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.menuTitle, { color: colors.fg }]}>
+                    {signingIn ? "Switching Account..." : "Switch Account"}
+                  </Text>
+                  <Text style={[styles.menuSub, { color: colors.muted }]}>
+                    Choose a Google account
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
 
-          {/* 5. Sign Out (when signed in) or Sign In with Google (when signed out) */}
-          {user ? (
-            <Pressable
-              onPress={handleSignOut}
-              style={[styles.menuRow, { borderBottomWidth: 0 }]}
-            >
-              <View style={styles.iconPlain}>
-                <Ionicons name="log-out-outline" size={20} color={colors.danger} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.menuTitle, { color: colors.danger }]}>Sign Out</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={handleGoogleSignIn}
-              style={[styles.menuRow, { borderBottomWidth: 0 }]}
-            >
-              <View style={styles.iconPlain}>
-                <Ionicons name="logo-google" size={20} color={colors.accent} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.menuTitle, { color: colors.accent }]}>
-                  {signingIn ? "Signing In..." : "Sign In with Google"}
-                </Text>
-                <Text style={[styles.menuSub, { color: colors.muted }]}>
-                  Sync playlists, favorites & history
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </Pressable>
+              <Pressable
+                onPress={handleSignOut}
+                style={[styles.menuRow, { borderBottomWidth: 0 }]}
+              >
+                <View style={styles.iconPlain}>
+                  <Ionicons name="log-out-outline" size={20} color={colors.danger} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.menuTitle, { color: colors.danger }]}>Sign Out</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+            </>
           )}
         </View>
       </ScrollView>
@@ -305,18 +316,34 @@ const styles = StyleSheet.create({
   iconPlain: { width: 28, alignItems: "center", justifyContent: "center" },
   menuTitle: { fontSize: 14, fontWeight: "700" },
   menuSub: { fontSize: 12, marginTop: 1 },
-  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.58)", justifyContent: "flex-end" },
-  modalSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    padding: 20,
-    paddingBottom: 32,
-    gap: 12,
+  signInCard: {
+    alignItems: "center",
+    paddingVertical: 22,
+    paddingHorizontal: 18,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 20,
+    gap: 8,
   },
-  modalTitle: { fontSize: 18, fontWeight: "800" },
-  modalSub: { fontSize: 12, lineHeight: 18 },
-  tokenInput: { height: 44, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, fontSize: 13 },
-  primaryBtn: { height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  secondaryBtn: { height: 44, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  signInIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  signInTitle: { fontSize: 17, fontWeight: "800" },
+  signInSub: { fontSize: 12, textAlign: "center", lineHeight: 18, marginBottom: 6 },
+  googleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 20,
+    height: 44,
+    borderRadius: 999,
+    width: "100%",
+  },
+  googleBtnText: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
 });
