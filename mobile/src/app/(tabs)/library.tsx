@@ -19,13 +19,14 @@ import { getMemCache, readCache, writeCache } from "@/lib/cache";
 import { prefetchImages } from "@/lib/image-prefetch";
 import { useAppTheme } from "@/context/theme-context";
 import { useData } from "@/context/data-context";
+import { useOffline } from "@/context/offline-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
 import { useAuth } from "@/context/auth-context";
 import { PlayingBars } from "@/components/playing-bars";
 import { Tap as Pressable } from "@/components/tap";
 import { Song } from "@/types/api";
 
-const LIB_TABS = ["Recently Played", "Favorites", "Playlists", "Albums", "Artists"] as const;
+const LIB_TABS = ["Recently Played", "Favorites", "Downloads", "Playlists", "Albums", "Artists"] as const;
 type LibTab = (typeof LIB_TABS)[number];
 
 interface LibrarySongRowProps {
@@ -33,6 +34,8 @@ interface LibrarySongRowProps {
   index: number;
   active: boolean;
   isPlaying: boolean;
+  isDownloaded?: boolean;
+  downloadProgress?: number;
   fgColor: string;
   mutedColor: string;
   accentColor: string;
@@ -46,6 +49,8 @@ const LibrarySongRow = React.memo(function LibrarySongRow({
   song,
   active,
   isPlaying,
+  isDownloaded,
+  downloadProgress,
   fgColor,
   mutedColor,
   accentColor,
@@ -87,6 +92,16 @@ const LibrarySongRow = React.memo(function LibrarySongRow({
             {song.artist}
           </Text>
         </View>
+        {typeof downloadProgress === "number" ? (
+          <Ionicons
+            name="cloud-download-outline"
+            size={14}
+            color={mutedColor}
+            style={{ marginRight: 2, opacity: 0.7 }}
+          />
+        ) : isDownloaded ? (
+          <Ionicons name="cloud-done" size={14} color={accentColor} style={{ marginRight: 2 }} />
+        ) : null}
         <Text style={[styles.durText, { color: mutedColor }]}>
           {formatDuration(song.duration)}
         </Text>
@@ -107,7 +122,7 @@ const LibrarySongRow = React.memo(function LibrarySongRow({
 });
 
 export default function LibraryScreen() {
-  const { colors } = useAppTheme();
+  const { colors, mode } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const gridCardWidth = Math.max(120, Math.floor((screenWidth - 32 - 12) / 2));
@@ -116,6 +131,7 @@ export default function LibraryScreen() {
   const { tab: initialTabParam } = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
   const { favorites, followedArtists, playlists, history, refreshUserData, createPlaylist } = useData();
+  const { downloadedSongs, activeDownloadSongs, downloadedIds, downloadingMap } = useOffline();
   const { currentSong, isPlaying, playSong, togglePlayPause, openActionSheet } = usePlayer();
 
   const [tab, setTab] = useState<LibTab>("Recently Played");
@@ -154,7 +170,7 @@ export default function LibraryScreen() {
     const seenTitles = new Set<string>();
     const out: Song[] = [];
     const playlistSongs = playlists.flatMap((p) => p.songs || []);
-    for (const s of [...favorites, ...playlistSongs, ...historySongs]) {
+    for (const s of [...favorites, ...downloadedSongs, ...playlistSongs, ...historySongs]) {
       if (!s?.id) continue;
       const idKey = String(s.id);
       const titleKey = `${(s.title || "").toLowerCase().trim()}::${(s.artist || "").toLowerCase().trim()}`;
@@ -164,7 +180,7 @@ export default function LibraryScreen() {
       out.push(s);
     }
     return out;
-  }, [favorites, playlists, historySongs]);
+  }, [favorites, downloadedSongs, playlists, historySongs]);
 
   const albums = useMemo(() => {
     const map = new Map<string, { title: string; artist: string; coverUrl: string; songs: Song[] }>();
@@ -202,13 +218,25 @@ export default function LibraryScreen() {
   }, [followedArtists]);
 
   const displayedSongs = useMemo(() => {
-    const base = deferredTab === "Favorites" ? favorites : historySongs;
+    const combinedDownloads =
+      activeDownloadSongs.length > 0
+        ? [
+            ...activeDownloadSongs.filter((s) => !downloadedIds.has(String(s.id))),
+            ...downloadedSongs,
+          ]
+        : downloadedSongs;
+    const base =
+      deferredTab === "Downloads"
+        ? combinedDownloads
+        : deferredTab === "Favorites"
+          ? favorites
+          : historySongs;
     const q = filterText.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
       (s) => s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)
     );
-  }, [deferredTab, favorites, historySongs, filterText]);
+  }, [deferredTab, activeDownloadSongs, downloadedIds, downloadedSongs, favorites, historySongs, filterText]);
 
   const displayedSongsRef = useRef<Song[]>(displayedSongs);
   displayedSongsRef.current = displayedSongs;
@@ -361,50 +389,51 @@ export default function LibraryScreen() {
           </View>
         </View>
 
-        {/* Scrollable Tabs */}
+        {/* Scrollable Monochrome Pill Tabs */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           overScrollMode="never"
           keyboardShouldPersistTaps="handled"
           style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 18, paddingTop: 10, paddingBottom: 6, alignItems: "center" }}
+          contentContainerStyle={{ gap: 8, paddingTop: 10, paddingBottom: 8, alignItems: "center" }}
         >
           {LIB_TABS.map((t) => {
             const active = tab === t;
             return (
               <Pressable
                 key={t}
-                hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-                activeOpacity={0.55}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                activeOpacity={0.6}
                 onPress={() => {
                   if (t === tab) return;
                   setTab(t);
                   if (filterText) setFilterText("");
                 }}
-                style={styles.tabUnderlineItem}
+                style={[
+                  styles.monoPill,
+                  {
+                    backgroundColor: active ? colors.fg : colors.surface,
+                    borderColor: active ? colors.fg : colors.border,
+                  },
+                ]}
               >
                 <Text
                   style={{
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: active ? "800" : "600",
-                    color: active ? colors.fg : colors.muted,
+                    color: active ? (mode === "dark" ? "#080808" : "#ffffff") : colors.fg,
+                    opacity: active ? 1 : 0.78,
                   }}
                 >
                   {t}
                 </Text>
-                <View
-                  style={[
-                    styles.tabCapsule,
-                    { backgroundColor: active ? colors.accent : "transparent" },
-                  ]}
-                />
               </Pressable>
             );
           })}
         </ScrollView>
 
-        {!user ? (
+        {!user && deferredTab !== "Downloads" ? (
           <View style={styles.emptyBox}>
             <Ionicons name="musical-notes-outline" size={40} color={colors.muted} />
             <Text style={[styles.emptyTitle, { color: colors.fg }]}>Sign in to view your Library</Text>
@@ -641,14 +670,17 @@ export default function LibraryScreen() {
             {displayedSongs.length > 0 ? (
               <View style={{ gap: 2 }}>
                 {displayedSongs.map((song, idx) => {
-                  const active = Boolean(currentSongId && String(song.id) === currentSongId);
+                  const sid = String(song.id);
+                  const active = Boolean(currentSongId && sid === currentSongId);
                   return (
                     <LibrarySongRow
-                      key={String(song.id)}
+                      key={sid}
                       song={song}
                       index={idx}
                       active={active}
                       isPlaying={active && isPlaying}
+                      isDownloaded={downloadedIds.has(sid)}
+                      downloadProgress={downloadingMap[sid]}
                       fgColor={colors.fg}
                       mutedColor={colors.muted}
                       accentColor={colors.accent}
@@ -659,6 +691,16 @@ export default function LibraryScreen() {
                     />
                   );
                 })}
+              </View>
+            ) : deferredTab === "Downloads" ? (
+              <View style={styles.emptySongsBox}>
+                <Ionicons name="cloud-download-outline" size={38} color={colors.muted} />
+                <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "700", textAlign: "center" }}>
+                  No downloads yet
+                </Text>
+                <Text style={{ color: colors.muted, fontSize: 12.5, textAlign: "center", paddingHorizontal: 24 }}>
+                  Download songs or playlists from the ⋯ menu to listen offline anytime.
+                </Text>
               </View>
             ) : (
               <View style={styles.emptySongsBox}>
@@ -719,15 +761,13 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
   heading: { fontSize: 28, fontWeight: "800", letterSpacing: -0.5 },
   sub: { fontSize: 12.5, marginTop: 2, fontVariant: ["tabular-nums"] },
-  tabUnderlineItem: {
-    alignItems: "center",
-    gap: 5,
-    paddingVertical: 6,
-  },
-  tabCapsule: {
-    width: 18,
-    height: 3,
+  monoPill: {
+    height: 34,
+    paddingHorizontal: 14,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
   },
   filterInput: {
     height: 42,
@@ -739,13 +779,14 @@ const styles = StyleSheet.create({
   },
   actionRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 },
   compactPill: {
-    height: 36,
+    flex: 1,
+    height: 42,
     paddingHorizontal: 18,
-    borderRadius: 999,
+    borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    gap: 7,
   },
   actionBtn: {
     flex: 1,

@@ -215,39 +215,37 @@ const QuickPickCard = React.memo(function QuickPickCard({
 }: QuickPickCardProps) {
   const cover = resolveUrl(song.coverUrl);
   return (
-    <Pressable
-      onPress={() => onPress(song)}
-      onLongPress={() => onLongPress(song)}
-      style={[
-        styles.jumpCard,
-        {
-          width: "100%",
-          backgroundColor: surfaceColor,
-          borderColor: active ? "rgba(132, 103, 242, 0.78)" : borderColor,
-          borderWidth: StyleSheet.hairlineWidth,
-        },
-      ]}
-    >
-      {cover ? (
-        <Image
-          source={{ uri: cover }}
-          style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={0}
-        />
-      ) : (
-        <View style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]} />
-      )}
-      <View style={styles.jumpMeta}>
-        <Text numberOfLines={1} style={[styles.jumpTitle, { color: fgColor }]}>
-          {song.title}
-        </Text>
-        <Text numberOfLines={1} style={[styles.jumpArtist, { color: mutedColor }]}>
-          {song.artist}
-        </Text>
-      </View>
-    </Pressable>
+    <View style={{ width: "100%" }}>
+      <Pressable
+        onPress={() => onPress(song)}
+        onLongPress={() => onLongPress(song)}
+        style={styles.jumpCard}
+      >
+        {cover ? (
+          <Image
+            source={{ uri: cover }}
+            style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
+        ) : (
+          <View style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]} />
+        )}
+        <View style={styles.jumpMeta}>
+          <Text
+            numberOfLines={1}
+            style={[styles.jumpTitle, { color: active ? accentColor : fgColor }]}
+          >
+            {song.title}
+          </Text>
+          <Text numberOfLines={1} style={[styles.jumpArtist, { color: mutedColor }]}>
+            {song.artist}
+          </Text>
+        </View>
+      </Pressable>
+      <View style={[styles.jumpDivider, { backgroundColor: borderColor }]} />
+    </View>
   );
 });
 
@@ -871,19 +869,21 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   jumpCard: {
-    width: "48.6%",
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: "hidden",
-    paddingRight: 8,
-    gap: 8,
+    paddingVertical: 5,
+    paddingRight: 4,
+    gap: 10,
   },
-  jumpImg: { width: 46, height: 46 },
-  jumpMeta: { flex: 1, minWidth: 0, paddingVertical: 4 },
-  jumpTitle: { fontSize: 12, fontWeight: "700" },
-  jumpArtist: { fontSize: 11, marginTop: 1 },
+  jumpImg: { width: 46, height: 46, borderRadius: 9 },
+  jumpDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 56,
+  },
+  jumpMeta: { flex: 1, minWidth: 0, paddingVertical: 2 },
+  jumpTitle: { fontSize: 13, fontWeight: "700" },
+  jumpArtist: { fontSize: 11.5, marginTop: 1.5 },
   heroCard: {
     borderRadius: 18,
     overflow: "hidden",
