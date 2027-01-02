@@ -7,7 +7,10 @@
 [![Drizzle%20ORM](https://img.shields.io/badge/Drizzle_ORM-0.38-C5F74F?style=flat&logo=drizzle)](https://orm.drizzle.team/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql)](https://www.postgresql.org/)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?style=flat&logo=tailwind-css)](https://tailwindcss.com/)
+[![Android APK](https://img.shields.io/github/v/release/Lyshandave1/Auravibe?label=Android%20APK&logo=android&color=8467F2)](https://github.com/Lyshandave1/Auravibe/releases/latest/download/auravibe-mobile.apk)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+> 📱 **Download Auravibe for Android (Latest APK):** [Download `auravibe-mobile.apk`](https://github.com/Lyshandave1/Auravibe/releases/latest/download/auravibe-mobile.apk) · [View All Releases](https://github.com/Lyshandave1/Auravibe/releases) · 🌐 **Web App:** [auravibe-app.vercel.app](https://auravibe-app.vercel.app)
 
 **Auravibe** is a modern full-stack music streaming web platform engineered with **React 19**, **Node.js**, **Express**, **Drizzle ORM**, and **PostgreSQL 16**. Designed with studio-grade audio streaming, dynamic feed curation, live synchronized karaoke lyrics, custom audio uploads, Pro subscriptions, comprehensive legal & data privacy compliance, and a responsive mobile-first UI.
 
