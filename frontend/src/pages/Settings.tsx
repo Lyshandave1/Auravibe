@@ -24,13 +24,10 @@ import {
   MessageSquare,
   Info,
   ArrowLeft,
-  Crown,
-  Sparkles,
+  Heart,
   ExternalLink,
   Check,
 } from "lucide-react";
-import { toast } from "sonner";
-import { api } from "@/lib/api";
 
 import { UserSettings } from "@/types";
 
@@ -71,133 +68,12 @@ export default function Settings() {
   };
   const { theme, setTheme } = useTheme();
   const { settings, updateSettings } = useData();
-  const { user, logout, checkAuth } = useAuth();
-  const { openFeedback, openHelp, openAbout, promptSignIn } = useUI();
+  const { user, logout } = useAuth();
+  const { openFeedback, openHelp, openAbout } = useUI();
   const { language, setLanguage, languages, t } = useLanguage();
-  const handledPaymentRef = React.useRef<string | null>(null);
 
-  const formatPeriodEndDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return "Nov 23";
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    } catch {
-      return "Nov 23";
-    }
-  };
-
-  const formatPeriodEndFull = (dateStr: string | null | undefined) => {
-    if (!dateStr) return "November 23, 2026";
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-    } catch {
-      return "November 23, 2026";
-    }
-  };
-
-  const [portalUrl, setPortalUrl] = React.useState<string | null>(null);
-  const settingsUserId = user?.userId || user?.user_id || user?.id || "";
-  const subCacheKey = settingsUserId ? `av_u_${settingsUserId}_sub` : null;
-
-  const [subDetails, setSubDetails] = React.useState<{
-    plan: string;
-    isPro: boolean;
-    status: string;
-    currentPeriodEnd: string | null;
-    cancelAtPeriodEnd: boolean;
-  } | null>(() => {
-    if (!subCacheKey) return null;
-    try {
-      const cached = localStorage.getItem(subCacheKey) || localStorage.getItem("av_sub_cache");
-      return cached ? JSON.parse(cached) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  React.useEffect(() => {
-    if (!subCacheKey) {
-      setSubDetails(null);
-    } else {
-      try {
-        const cached = localStorage.getItem(subCacheKey);
-        if (cached) setSubDetails(JSON.parse(cached));
-      } catch {}
-    }
-  }, [subCacheKey]);
-
-  const fetchSubDetails = React.useCallback(async () => {
-    try {
-      const res = await api.get("/subscription/status");
-      setSubDetails(res.data);
-      if (subCacheKey) {
-        try {
-          localStorage.setItem(subCacheKey, JSON.stringify(res.data));
-        } catch {}
-      }
-    } catch (err) {
-      console.error("Error fetching sub details:", err);
-    }
-  }, [subCacheKey]);
-
-  React.useEffect(() => {
-    const payment = params.get("payment");
-    const sessionId = params.get("stripe_session_id") || params.get("session_id");
-
-    if (payment === "success") {
-      const paymentKey = `success_${sessionId || "general"}`;
-      if (handledPaymentRef.current === paymentKey) return;
-      handledPaymentRef.current = paymentKey;
-
-      const runSync = async () => {
-        try {
-          await api.post("/subscription/sync", {
-            sessionId: sessionId || undefined,
-            stripe_session_id: sessionId || undefined,
-          });
-          await checkAuth();
-          await fetchSubDetails();
-        } catch (err) {
-          console.error("Payment sync error:", err);
-          await checkAuth();
-        } finally {
-          navigate("/settings?tab=subscription", { replace: true });
-        }
-      };
-      runSync();
-    } else if (payment === "cancelled") {
-      navigate("/settings?tab=subscription", { replace: true });
-    }
-  }, [params, checkAuth, navigate, fetchSubDetails]);
-
-  // Pre-fetch Stripe portal session & live subscription details so status reflects cancellations
-  React.useEffect(() => {
-    if (user?.isPro || user?.plan === "premium") {
-      fetchSubDetails();
-      api
-        .post<{ url: string }>("/subscription/portal")
-        .then((res) => {
-          if (res.data?.url) setPortalUrl(res.data.url);
-        })
-        .catch(() => {});
-    }
-  }, [user, fetchSubDetails]);
-
-  const handleOpenPortal = async () => {
-    if (portalUrl) {
-      window.location.href = portalUrl;
-      return;
-    }
-    try {
-      const res = await api.post<{ url: string }>("/subscription/portal");
-      if (res.data?.url) {
-        window.location.href = res.data.url;
-      }
-    } catch (err: any) {
-      console.error("Portal error:", err);
-      toast.error(err.response?.data?.detail || "Billing portal unavailable");
-    }
+  const handleDonate = () => {
+    window.open("https://ko-fi.com/lyshandave", "_blank", "noopener,noreferrer");
   };
 
   const s: UserSettings = (settings as UserSettings) || {};
@@ -245,7 +121,7 @@ export default function Settings() {
           {[
             { id: "appearance", label: t("settings_appearance", "Appearance") },
             { id: "playback", label: t("settings_playback", "Playback") },
-            { id: "subscription", label: "Subscription" },
+            { id: "support", label: "Support" },
             { id: "account", label: t("settings_account", "Account") },
             { id: "privacy", label: t("settings_privacy", "Privacy") },
             { id: "application", label: t("settings_application", "Application") },
@@ -352,178 +228,60 @@ export default function Settings() {
           </Row>
         </TabsContent>
 
-        <TabsContent value="subscription" data-testid="settings-subscription" className="space-y-6">
-          {!user ? (
-            <div className="p-8 text-center rounded-2xl border border-border/60 bg-card/60">
-              <Crown className="w-10 h-10 text-primary mx-auto mb-3" />
-              <h3 className="font-display text-lg font-bold">Sign in to view subscription</h3>
-              <p className="text-xs text-muted-foreground mt-1 mb-4">
-                Sign in with Google to upgrade to AuraVibe PRO and manage billing.
-              </p>
-              <Button onClick={promptSignIn} className="rounded-full px-6">
-                Sign In
-              </Button>
-            </div>
-          ) : user.isPro || user.plan === "premium" ? (
-            <div className="max-w-2xl">
-              <div className="p-5 sm:p-7 rounded-3xl bg-card border border-border/80 relative overflow-hidden shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 sm:gap-5">
-                  <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
-                    <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-                      <Crown className="w-5 h-5 sm:w-6 sm:h-6 fill-primary/20 text-primary" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                        <h3 className="font-display text-lg sm:text-xl font-bold text-foreground whitespace-nowrap">
-                          Auravibe PRO
-                        </h3>
-                        {subDetails?.cancelAtPeriodEnd ? (
-                          <span className="text-[11px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2.5 py-0.5 rounded-full border border-primary/25 whitespace-nowrap shrink-0">
-                            Cancels {formatPeriodEndDate(subDetails.currentPeriodEnd)}
-                          </span>
-                        ) : subDetails ? (
-                          <span className="text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/25 whitespace-nowrap shrink-0">
-                            Active
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="flex items-baseline gap-1 mt-1 mb-1.5">
-                        <span className="text-2xl font-extrabold text-foreground tabular-nums">₱65</span>
-                        <span className="text-xs text-muted-foreground">/ month</span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {subDetails?.cancelAtPeriodEnd
-                          ? `Scheduled to cancel on ${formatPeriodEndFull(subDetails.currentPeriodEnd)} • Full PRO access until then`
-                          : "Billed monthly via Stripe • Full access to all premium features"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0 self-start sm:self-auto">
-                    {portalUrl ? (
-                      <a
-                        href={portalUrl}
-                        className="rounded-full gap-2 border border-border hover:bg-accent cursor-pointer text-xs font-semibold px-4 py-2 inline-flex items-center text-foreground transition-colors"
-                      >
-                        <ExternalLink size={13} /> Manage Subscription
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleOpenPortal}
-                        className="rounded-full gap-2 border border-border hover:bg-accent cursor-pointer text-xs font-semibold px-4 py-2 inline-flex items-center text-foreground transition-colors"
-                      >
-                        <ExternalLink size={13} /> Manage Subscription
-                      </button>
-                    )}
-                  </div>
+        <TabsContent value="support" data-testid="settings-support" className="space-y-6">
+          <div className="max-w-lg">
+            <div className="p-5 sm:p-6 rounded-3xl bg-card border border-primary/40 shadow-sm space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+                  <Heart className="w-5 h-5 fill-primary text-primary" />
                 </div>
-
-                <div className="mt-6 pt-5 border-t border-border/60">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-                    Your Unlocked Benefits
+                <div>
+                  <h3 className="font-display text-lg font-bold text-foreground">
+                    Support Auravibe
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    One-time $1 donation · No subscription · Never auto-renews
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> Ultra HD & Lossless 320kbps Audio
-                    </div>
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> Unlimited Custom Song Uploads
-                    </div>
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> 100% Ad-Free uninterrupted playback
-                    </div>
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> Exclusive VIP PRO Badge on profile
-                    </div>
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> Synchronized Karaoke Lyrics
-                    </div>
-                    <div className="flex items-center gap-2 text-foreground/90 font-medium">
-                      <Check size={14} className="text-primary shrink-0" /> Cross-device instant cloud sync
-                    </div>
-                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {/* Free Plan Card */}
-                <div className="p-7 rounded-3xl bg-card border border-border/70 flex flex-col justify-between space-y-6">
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="font-display font-bold text-lg text-foreground">Free</span>
-                      <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full">
-                        CURRENT PLAN
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-semibold text-foreground mb-1">Standard Listening</h4>
-                    <p className="text-xs text-muted-foreground leading-relaxed mb-4">
-                      Basic audio streaming with cloud upload capacity limits.
-                    </p>
-                    <div className="flex items-baseline gap-1 mb-5">
-                      <span className="text-3xl font-extrabold text-foreground tabular-nums">₱0</span>
-                      <span className="text-xs text-muted-foreground">/ month</span>
-                    </div>
-                    <div className="space-y-2.5 text-xs text-foreground/80 pt-3 border-t border-border/50">
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Standard audio quality
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Max 3 custom audio uploads
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Standard player controls
-                      </div>
-                    </div>
-                  </div>
-                </div>
 
-                {/* PRO Plan Card (ChatGPT Plus Style) */}
-                <div className="p-7 rounded-3xl bg-card border border-border/70 flex flex-col justify-between space-y-6 relative">
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="font-display font-bold text-lg text-foreground">PRO</span>
-                      <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                        RECOMMENDED
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-semibold text-foreground mb-1">Your Sound, Upgraded</h4>
-                    <p className="text-xs text-muted-foreground leading-relaxed mb-4">
-                      Studio-grade lossless audio, unlimited uploads, and no ads.
-                    </p>
-                    <div className="flex items-baseline gap-1 mb-5">
-                      <span className="text-3xl font-extrabold text-foreground tabular-nums">₱65</span>
-                      <span className="text-xs text-muted-foreground">/ month</span>
-                    </div>
-                    <Button
-                      onClick={() => navigate(user ? "/upgrade" : "/login?from=/upgrade")}
-                      className="group w-full py-5 rounded-full bg-primary text-primary-foreground font-semibold text-xs shadow-none cursor-pointer mb-5 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
-                    >
-                      <Sparkles size={14} className="fill-current mr-1.5 transition-transform duration-300 group-hover:rotate-12" /> Upgrade to PRO
-                    </Button>
-                    <div className="space-y-2.5 text-xs text-foreground/90 pt-3 border-t border-border/50">
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Ultra HD & Lossless 320kbps Audio
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Unlimited Custom Song Uploads
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> 100% Ad-Free uninterrupted playback
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Exclusive VIP PRO Badge on profile
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check size={14} className="text-muted-foreground shrink-0" /> Synchronized Karaoke Lyrics
-                      </div>
-                    </div>
-                  </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-foreground tabular-nums">$1</span>
+                <span className="text-xs font-semibold text-muted-foreground">USD · one-time</span>
+              </div>
+
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Auravibe is completely free to use. If you enjoy the app, a $1 contribution goes directly toward keeping our streaming servers fast, free, and ad-free.
+              </p>
+
+              <div className="space-y-2 text-xs text-foreground/90 pt-3.5 border-t border-border/60">
+                <div className="flex items-center gap-2">
+                  <Check size={14} className="text-primary shrink-0" /> Keeps Auravibe 100% free & ad-free for everyone
+                </div>
+                <div className="flex items-center gap-2">
+                  <Check size={14} className="text-primary shrink-0" /> Covers high-speed 320kbps audio streaming servers
+                </div>
+                <div className="flex items-center gap-2">
+                  <Check size={14} className="text-primary shrink-0" /> Funds continuous mobile & desktop updates
+                </div>
+                <div className="flex items-center gap-2">
+                  <Check size={14} className="text-primary shrink-0" /> One-time $1 contribution — zero recurring charges
                 </div>
               </div>
-            </>
-          )}
+
+              <Button
+                onClick={handleDonate}
+                className="w-full py-5 rounded-full bg-primary text-primary-foreground font-semibold text-sm shadow-none cursor-pointer gap-2 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
+              >
+                <Heart size={16} className="fill-current" />
+                <span>Donate $1</span>
+              </Button>
+
+              <p className="text-[11px] text-center text-muted-foreground">
+                Powered by Ko-fi · PayPal, Visa, Mastercard, Maya & GCash Card supported
+              </p>
+            </div>
+          </div>
         </TabsContent>
 
         <TabsContent value="privacy" data-testid="settings-privacy">
