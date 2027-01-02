@@ -249,7 +249,7 @@ export default function MixDetailScreen() {
                 />
               ) : null}
               <LinearGradient
-                colors={["rgba(0,0,0,0.36)", "rgba(0,0,0,0.48)", "rgba(11,12,16,0.88)"]}
+                colors={["rgba(0,0,0,0.36)", "rgba(0,0,0,0.48)", "rgba(8,8,8,0.90)"]}
                 style={StyleSheet.absoluteFill}
               />
 
@@ -271,7 +271,7 @@ export default function MixDetailScreen() {
                 {cover ? (
                   <Image source={{ uri: cover }} style={styles.heroCover} contentFit="cover" />
                 ) : (
-                  <View style={[styles.heroCover, { backgroundColor: "#1f2937" }]} />
+                  <View style={[styles.heroCover, { backgroundColor: "#161616" }]} />
                 )}
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text numberOfLines={2} style={styles.mixTitle}>
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   heroCard: {
-    backgroundColor: "#14161e",
+    backgroundColor: "#111111",
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
     elevation: 6,
