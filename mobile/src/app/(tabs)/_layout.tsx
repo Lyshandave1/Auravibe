@@ -77,7 +77,7 @@ function AppleFloatingTabBar({ state, navigation }: any) {
         pointerEvents="none"
         colors={
           mode === "dark"
-            ? ["rgba(11,12,16,0)", "rgba(11,12,16,0.82)", "rgba(11,12,16,0.98)"]
+            ? ["rgba(8,8,8,0)", "rgba(8,8,8,0.84)", "rgba(8,8,8,0.98)"]
             : ["rgba(231,234,239,0)", "rgba(231,234,239,0.84)", "rgba(231,234,239,0.98)"]
         }
         style={[styles.scrim, { height: 150 + insets.bottom }]}
@@ -96,9 +96,9 @@ function AppleFloatingTabBar({ state, navigation }: any) {
             styles.pillBar,
             {
               backgroundColor:
-                mode === "dark" ? "rgba(22, 24, 32, 0.96)" : "rgba(246, 247, 250, 0.97)",
+                mode === "dark" ? "rgba(14, 14, 14, 0.96)" : "rgba(246, 247, 250, 0.97)",
               borderColor:
-                mode === "dark" ? "rgba(255, 255, 255, 0.14)" : "rgba(15, 23, 42, 0.12)",
+                mode === "dark" ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.12)",
             },
           ]}
         >
