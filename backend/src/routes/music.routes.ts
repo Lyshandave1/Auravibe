@@ -749,9 +749,13 @@ router.get("/music/navidrome/:cover_id/cover", (_req, res) => {
   return res.status(501).json({ detail: "Navidrome instance not configured" });
 });
 
-// 13. Geo Location via Client IP / Edge Header / Timezone
+// 13. Geo Location via Client IP / Edge Header (ignore X-Client-Timezone so UTC+8 Windows PCs in PH don't report Singapore)
 router.get("/geo/location", async (req, res) => {
-  const geo = await resolveRequestRegion(req);
+  const ipOnlyReq = {
+    ...req,
+    headers: { ...req.headers, "x-client-timezone": "" },
+  };
+  const geo = await resolveRequestRegion(ipOnlyReq);
   return res.json({
     country: geo.countryName,
     country_code: geo.countryCode,
