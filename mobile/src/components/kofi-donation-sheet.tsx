@@ -3,11 +3,10 @@ import {
   ActivityIndicator,
   Modal,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { WebView } from "react-native-webview";
-import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/context/theme-context";
 import { Tap as Pressable } from "@/components/tap";
@@ -15,119 +14,18 @@ import { Tap as Pressable } from "@/components/tap";
 const KOFI_EMBED_URL =
   "https://ko-fi.com/lyshandave/?hidefeed=true&widget=true&embed=true";
 
-const KOFI_DARK_CSS = `
-  :root { color-scheme: dark !important; }
-  html, body {
-    background-color: #111111 !important;
-    color: #ffffff !important;
-  }
-  body > *, main, section, article, header, footer,
-  .panel, .panel-body, .card, .card-body,
-  .kfds-c-card, .kfds-c-panel, .kfds-c-form-card,
-  .donation-box, .checkout-box, .payment-panel,
-  .modal-content, .well, .box,
-  [class*="bg-white"], [class*="bg-light"], [class*="surface"] {
-    background-color: #111111 !important;
-    color: #ffffff !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
-    box-shadow: none !important;
-  }
-  h1, h2, h3, h4, h5, h6, p, label, span, div, li, small {
-    color: #ffffff !important;
-  }
-  .text-muted, .muted, [class*="text-secondary"], [class*="subtext"],
-  .powered-by, footer, footer * {
-    color: #a1a1aa !important;
-  }
-  /* Segmented One-time / Monthly switcher */
-  .nav-pills, .nav-tabs, .btn-group, .segmented-control,
-  [role="tablist"], [class*="toggle-group"], [class*="tab-container"],
-  [class*="switch-container"], [class*="pill-container"] {
-    background-color: #1a1a1a !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
-  }
-  .nav-pills .active, .nav-pills .active > a,
-  .nav-tabs .active, [role="tab"][aria-selected="true"],
-  [aria-pressed="true"], button.active, a.active {
-    background-color: #262626 !important;
-    color: #ffffff !important;
-    border-color: rgba(255, 255, 255, 0.12) !important;
-    box-shadow: none !important;
-  }
-  /* Inputs, currency box, textarea */
-  input[type="text"], input[type="number"], input[type="email"],
-  input[type="tel"], input[type="search"], textarea, select,
-  .form-control, .input-group, .input-group-addon, .input-group-text,
-  [class*="input-wrapper"], [class*="amount-input"] {
-    background-color: #1a1a1a !important;
-    color: #ffffff !important;
-    border-color: rgba(255, 255, 255, 0.10) !important;
-    caret-color: #f43f5e !important;
-  }
-  input::placeholder, textarea::placeholder {
-    color: #8b8b95 !important;
-    opacity: 1 !important;
-  }
-  input[type="checkbox"], input[type="radio"] {
-    accent-color: #f43f5e !important;
-    background-color: #1a1a1a !important;
-    border-color: rgba(255, 255, 255, 0.25) !important;
-  }
-  /* Primary Tip / Donate button */
-  button[type="submit"], input[type="submit"],
-  .btn-primary, .kofi-button, .kfds-c-btn-primary,
-  [class*="submit-btn"], [class*="donate-btn"], [class*="tip-btn"] {
-    background-color: #f43f5e !important;
-    background-image: none !important;
-    border-color: #f43f5e !important;
-    color: #ffffff !important;
-  }
-  button[type="submit"] *, .btn-primary *, .kfds-c-btn-primary * {
-    color: #ffffff !important;
-    background-color: transparent !important;
-  }
-  hr {
-    border-color: rgba(255, 255, 255, 0.10) !important;
-  }
-  img, svg {
-    background-color: transparent !important;
-  }
+// Only ensures the page canvas behind Ko-fi's card is solid opaque white (prevents Android WebView bleed-through)
+const SOLID_BG_SCRIPT = `
+  (function() {
+    try {
+      var h = (window.location && window.location.hostname || '').toLowerCase();
+      if (h.indexOf('ko-fi.com') === -1) return;
+      if (document.documentElement) document.documentElement.style.backgroundColor = '#ffffff';
+      if (document.body) document.body.style.backgroundColor = '#ffffff';
+    } catch (e) {}
+  })();
+  true;
 `;
-
-function buildDarkModeScript(css: string): string {
-  const escaped = JSON.stringify(css);
-  return `
-    (function() {
-      try {
-        var host = (window.location && window.location.hostname || '').toLowerCase();
-        if (host.indexOf('ko-fi.com') === -1) return;
-        function applyDark() {
-          var existing = document.getElementById('av-kofi-dark');
-          if (!existing) {
-            var style = document.createElement('style');
-            style.id = 'av-kofi-dark';
-            style.type = 'text/css';
-            style.appendChild(document.createTextNode(${escaped}));
-            (document.head || document.documentElement).appendChild(style);
-          }
-          if (document.documentElement) {
-            document.documentElement.style.backgroundColor = '#111111';
-          }
-          if (document.body) {
-            document.body.style.backgroundColor = '#111111';
-          }
-        }
-        applyDark();
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', applyDark);
-        }
-      } catch (e) {}
-    })();
-    true;
-  `;
-}
-
-const DARK_MODE_INJECT_SCRIPT = buildDarkModeScript(KOFI_DARK_CSS);
 
 interface KofiDonationSheetProps {
   visible: boolean;
@@ -135,10 +33,12 @@ interface KofiDonationSheetProps {
 }
 
 export function KofiDonationSheet({ visible, onClose }: KofiDonationSheetProps) {
-  const { colors, mode } = useAppTheme();
+  const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const [webLoading, setWebLoading] = useState(true);
-  const isDark = mode === "dark";
+
+  const sheetHeight = Math.min(Math.round(screenH * 0.7), 565) + Math.max(insets.bottom, 8);
 
   useEffect(() => {
     if (visible) {
@@ -160,48 +60,30 @@ export function KofiDonationSheet({ visible, onClose }: KofiDonationSheetProps) 
           style={[
             styles.sheetContainer,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
+              height: sheetHeight,
               paddingBottom: Math.max(insets.bottom, 8),
             },
           ]}
         >
-          <View style={styles.sheetHandleWrap}>
-            <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-          </View>
-          <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Ionicons name="heart" size={16} color={colors.accent} />
-              <Text style={[styles.sheetTitle, { color: colors.fg }]}>
-                Support Auravibe · $1
-              </Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={12} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={colors.fg} />
-            </Pressable>
-          </View>
-          <View style={[styles.webWrap, { backgroundColor: colors.surface }]}>
+          <View style={styles.webWrap}>
             {visible && (
               <WebView
-                key={mode}
                 source={{ uri: KOFI_EMBED_URL }}
-                style={{ flex: 1, backgroundColor: colors.surface }}
-                containerStyle={{ backgroundColor: colors.surface }}
+                style={styles.webView}
+                containerStyle={styles.webView}
                 javaScriptEnabled
                 domStorageEnabled
                 thirdPartyCookiesEnabled
                 sharedCookiesEnabled
                 setSupportMultipleWindows={false}
-                injectedJavaScriptBeforeContentLoaded={
-                  isDark ? DARK_MODE_INJECT_SCRIPT : undefined
-                }
-                injectedJavaScript={isDark ? DARK_MODE_INJECT_SCRIPT : undefined}
+                injectedJavaScriptBeforeContentLoaded={SOLID_BG_SCRIPT}
+                injectedJavaScript={SOLID_BG_SCRIPT}
                 onLoadStart={() => setWebLoading(true)}
                 onLoadEnd={() => setWebLoading(false)}
               />
             )}
             {webLoading && (
-              <View style={[styles.webLoader, { backgroundColor: colors.surface }]}>
+              <View style={styles.webLoader}>
                 <ActivityIndicator size="small" color={colors.accent} />
               </View>
             )}
@@ -215,42 +97,25 @@ export function KofiDonationSheet({ visible, onClose }: KofiDonationSheetProps) 
 const styles = StyleSheet.create({
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.58)",
+    backgroundColor: "rgba(0,0,0,0.62)",
     justifyContent: "flex-end",
   },
   backdropDismiss: { flex: 1 },
   sheetContainer: {
-    height: "82%",
+    backgroundColor: "#ffffff",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    borderTopWidth: 1,
     overflow: "hidden",
   },
-  sheetHandleWrap: { alignItems: "center", paddingTop: 10, paddingBottom: 4 },
-  sheetHandle: { width: 40, height: 4, borderRadius: 2 },
-  sheetHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-  },
-  sheetTitle: { fontSize: 15, fontWeight: "800" },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  webWrap: { flex: 1, position: "relative" },
+  webWrap: { flex: 1, position: "relative", backgroundColor: "#ffffff" },
+  webView: { flex: 1, backgroundColor: "#ffffff", opacity: 1 },
   webLoader: {
     position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
+    backgroundColor: "#ffffff",
     alignItems: "center",
     justifyContent: "center",
   },
