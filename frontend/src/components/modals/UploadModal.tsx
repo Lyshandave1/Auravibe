@@ -4,16 +4,13 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useUI } from "@/context/UIContext";
 import { useData } from "@/context/DataContext";
-import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
-import { UploadCloud, Music, Image as ImageIcon, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { UploadCloud, Music, Image as ImageIcon, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 export function UploadModal() {
-  const { uploadOpen, setUploadOpen, openPremium } = useUI();
-  const { uploads, addUpload } = useData();
-  const { user } = useAuth();
-  const isPro = !!user?.isPro || user?.plan === "premium";
+  const { uploadOpen, setUploadOpen } = useUI();
+  const { addUpload } = useData();
   const [audio, setAudio] = useState<File | null>(null);
   const [cover, setCover] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState("");
@@ -118,11 +115,6 @@ export function UploadModal() {
       return;
     }
 
-    if (!isPro && uploads.length >= 3) {
-      toast.error("Upload limit reached (3/3 tracks). Delete an existing upload to add a new track.");
-      return;
-    }
-
     setStatus("uploading");
     const fd = new FormData();
     fd.append("audio", audio);
@@ -161,11 +153,6 @@ export function UploadModal() {
         <DialogHeader>
           <div className="flex items-center justify-between pr-6">
             <DialogTitle className="font-display text-xl">Upload Music</DialogTitle>
-            {isPro && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/25">
-                <Sparkles size={11} className="text-primary" /> PRO UNLIMITED
-              </span>
-            )}
           </div>
         </DialogHeader>
 
@@ -177,26 +164,6 @@ export function UploadModal() {
           </div>
         ) : (
           <div className="space-y-4 py-1">
-            {!isPro && (
-              <div className="flex items-center justify-between p-3 rounded-xl bg-gradient-to-r from-amber-500/10 to-yellow-500/10 border border-amber-500/20 text-xs text-amber-200/90">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={15} className="text-amber-400 shrink-0" />
-                  <span>
-                    Free Plan: <strong>{uploads.length}/3</strong> custom uploads used
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    close();
-                    openPremium();
-                  }}
-                  className="px-2.5 py-1 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-black rounded-lg transition-colors cursor-pointer"
-                >
-                  Upgrade
-                </button>
-              </div>
-            )}
             <input
               ref={audioInput}
               type="file"
