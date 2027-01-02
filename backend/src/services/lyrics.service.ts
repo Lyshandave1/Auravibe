@@ -17,7 +17,8 @@ function parseTimeTag(minStr: string, secStr: string, fracStr?: string, offsetSe
         ? parseInt(fracStr, 10) * 10
         : parseInt(fracStr, 10)
     : 0;
-  return Math.max(0, min * 60 + sec + frac / 1000 + offsetSec);
+  // Per official LRC spec, positive [offset:+ms] shifts timestamps EARLIER (subtract offsetSec)
+  return Math.max(0, min * 60 + sec + frac / 1000 - offsetSec);
 }
 
 const CYRILLIC_HOMOGLYPH_MAP: Record<string, string> = {
