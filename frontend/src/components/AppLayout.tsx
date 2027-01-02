@@ -11,7 +11,7 @@ import { HelpModal } from "@/components/modals/HelpModal";
 import { AboutModal } from "@/components/modals/AboutModal";
 import { RenamePlaylistModal } from "@/components/modals/RenamePlaylistModal";
 import { SignInDialog } from "@/components/SignInDialog";
-import { PremiumModal } from "@/components/modals/PremiumModal";
+import { SupportModal } from "@/components/modals/SupportModal";
 import { HeaderSearch } from "@/components/HeaderSearch";
 import { Logo } from "@/components/Logo";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -123,7 +123,7 @@ export function AppLayout() {
       <AboutModal />
       <RenamePlaylistModal />
       <SignInDialog />
-      <PremiumModal />
+      <SupportModal />
     </div>
   );
 }
