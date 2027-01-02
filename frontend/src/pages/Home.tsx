@@ -4,10 +4,10 @@ import {
   api,
   getWithRetry,
   resolveUrl,
-  getActiveRegionCode,
-  setActiveRegionCode,
   getCachedCategoriesSync,
   fetchStableCategories,
+  getCachedHomeFeedSync,
+  fetchStableHomeFeed,
 } from "@/lib/api";
 import { useData } from "@/context/DataContext";
 import { usePlayer } from "@/context/PlayerContext";
@@ -35,9 +35,6 @@ interface HeroSlide {
   isPersonal?: boolean;
 }
 
-const memoryFeedByRegion = new Map<string, FeedData>();
-let eagerFeedPromise: Promise<any> | null =
-  typeof window !== "undefined" ? getWithRetry("/music/feed") : null;
 const responsiveRailItemClass = (i: number): string =>
   i === 3 ? "sm:hidden md:block" : i === 4 ? "hidden lg:block" : "";
 
@@ -46,49 +43,38 @@ export default function Home() {
   const { playCollection } = usePlayer();
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const initialRegion = getActiveRegionCode();
 
-  const [feed, setFeed] = useState<FeedData | null>(() => {
-    const mem = memoryFeedByRegion.get(initialRegion);
-    if (mem?.popular && mem.popular.length >= 35) return mem;
-    try {
-      localStorage.removeItem("av_home_feed");
-      localStorage.removeItem("av_home_feed_v11");
-      localStorage.removeItem("av_home_feed_v12");
-      localStorage.removeItem(`av_home_feed_v13_${initialRegion}`);
-      localStorage.removeItem(`av_home_feed_v14_${initialRegion}`);
-      localStorage.removeItem(`av_home_feed_v15_${initialRegion}`);
-      localStorage.removeItem(`av_home_feed_v16_${initialRegion}`);
-      localStorage.removeItem(`av_home_feed_v17_${initialRegion}`);
-      const stored = localStorage.getItem(`av_home_feed_v18_${initialRegion}`);
-      if (!stored) return null;
-      const parsed = JSON.parse(stored);
-      if (parsed?.popular && Array.isArray(parsed.popular) && parsed.popular.length >= 35) {
-        return parsed;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  });
+  const [feed, setFeed] = useState<FeedData | null>(() => getCachedHomeFeedSync());
   const [dbFeaturedSlides, setDbFeaturedSlides] = useState<HeroSlide[]>([]);
   const [mobileCategories, setMobileCategories] = useState<any[]>(() =>
     getCachedCategoriesSync().slice(0, 10)
   );
 
   useEffect(() => {
-    const req = eagerFeedPromise || getWithRetry("/music/feed");
-    eagerFeedPromise = null;
-
-    req.then((r) => {
-      if (!r?.data) return;
-      const feedData = r.data?.popular ? r.data : r.data?.mixes?.popular ? r.data.mixes : r.data;
-      const resolvedCc = feedData?.region?.countryCode || getActiveRegionCode();
-      if (feedData?.region?.countryCode) {
-        setActiveRegionCode(feedData.region.countryCode, feedData.region.countryName);
+    let alive = true;
+    let warmTimer: ReturnType<typeof setTimeout> | null = null;
+    fetchStableHomeFeed().then((feedData) => {
+      if (!alive) return;
+      if (!feedData) {
+        getWithRetry("/music/featured")
+          .then((r) => {
+            if (alive && r && Array.isArray(r.data) && r.data.length > 0) {
+              const normalized = r.data.map((s: any) => ({
+                id: s.id,
+                tag: s.tag || s.badge || "FEATURED",
+                title: s.title,
+                artistCallout: s.artistCallout || s.subtitle || "",
+                description: s.description || s.subtitle || "",
+                searchTerm: s.searchTerm || s.actionUrl || s.title,
+                cover: s.cover || s.imageUrl || "",
+              }));
+              setDbFeaturedSlides(normalized);
+            }
+          })
+          .catch(() => {});
+        return;
       }
       setFeed(feedData);
-      memoryFeedByRegion.set(resolvedCc, feedData);
       if (Array.isArray(feedData?.top_artists)) {
         seedManyArtistPreviews(feedData.top_artists);
       }
@@ -98,37 +84,23 @@ export default function Home() {
         ...(Array.isArray(feedData?.new_releases) ? feedData.new_releases.slice(0, 4) : []),
       ];
       if (initialSongs.length > 0) prewarmDesktopTracks(initialSongs, 10);
-      setTimeout(() => {
+      warmTimer = setTimeout(() => {
+        if (!alive) return;
         const artistsToWarm = Array.isArray(feedData?.top_artists) ? feedData.top_artists : [];
         artistsToWarm.slice(0, 4).forEach((a: any) => {
           if (a?.name) prefetchArtistProfile(a.name);
         });
       }, 450);
-      try {
-        localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
-      } catch {}
     });
 
     fetchStableCategories().then((cats) => {
-      if (cats.length > 0) setMobileCategories(cats.slice(0, 10));
+      if (alive && cats.length > 0) setMobileCategories(cats.slice(0, 10));
     });
 
-    getWithRetry("/music/featured")
-      .then((r) => {
-        if (r && Array.isArray(r.data) && r.data.length > 0) {
-          const normalized = r.data.map((s: any) => ({
-            id: s.id,
-            tag: s.tag || s.badge || "FEATURED",
-            title: s.title,
-            artistCallout: s.artistCallout || s.subtitle || "",
-            description: s.description || s.subtitle || "",
-            searchTerm: s.searchTerm || s.actionUrl || s.title,
-            cover: s.cover || s.imageUrl || "",
-          }));
-          setDbFeaturedSlides(normalized);
-        }
-      })
-      .catch(() => {});
+    return () => {
+      alive = false;
+      if (warmTimer) clearTimeout(warmTimer);
+    };
   }, []);
 
   const safeHistory = useMemo(() => (Array.isArray(history) ? history : []), [history]);
