@@ -374,7 +374,8 @@ function computeTrackReleaseQuality(song: Song): number {
   } else if (/-\s*ep$/i.test(album)) {
     score += 4;
   } else if (album.length > 0 && !COMPILATION_ALBUM_REGEX.test(album)) {
-    score += 22;
+    // Prefer full studio album (distinct album title) over self-titled single re-releases
+    score += normalizeSongTitle(album) === normalizeSongTitle(title) ? 14 : 26;
   }
 
   if (COMPILATION_ALBUM_REGEX.test(album)) score -= 45;
@@ -2325,7 +2326,7 @@ export async function searchCatalog(
   const cleanTerm = term ? term.trim().toLowerCase() : "";
   if (!cleanTerm) return { songs: [], artists: [], albums: [] };
   const effectiveLimit = Math.min(80, Math.max(40, limit || 60));
-  const dbKey = `search_v13:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
+  const dbKey = `search_v14:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
 
   // Self-healing guard: if term is a Category, verify cached #1 artist & cover match live Category card!
   const isAlignedWithLiveCategory = (data?: SearchResult): boolean => {
