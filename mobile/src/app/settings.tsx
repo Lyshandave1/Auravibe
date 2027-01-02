@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,6 @@ import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
-import { InAppBrowserModal } from "@/components/in-app-browser-modal";
 import { Tap as Pressable } from "@/components/tap";
 import { ToggleSwitch } from "@/components/toggle-switch";
 
@@ -43,7 +43,6 @@ export default function SettingsScreen() {
   const { user, logout } = useAuth();
 
   const [tab, setTab] = useState<SettingsTab>("Playback");
-  const [webModal, setWebModal] = useState<{ url: string; title: string } | null>(null);
 
   const openQualityPicker = () => {
     const current = settings.audioQuality || "high";
@@ -284,10 +283,7 @@ export default function SettingsScreen() {
             title="Privacy Policy"
             desc="Read how Auravibe protects your account data, identity, and personal uploads"
             onPress={() =>
-              setWebModal({
-                url: "https://auravibe-app.vercel.app/privacy",
-                title: "Privacy Policy",
-              })
+              Linking.openURL("https://auravibe-app.vercel.app/privacy").catch(() => {})
             }
             right={
               <View
@@ -371,10 +367,7 @@ export default function SettingsScreen() {
             title="Terms of Service"
             desc="Service terms, YouTube API compliance & DMCA safe harbor guidelines"
             onPress={() =>
-              setWebModal({
-                url: "https://auravibe-app.vercel.app/terms",
-                title: "Terms of Service",
-              })
+              Linking.openURL("https://auravibe-app.vercel.app/terms").catch(() => {})
             }
             right={
               <View
@@ -387,13 +380,6 @@ export default function SettingsScreen() {
         </View>
       )}
       </ScrollView>
-
-      <InAppBrowserModal
-        visible={Boolean(webModal)}
-        url={webModal?.url || ""}
-        title={webModal?.title || "Auravibe"}
-        onClose={() => setWebModal(null)}
-      />
     </View>
   );
 }
