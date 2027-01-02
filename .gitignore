@@ -88,3 +88,7 @@ memory/test_credentials.md
 android-sdk/
 local.properties
 .env*
+
+# Desktop Electron build output
+desktop/release/
+*.exe
