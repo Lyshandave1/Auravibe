@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -15,6 +15,7 @@ import { useAuth } from "@/context/auth-context";
 import { useData } from "@/context/data-context";
 import { Tap as Pressable } from "@/components/tap";
 import { ToggleSwitch } from "@/components/toggle-switch";
+import { KofiDonationSheet } from "@/components/kofi-donation-sheet";
 import { resolveUrl } from "@/lib/api";
 
 export default function ProfileScreen() {
@@ -24,6 +25,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, signingIn, signInWithGoogle, logout } = useAuth();
   const { favorites, playlists, history, followedArtists, stats, updateSettings } = useData();
+  const [donateSheetOpen, setDonateSheetOpen] = useState(false);
 
   const songsPlayed = Math.max(stats?.totalPlays ?? stats?.songsPlayed ?? 0, history.length);
   const favCount = favorites.length;
@@ -100,16 +102,9 @@ export default function ProfileScreen() {
               )}
 
               <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text numberOfLines={1} style={[styles.name, { color: colors.fg }]}>
-                    {user.name || user.email}
-                  </Text>
-                  {(user.isPro || user.plan === "premium") && (
-                    <View style={[styles.proBadge, { backgroundColor: colors.accent }]}>
-                      <Text style={styles.proBadgeText}>PRO</Text>
-                    </View>
-                  )}
-                </View>
+                <Text numberOfLines={1} style={[styles.name, { color: colors.fg }]}>
+                  {user.name || user.email}
+                </Text>
                 <Text numberOfLines={1} style={[styles.email, { color: colors.muted }]}>
                   {user.email}
                 </Text>
@@ -207,9 +202,9 @@ export default function ProfileScreen() {
             />
           </Pressable>
 
-          {/* 2. Support Auravibe ($1 Donation) */}
+          {/* 2. Support Auravibe ($1 Donation — opens Ko-fi bottom sheet directly) */}
           <Pressable
-            onPress={() => router.push("/support")}
+            onPress={() => setDonateSheetOpen(true)}
             style={[styles.menuRow, { borderBottomColor: colors.border }]}
           >
             <View style={styles.iconPlain}>
@@ -278,6 +273,11 @@ export default function ProfileScreen() {
           )}
         </View>
       </ScrollView>
+
+      <KofiDonationSheet
+        visible={donateSheetOpen}
+        onClose={() => setDonateSheetOpen(false)}
+      />
     </View>
   );
 }
@@ -297,8 +297,6 @@ const styles = StyleSheet.create({
   avatarInitial: { color: "#ffffff", fontSize: 26, fontWeight: "800" },
   name: { fontSize: 18, fontWeight: "800" },
   email: { fontSize: 12, marginTop: 2 },
-  proBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  proBadgeText: { color: "#ffffff", fontSize: 11, fontWeight: "800" },
   statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 20 },
   statCard: { width: "48.4%", padding: 14, borderRadius: 14, borderWidth: 1 },
   statVal: { fontSize: 20, fontWeight: "800", fontVariant: ["tabular-nums"] },
