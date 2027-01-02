@@ -206,11 +206,11 @@ export function MusicPlayer() {
   return (
     <>
       <div
-        className="fixed left-0 md:left-[280px] right-0 z-50 px-3 md:px-6 pointer-events-none flex justify-center"
+        className="fixed inset-x-0 z-50 px-3 md:px-6 pointer-events-none flex justify-center"
         style={{ bottom: "var(--av-player-bottom)" } as React.CSSProperties}
         data-testid="music-player"
       >
-        <div className="relative w-full max-w-[780px] h-[64px] md:h-[76px] rounded-[22px] md:rounded-[26px] border border-border/80 dark:border-border/50 bg-card/95 dark:bg-[#141416]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.16)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.65)] px-3.5 md:px-5 pointer-events-auto overflow-hidden">
+        <div className="relative w-full max-w-[680px] h-[58px] md:h-[64px] rounded-[20px] md:rounded-[22px] border border-border/80 dark:border-border/50 bg-card/95 dark:bg-[#141416]/95 backdrop-blur-2xl shadow-[0_12px_36px_rgba(0,0,0,0.16)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.65)] px-3.5 md:px-4 pointer-events-auto overflow-hidden">
           {/* Mobile Mini-Player Progress Bar */}
           {currentSong && (
             <div className="md:hidden absolute inset-x-0 bottom-0 h-[2.5px] bg-white/10 pointer-events-none">
@@ -228,7 +228,7 @@ export function MusicPlayer() {
             >
               {currentSong ? (
                 <>
-                  <div className="w-10 h-10 md:w-11 md:h-11 rounded-lg overflow-hidden shrink-0 shadow-md bg-elevated flex items-center justify-center">
+                  <div className="w-9 h-9 md:w-10 md:h-10 rounded-lg overflow-hidden shrink-0 shadow-md bg-elevated flex items-center justify-center">
                     {resolveUrl(currentSong.coverUrl) ? (
                       <img
                         src={resolveUrl(currentSong.coverUrl)}
@@ -284,8 +284,8 @@ export function MusicPlayer() {
                 </>
               ) : (
                 <>
-                  <div className="w-10 h-10 md:w-11 md:h-11 rounded-lg bg-muted border border-border/40 flex items-center justify-center shrink-0">
-                    <Play size={16} className="text-muted-foreground ml-0.5" />
+                  <div className="w-9 h-9 md:w-10 md:h-10 rounded-lg bg-muted border border-border/40 flex items-center justify-center shrink-0">
+                    <Play size={15} className="text-muted-foreground ml-0.5" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-muted-foreground">Select a song</p>
@@ -295,8 +295,8 @@ export function MusicPlayer() {
             </div>
 
             {/* Center: Controls + Timeline Slider */}
-            <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 md:flex-1 md:max-w-[48%]">
-              <div className="flex items-center gap-2 sm:gap-3 md:gap-5 text-foreground">
+            <div className="flex flex-col items-center justify-center gap-1 shrink-0 md:flex-1 md:max-w-[48%]">
+              <div className="flex items-center gap-2 sm:gap-3 md:gap-4 text-foreground">
                 <button
                   onClick={toggleShuffle}
                   data-testid="player-shuffle"
@@ -320,7 +320,7 @@ export function MusicPlayer() {
                   className="text-muted-foreground hover:text-foreground active:scale-90 transition-transform duration-150 disabled:opacity-30 disabled:hover:text-muted-foreground p-1 select-none touch-manipulation cursor-pointer"
                   aria-label="Previous"
                 >
-                  <SkipBack size={19} className="fill-current" />
+                  <SkipBack size={17} className="fill-current" />
                 </button>
                 <button
                   onClick={(e) => {
@@ -328,16 +328,16 @@ export function MusicPlayer() {
                     togglePlay();
                   }}
                   data-testid="player-playpause"
-                  className="w-9 h-9 md:w-10 md:h-10 flex items-center justify-center rounded-full bg-foreground text-background shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer select-none touch-manipulation shrink-0"
+                  className="w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-full bg-foreground text-background shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer select-none touch-manipulation shrink-0"
                   aria-label={
                     needsPlaybackTap ? "Tap again to start playback" : isPlaying ? "Pause" : "Play"
                   }
                   title={needsPlaybackTap ? "Tap again to start playback" : undefined}
                 >
                   {isPlaying ? (
-                    <Pause size={18} className="fill-current" />
+                    <Pause size={16} className="fill-current" />
                   ) : (
-                    <Play size={18} className="fill-current ml-0.5" />
+                    <Play size={16} className="fill-current ml-0.5" />
                   )}
                 </button>
                 <button
