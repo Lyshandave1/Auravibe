@@ -21,12 +21,12 @@ export function LogoIcon({ size = 32, className = "" }: LogoIconProps) {
     >
       <defs>
         <linearGradient id={`${uid}-grad`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FF3366" />
-          <stop offset="100%" stopColor="#FF6584" />
+          <stop offset="0%" stopColor="#8467F2" />
+          <stop offset="100%" stopColor="#9E84F7" />
         </linearGradient>
       </defs>
 
-      <g fill={`url(#${uid}-grad)`} stroke="#FF3366" strokeWidth="0.5">
+      <g fill={`url(#${uid}-grad)`} stroke="#8467F2" strokeWidth="0.5">
         <circle cx="12" cy="50" r="4" />
         <rect x="24" y="33" width="7" height="34" rx="3.5" />
         <rect x="37" y="18" width="7" height="64" rx="3.5" />
@@ -69,7 +69,7 @@ export function Logo({
       <LogoIcon size={c.icon} />
       <div className="flex flex-col min-w-0">
         <span className={`font-display font-bold leading-tight tracking-tight ${c.text}`}>
-          <span className="text-[#FF3366]">Aura</span>
+          <span className="text-primary">Aura</span>
           <span className="text-foreground">vibe</span>
         </span>
         {showTagline && (

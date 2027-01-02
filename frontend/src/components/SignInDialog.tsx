@@ -31,9 +31,7 @@ export function SignInDialog() {
         data-testid="signin-dialog"
       >
         <div className="flex flex-col items-center pt-2 pb-1">
-          <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 shadow-inner">
-            <LogoIcon size={32} />
-          </div>
+          <LogoIcon size={48} className="mb-4" />
           <DialogTitle className="font-display text-2xl font-bold tracking-tight">
             Sign in to listen
           </DialogTitle>

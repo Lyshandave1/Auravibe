@@ -54,9 +54,7 @@ class AppErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 text-primary">
-            <LogoIcon size={32} />
-          </div>
+          <LogoIcon size={48} className="mb-4" />
           <h2 className="font-display text-2xl font-bold mb-2">Something went wrong</h2>
           <p className="text-sm text-muted-foreground max-w-sm mb-6 leading-relaxed">
             Auravibe encountered an unexpected display issue. Click below to refresh your session safely.

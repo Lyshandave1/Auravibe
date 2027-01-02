@@ -56,7 +56,7 @@ body {
     --card-foreground: 0 0% 100%;
     --popover: 0 0% 8%;
     --popover-foreground: 0 0% 100%;
-    --primary: 345 100% 60%;
+    --primary: 253 84% 67%;
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 12%;
     --secondary-foreground: 0 0% 100%;
@@ -68,7 +68,7 @@ body {
     --destructive-foreground: 0 0% 100%;
     --border: 0 0% 16%;
     --input: 0 0% 18%;
-    --ring: 345 100% 60%;
+    --ring: 253 84% 67%;
     --elevated: 0 0% 10%;
     --radius: 0.75rem;
   }
@@ -79,7 +79,7 @@ body {
     --card-foreground: 0 0% 100%;
     --popover: 0 0% 8%;
     --popover-foreground: 0 0% 100%;
-    --primary: 345 100% 60%;
+    --primary: 253 84% 67%;
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 12%;
     --secondary-foreground: 0 0% 100%;
@@ -91,7 +91,7 @@ body {
     --destructive-foreground: 0 0% 100%;
     --border: 0 0% 16%;
     --input: 0 0% 18%;
-    --ring: 345 100% 60%;
+    --ring: 253 84% 67%;
     --elevated: 0 0% 10%;
   }
   .light {
@@ -102,7 +102,7 @@ body {
     --card-foreground: 222 22% 11%;
     --popover: 220 16% 98%;
     --popover-foreground: 222 22% 11%;
-    --primary: 345 84% 48%;
+    --primary: 252 65% 56%;
     --primary-foreground: 0 0% 100%;
     --secondary: 220 12% 87%;
     --secondary-foreground: 222 22% 11%;
@@ -114,7 +114,7 @@ body {
     --destructive-foreground: 0 0% 100%;
     --border: 220 10% 78%;
     --input: 220 10% 76%;
-    --ring: 345 84% 48%;
+    --ring: 252 65% 56%;
     --elevated: 220 12% 88%;
   }
 }
@@ -211,12 +211,12 @@ html {
 }
 
 ::selection {
-  background: rgba(255, 77, 112, 0.38);
+  background: rgba(132, 103, 242, 0.36);
   color: #ffffff;
 }
 html.light ::selection,
 .light ::selection {
-  background: rgba(244, 63, 94, 0.32);
+  background: rgba(101, 71, 216, 0.26);
   color: inherit;
 }
 
