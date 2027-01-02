@@ -19,6 +19,7 @@ import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
 import { Tap } from "@/components/tap";
 import { resolveUrl } from "@/lib/api";
+import { getOfflineCoverUriSync } from "@/lib/offline-db";
 
 const MiniProgressBar = React.memo(function MiniProgressBar({
   accentColor,
@@ -103,7 +104,7 @@ export const MiniPlayer = React.memo(function MiniPlayer({
   if (!currentSong || keyboardOpen) return null;
 
   const isFav = favoriteIds.has(String(currentSong.id));
-  const cover = resolveUrl(currentSong.coverUrl);
+  const cover = getOfflineCoverUriSync(currentSong.id) || resolveUrl(currentSong.coverUrl);
   const dockBg = colors.navBg;
   const dockBorder = colors.border;
 

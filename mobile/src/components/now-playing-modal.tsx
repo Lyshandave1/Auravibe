@@ -25,6 +25,7 @@ import { useAppSheet } from "@/context/sheet-context";
 import { PlayingBars } from "@/components/playing-bars";
 import { Tap as Pressable } from "@/components/tap";
 import { formatDuration, resolveUrl } from "@/lib/api";
+import { getOfflineCoverUriSync } from "@/lib/offline-db";
 import { Song } from "@/types/api";
 
 const QueueDivider = () => <View style={styles.queueDivider} />;
@@ -574,7 +575,7 @@ export function NowPlayingModal() {
   if (!currentSong) return null;
 
   const isFav = favoriteIds.has(String(currentSong.id));
-  const cover = resolveUrl(currentSong.coverUrl, "full");
+  const cover = getOfflineCoverUriSync(currentSong.id) || resolveUrl(currentSong.coverUrl, "full");
 
   const openArtist = () => {
     setMenuOpen(false);

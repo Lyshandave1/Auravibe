@@ -10,7 +10,14 @@ import { api, API_URL, resolveUrl } from "@/lib/api";
 import { readCache, writeCache } from "@/lib/cache";
 import { LyricsResponse, Song, SyncedLyricLine } from "@/types/api";
 import { emitCloseSongSheet, emitOpenSongSheet, SongSheetOptions } from "@/lib/song-sheet-bus";
+import {
+  getOfflineAudioUriSync,
+  getOfflineCoverUriSync,
+  getOfflineLyricsSync,
+  updateOfflineTrackLyrics,
+} from "@/lib/offline-db";
 import { useData } from "./data-context";
+import { useOffline } from "./offline-context";
 
 const STREAM_ENGINE_VERSION = "4";
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
@@ -161,6 +168,7 @@ const PlayerProgressContext = createContext<PlayerProgressValue>({
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { recordPlay } = useData();
+  const { downloadSong } = useOffline();
   // Native ExoPlayer AudioPlaylist:
   // 1) Sets supportsNextTrack = true & supportsPreviousTrack = true so Lock Screen & Control Center
   //    render BRIGHT, ENABLED |< Previous and >| Next buttons (never dimmed, never 10s skip icons).
@@ -265,6 +273,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   positionRef.current = positionSec;
 
   const resolveTrackUri = useCallback((song: Song): string => {
+    // 0ms Offline Local File playback (SQLite + FileSystem) — works even in Airplane Mode
+    if (!karaokeModeRef.current) {
+      const offlineUri = getOfflineAudioUriSync(song.id);
+      if (offlineUri) return offlineUri;
+    }
     if (isDirectTrack(song)) {
       return resolveUrl(song.audioUrl);
     }
@@ -278,7 +291,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         title: song.title,
         artist: song.artist,
         albumTitle: song.album || "Auravibe",
-        artworkUrl: resolveUrl(song.coverUrl) || undefined,
+        artworkUrl: getOfflineCoverUriSync(song.id) || resolveUrl(song.coverUrl) || undefined,
       };
       try {
         if (!lockScreenActiveRef.current || forceActivate) {
@@ -408,6 +421,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const mem = lyricsCacheRef.current.get(cacheKey);
       if (mem) return mem;
 
+      const offlineLyr = getOfflineLyricsSync(song.id);
+      if (offlineLyr) {
+        setBoundedLyricsCache(cacheKey, offlineLyr);
+        return offlineLyr;
+      }
+
       const existing = lyricsInFlightRef.current.get(cacheKey);
       if (existing) return existing;
 
@@ -431,6 +450,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           if (data?.found && ((data.synced && data.synced.length > 0) || data.plain)) {
             setBoundedLyricsCache(cacheKey, data);
             writeCache(diskKey, data);
+            if (getOfflineAudioUriSync(song.id)) {
+              void updateOfflineTrackLyrics(String(song.id), data);
+            }
           }
           return data || null;
         } catch {
@@ -529,6 +551,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [currentSong?.id, fetchLyricsCached, getLyricsCacheKey]);
 
+  // Smart Auto-Cache: silently save currently playing track to SQLite + local disk after 6s of playback
+  // so recently played songs work automatically offline (LRU capped at 30 songs / 250 MB)
+  useEffect(() => {
+    if (!currentSong || !isPlaying || karaokeModeRef.current) return;
+    if (getOfflineAudioUriSync(currentSong.id)) return;
+    const target = currentSong;
+    const timer = setTimeout(() => {
+      if (!getOfflineAudioUriSync(target.id)) {
+        void downloadSong(target, false);
+      }
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [currentSong?.id, isPlaying, downloadSong]);
+
   // Silently prefetch lyrics for Next (+1, +2) and Previous (-1) tracks in queue so track transitions have 0ms lyrics!
   useEffect(() => {
     if (!currentSong || queue.length <= 1 || currentIndex < 0) return;
@@ -604,6 +640,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Automatic fallback if primary stream doesn't start playing within 4.5s
   const tryFallbackStream = useCallback(
     async (song: Song, idx: number, reqId: number) => {
+      if (getOfflineAudioUriSync(song.id)) return;
       if (fallbackAttemptedRef.current === String(song.id)) return;
       fallbackAttemptedRef.current = String(song.id);
 
@@ -666,7 +703,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pendingSeekRef.current = null;
       setOptimisticSeek(null);
 
-      const queueSig = list.map((s) => String(s.id)).join("|");
+      const queueSig = list
+        .map((s) => `${String(s.id)}:${getOfflineAudioUriSync(s.id) ? 1 : 0}`)
+        .join("|");
       const sameQueueLoaded =
         loadedQueueSigRef.current === queueSig && playlist.trackCount === list.length;
 
