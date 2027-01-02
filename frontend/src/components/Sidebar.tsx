@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { Home, Search, Library, Clock, Star, ListMusic, Plus, Music2, Sparkles } from "lucide-react";
+import { Home, Search, Library, Clock, Star, ListMusic, Plus, Music2, Heart } from "lucide-react";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
@@ -159,32 +159,28 @@ export function SidebarContent({
 
       {!hideAccount && (
         <div className="p-3">
+          <div className="p-3.5 mb-2 rounded-2xl bg-primary/5 border border-primary/15 dark:bg-white/[0.04] dark:border-white/[0.08]">
+            <div className="mb-1.5 flex items-center gap-1.5">
+              <span className="font-display font-bold text-sm tracking-tight text-primary">
+                Support Auravibe
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground leading-snug mb-3">
+              Help keep Auravibe 100% free, fast, and ad-free.
+            </p>
+            <button
+              onClick={() => {
+                onNavigate?.();
+                navigate("/settings?tab=support");
+              }}
+              className="group w-full py-2 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-none cursor-pointer flex items-center justify-center gap-1.5 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
+            >
+              <Heart className="w-3.5 h-3.5 fill-current transition-transform duration-300 group-hover:scale-110" />
+              <span>Donate $1</span>
+            </button>
+          </div>
           {user ? (
-            <>
-              {!user.isPro && user.plan !== "premium" && (
-                <div className="p-3.5 mb-2 rounded-2xl bg-primary/5 border border-primary/15 dark:bg-white/[0.04] dark:border-white/[0.08]">
-                  <div className="mb-1.5 flex items-center gap-1.5">
-                    <span className="font-display font-bold text-sm tracking-tight text-primary">
-                      Auravibe PRO
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-snug mb-3">
-                    Unlock Ultra HD lossless audio and unlimited uploads.
-                  </p>
-                  <button
-                    onClick={() => {
-                      onNavigate?.();
-                      navigate(user ? "/upgrade" : "/login?from=/upgrade");
-                    }}
-                    className="group w-full py-2 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-none cursor-pointer flex items-center justify-center gap-1.5 transition-transform duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.99]"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 fill-current transition-transform duration-300 group-hover:rotate-12" />
-                    <span>Upgrade to PRO</span>
-                  </button>
-                </div>
-              )}
-              <AccountMenu />
-            </>
+            <AccountMenu />
           ) : (
             <button
               onClick={() => {
