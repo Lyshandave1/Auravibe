@@ -16,7 +16,7 @@
 - **Responsive Across All Screens**: Layouts must stay balanced on ultrawide/large monitors, 768p laptops, and mobile screens.
 - **Smooth 60fps & Calm 4-Edge Roaming Now Playing BG**: Every song (including B&W / monochrome and single-color covers) must have a visibly moving, smooth 60fps GPU-composited Now Playing background. On mobile, the `depthCloud` orb should be compact (`190×190`) and slowly glide & bounce gently off all 4 edges (top, bottom, left, right — not just up/down in the center) while keeping lyrics/titles/timestamps crisp white.
 - **Brand & Mobile UI Standards**:
-  - **Logo & App Icon**: Official Auravibe 7-bar waveform icon (`#FF3366 → #FF6584`) + wordmark. Android launcher icons must be **pure cardless transparent** (just the waveform icon itself, no dark square/box card behind it).
+  - **Logo & App Icon**: Official Auravibe 7-bar waveform icon (`#FF3366 → #FF6584`) + wordmark. Android launcher icons use a pure `#FFFFFF` Adaptive Icon (`mipmap-anydpi-v26/ic_launcher*.xml` + safe-zone foreground) so it blends seamlessly on the white App Security Scan card (no maroon/dark box) and matches the Home Screen cleanly.
   - **Favorites Icon**: Star (`★`), NOT Heart — and do **not** put inline Star buttons on track rows (Artist Profile / Library); keep actions clean in the `⋯` sheet.
   - **Library Tabs (Both Mobile & Desktop)**: 5 tabs (`Recently Played`, `Favorites`, `Playlists`, `Albums`, `Artists`) — no redundant `Songs` tab. Empty states must be borderless and centered; Play/Shuffle pills compact and left-aligned.
   - **Mobile Bottom Nav**: Maya-style compact icon-only floating pill, matching app dark/light surface colors (no clashing colors or oversized active card), auto-hides on keyboard open, and waits ~180ms after keyboard close so it never floats upward with the keyboard.
@@ -27,6 +27,7 @@
   - **Mobile Track Lists / Artist Profile**: Match desktop layout with curved cinematic hero in Dark & Light Mode, animated 3-bar `PlayingBars` replacing the track number when playing, 3-digit rank width (`width: 30`), and clearly visible `FOLLOW` / `FOLLOWING` pill.
   - **Dev Ergonomics**: Never pop up a visible CMD window when launching the Android Emulator.
 - **Inspect-First Discipline**: When the user asks to "check muna at wala ka muna baguhin", strictly perform read-only analysis first and wait for confirmation before editing any file.
+- **Audit-First, Build-On-Command (APK)**: After editing mobile code, always double-check and audit line-by-line first and **do NOT build an APK** until the user explicitly says to build (avoids long Gradle wait times while iterating).
 - **Production Safety**: Never deploy or push to GitHub/production without explicit user instruction.
 
 ## Technical Decisions
@@ -49,6 +50,7 @@
 | 2027-01-01 | Mobile zero-bounce `optimisticSeek`, isolated `React.memo` scrubbers, `setActiveForLockScreen(true)` persistence, & `<InAppBrowserModal>` (`react-native-webview`) | Eliminates seek bounce and 200ms control re-renders, keeps Lock Screen / Control Center media widget active even while paused, and keeps Checkout/Portal/Policy/Terms 100% in-app. |
 | 2027-01-01 | Desktop `frontend/src/lib/prewarm.ts` + SWR fixes (`PlaylistView`, `SectionView` `v18`, `Search`, `Library`, `Home`, `ArtistProfile`) | Brings mobile-grade instant song pre-warming, artist/category prefetching, and zero-spinner cached navigation to the Desktop web app. |
 | 2027-01-02 | Firebase Auth REST `accounts:signInWithIdp` exchange in `mobile/src/context/auth-context.tsx` + always-visible `Switch Account` + Lock Screen `isLiveStream: false` & duration re-hydration + `CMAKE_OBJECT_PATH_MAX=220` | Makes native Android Google Sign-In work even against older/paused Railway deploys, keeps Switch Account accessible at all times, enables ExoPlayer Lock Screen scrubbing, and fixes Windows `RelWithDebInfo` Ninja 260-char path errors. |
+| 2027-01-02 | Migrate mobile player to native `useAudioPlaylist` (`loop: "all"`, `showNextTrack`/`showPreviousTrack`, `trackChanged`), add Android `POST_NOTIFICATIONS` + runtime permission request, & pure `#FFFFFF` Adaptive Icon | Single-track `useAudioPlayer` hardcodes `supportsNextTrack`/`supportsPreviousTrack = false` in `expo-audio` Kotlin; `useAudioPlaylist` enables bright white Lock Screen/Control Center `|<`/`⏸/▶`/`>|`, draggable seek bar, and locked auto-next. `POST_NOTIFICATIONS` unblocks Android 13+ notification toggles, and `#FFFFFF` Adaptive Icon eliminates the Transsion App Security Scan maroon box. |
 
 ## Code Conventions
 - Keep all source files in `.ts` / `.tsx`; no `.js` / `.jsx` under `frontend/src`, `backend/src`, or `mobile/src`.
