@@ -348,16 +348,16 @@ export async function seedInitialData() {
   // Eagerly purge stale pre-v9 cached searches, pre-v7 category caches, and legacy home/artist caches on boot
   // so deployments serve 100% clean dynamic data immediately on the very first request
   await Promise.all([
-    db.execute(sql`DELETE FROM lyrics_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
-    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v8:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM lyrics_cache WHERE key NOT LIKE 'v9:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v9:%'`).catch(() => {}),
     db.execute(sql`DELETE FROM search_cache WHERE key NOT LIKE 'search_v12:%'`).catch(() => {}),
-    db.execute(sql`DELETE FROM artist_cache WHERE name_key NOT LIKE 'artist_v10:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM artist_cache WHERE name_key NOT LIKE 'artist_v10:%' AND name_key NOT LIKE 'artist_v12:%'`).catch(() => {}),
     db
       .execute(
         sql`DELETE FROM feed_cache WHERE id NOT LIKE 'home_feed_full_v18:%' AND id NOT LIKE 'dynamic_categories_v8:%' AND id NOT LIKE 'meta:%'`
       )
       .catch(() => {}),
-    db.execute(sql`DELETE FROM top_artists_cache WHERE id NOT LIKE 'top_artists_v12:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM top_artists_cache WHERE id NOT LIKE 'top_artists_v14:%'`).catch(() => {}),
   ]);
 
   // One-time migration: clear legacy static/compilation category covers so dynamic #1 lead-artist covers populate cleanly
