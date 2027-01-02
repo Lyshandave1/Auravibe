@@ -199,7 +199,7 @@ function AnimatedNowPlayingBg({ cover }: { cover: string }) {
 
       {/* Adaptive dark readability scrim (keeps white lyrics razor-sharp) */}
       <LinearGradient
-        colors={["rgba(12,13,18,0.46)", "rgba(10,11,16,0.56)", "rgba(8,9,13,0.86)"]}
+        colors={["rgba(8,8,8,0.46)", "rgba(8,8,8,0.56)", "rgba(8,8,8,0.88)"]}
         style={StyleSheet.absoluteFill}
       />
     </View>
@@ -455,12 +455,12 @@ export function NowPlayingModal() {
 
               <Pressable onPress={togglePlayPause} style={styles.bigPlayBtn}>
                 {isBuffering ? (
-                  <ActivityIndicator size="small" color="#0b0c10" />
+                  <ActivityIndicator size="small" color="#080808" />
                 ) : (
                   <Ionicons
                     name={isPlaying ? "pause" : "play"}
                     size={30}
-                    color="#0b0c10"
+                    color="#080808"
                     style={!isPlaying ? { marginLeft: 3 } : undefined}
                   />
                 )}
@@ -643,7 +643,7 @@ export function NowPlayingModal() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0b0c10", overflow: "hidden" },
+  root: { flex: 1, backgroundColor: "#080808", overflow: "hidden" },
   depthCloud: {
     position: "absolute",
     top: "38%",
@@ -852,5 +852,5 @@ const styles = StyleSheet.create({
   },
   dockBtnActive: { backgroundColor: "#ffffff" },
   dockLabel: { color: "rgba(255,255,255,0.82)", fontSize: 12, fontWeight: "700" },
-  dockLabelActive: { color: "#0b0c10" },
+  dockLabelActive: { color: "#080808" },
 });
