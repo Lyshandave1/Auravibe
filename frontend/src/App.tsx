@@ -21,7 +21,7 @@ import Settings from "@/pages/Settings";
 import ArtistProfile from "@/pages/ArtistProfile";
 import SectionView from "@/pages/SectionView";
 import Legal from "@/pages/Legal";
-import Upgrade from "@/pages/Upgrade";
+import Support from "@/pages/Support";
 import { LogoIcon } from "@/components/Logo";
 
 class AppErrorBoundary extends React.Component<
@@ -155,6 +155,8 @@ function Shell() {
                     element={<Navigate to="/library?tab=recent" replace />}
                   />
                   <Route path="/settings" element={<Settings />} />
+                  <Route path="/support" element={<Support />} />
+                  <Route path="/upgrade" element={<Navigate to="/support" replace />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
               </Routes>
@@ -173,7 +175,6 @@ function AppRouter() {
       <Route path="/terms" element={<Legal initialSection="terms" />} />
       <Route path="/privacy" element={<Legal initialSection="privacy" />} />
       <Route path="/legal" element={<Legal />} />
-      <Route path="/upgrade" element={<Upgrade />} />
       <Route path="/auth/callback" element={<Navigate to="/" replace />} />
       <Route path="/*" element={<Shell />} />
     </Routes>
