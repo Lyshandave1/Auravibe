@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { Home, Search, Library, Clock, Star, ListMusic, Plus, Music2, Heart, Smartphone, Monitor, Download } from "lucide-react";
+import { Home, Search, Library, Clock, Star, ListMusic, Plus, Music2, Heart } from "lucide-react";
 import { useData } from "@/context/DataContext";
 import { useUI } from "@/context/UIContext";
 import { useAuth } from "@/context/AuthContext";
@@ -24,13 +24,6 @@ export function SidebarContent({
   const { user } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const isDesktopApp =
-    typeof window !== "undefined" &&
-    (Boolean(
-      (window as unknown as { auravibeDesktop?: { isDesktopApp?: boolean } })
-        .auravibeDesktop?.isDesktopApp
-    ) ||
-      navigator.userAgent.includes("AuravibeDesktop"));
 
   const navItems = [
     { to: "/", icon: Home, label: t("nav_home", "Home"), end: true, authRequired: false },
@@ -166,46 +159,6 @@ export function SidebarContent({
 
       {!hideAccount && (
         <div className="p-3">
-          {isDesktopApp ? (
-            <a
-              href="https://github.com/Lyshandave1/Auravibe/releases/latest/download/auravibe-mobile.apk"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid={`${testIdPrefix}sidebar-download-apk`}
-              className="mb-2 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-secondary/60 hover:bg-secondary border border-border/60 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.08] text-xs font-semibold text-foreground transition-colors"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Smartphone size={14} className="text-primary shrink-0" />
-                <span className="truncate">Get Android App</span>
-              </span>
-              <Download size={13} className="text-muted-foreground shrink-0" />
-            </a>
-          ) : (
-            <div className="mb-2 grid grid-cols-2 gap-1.5">
-              <a
-                href="https://github.com/Lyshandave1/Auravibe/releases/latest/download/auravibe-desktop.exe"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid={`${testIdPrefix}sidebar-download-exe`}
-                title="Download Auravibe for Windows (.exe)"
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-secondary/60 hover:bg-secondary border border-border/60 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.08] text-xs font-semibold text-foreground transition-colors"
-              >
-                <Monitor size={13} className="text-primary shrink-0" />
-                <span className="truncate">Desktop</span>
-              </a>
-              <a
-                href="https://github.com/Lyshandave1/Auravibe/releases/latest/download/auravibe-mobile.apk"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid={`${testIdPrefix}sidebar-download-apk`}
-                title="Download Auravibe for Android (.apk)"
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-secondary/60 hover:bg-secondary border border-border/60 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:border-white/[0.08] text-xs font-semibold text-foreground transition-colors"
-              >
-                <Smartphone size={13} className="text-primary shrink-0" />
-                <span className="truncate">Mobile</span>
-              </a>
-            </div>
-          )}
           <div className="p-3.5 mb-2 rounded-2xl bg-secondary/60 border border-border/60 dark:bg-white/[0.04] dark:border-white/[0.08]">
             <div className="mb-1.5 flex items-center gap-1.5">
               <span className="font-display font-bold text-sm tracking-tight text-primary">
