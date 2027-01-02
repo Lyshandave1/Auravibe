@@ -55,7 +55,13 @@ const SuggestSongRow = React.memo(function SuggestSongRow({
     <View>
       <View style={styles.suggestRow}>
         {sCover ? (
-          <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+          <Image
+            source={{ uri: sCover }}
+            style={[styles.art, { backgroundColor: surfaceAltColor }]}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
         ) : (
           <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
         )}
@@ -506,6 +512,8 @@ export default function PlaylistDetailScreen() {
               source={{ uri: cover }}
               style={[styles.heroBgBlur, { opacity: mode === "dark" ? 0.36 : 0.22 }]}
               contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
               blurRadius={55}
             />
           ) : null}
@@ -553,7 +561,14 @@ export default function PlaylistDetailScreen() {
               ]}
             >
               {cover ? (
-                <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" />
+                <Image
+                  source={{ uri: cover }}
+                  style={[styles.cover, { backgroundColor: colors.surfaceAlt }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  priority="high"
+                  transition={0}
+                />
               ) : (
                 <View
                   style={[
@@ -681,7 +696,13 @@ export default function PlaylistDetailScreen() {
                     >
                       <View style={styles.artWrap}>
                         {sCover ? (
-                          <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+                          <Image
+                            source={{ uri: sCover }}
+                            style={[styles.art, { backgroundColor: colors.surfaceAlt }]}
+                            contentFit="cover"
+                            cachePolicy="memory-disk"
+                            transition={0}
+                          />
                         ) : (
                           <View style={[styles.art, { backgroundColor: colors.surfaceAlt }]} />
                         )}
@@ -828,7 +849,13 @@ export default function PlaylistDetailScreen() {
             {/* Body: Playlist Cover on Left + NAME & DESCRIPTION on Right */}
             <View style={styles.modalBodyRow}>
               {cover ? (
-                <Image source={{ uri: cover }} style={styles.modalCover} contentFit="cover" />
+                <Image
+                  source={{ uri: cover }}
+                  style={[styles.modalCover, { backgroundColor: colors.surfaceAlt }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
               ) : (
                 <View
                   style={[

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, formatDuration, resolveUrl } from "@/lib/api";
 import { getMemCache, readCache, writeCache } from "@/lib/cache";
+import { prefetchImages } from "@/lib/image-prefetch";
 import { useAppTheme } from "@/context/theme-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
 import { PlayingBars } from "@/components/playing-bars";
@@ -61,7 +62,13 @@ const SearchSongRow = React.memo(function SearchSongRow({
       <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
         <View style={styles.songArtWrap}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" cachePolicy="memory-disk" />
+            <Image
+              source={{ uri: cover }}
+              style={[styles.songArt, { backgroundColor: surfaceAltColor }]}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
           ) : (
             <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
           )}
@@ -308,6 +315,12 @@ export default function SearchScreen() {
       });
     }, 600);
     return () => clearTimeout(t);
+    if (categories.length > 0) {
+      prefetchImages(
+        categories.slice(0, 16).map((c) => c.image || c.imageUrl || c.coverUrl),
+        16
+      );
+    }
   }, [categories]);
 
   const selectPresetQuery = useCallback(
@@ -468,12 +481,18 @@ export default function SearchScreen() {
                       onPress={() => {
                         saveRecentSearch(query);
                         Keyboard.dismiss();
-                        router.push({ pathname: "/artist/[name]", params: { name: art.name } });
+                        router.push({ pathname: "/artist/[name]", params: { name: art.name, image: pic } });
                       }}
                       style={styles.artistCircleCard}
                     >
                       {pic ? (
-                        <Image source={{ uri: pic }} style={styles.artistCircleImg} contentFit="cover" />
+                        <Image
+                          source={{ uri: pic }}
+                          style={[styles.artistCircleImg, { backgroundColor: colors.surfaceAlt }]}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                        />
                       ) : (
                         <View
                           style={[
@@ -506,12 +525,18 @@ export default function SearchScreen() {
                       onPress={() => {
                         saveRecentSearch(query);
                         Keyboard.dismiss();
-                        router.push({ pathname: "/artist/[name]", params: { name: art.name } });
+                        router.push({ pathname: "/artist/[name]", params: { name: art.name, image: pic } });
                       }}
                       style={styles.artistRow}
                     >
                       {pic ? (
-                        <Image source={{ uri: pic }} style={styles.artistRowImg} contentFit="cover" />
+                        <Image
+                          source={{ uri: pic }}
+                          style={[styles.artistRowImg, { backgroundColor: colors.surfaceAlt }]}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                        />
                       ) : (
                         <View
                           style={[
@@ -595,7 +620,13 @@ export default function SearchScreen() {
                     style={[styles.catCard, { backgroundColor: colors.surfaceAlt }]}
                   >
                     {img ? (
-                      <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                      <Image
+                        source={{ uri: img }}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={0}
+                      />
                     ) : null}
                     <LinearGradient
                       colors={["transparent", "rgba(0,0,0,0.75)"]}

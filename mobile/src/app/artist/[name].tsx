@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, formatDuration, resolveUrl } from "@/lib/api";
 import { getMemCache, readCache, writeCache } from "@/lib/cache";
+import { prefetchImages } from "@/lib/image-prefetch";
 import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
@@ -93,7 +94,13 @@ const ArtistTrackRow = React.memo(function ArtistTrackRow({
       <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
         <View style={styles.artWrap}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+            <Image
+              source={{ uri: cover }}
+              style={[styles.art, { backgroundColor: surfaceAltColor }]}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
           ) : (
             <View
               style={[
@@ -147,8 +154,16 @@ const ArtistTrackRow = React.memo(function ArtistTrackRow({
 });
 
 export default function ArtistScreen() {
-  const { name } = useLocalSearchParams<{ name: string }>();
+  const { name, image: routeImage } = useLocalSearchParams<{ name: string; image?: string }>();
   const artistName = decodeURIComponent(name || "");
+  const initialRouteImg = useMemo(() => {
+    if (!routeImage) return "";
+    try {
+      return decodeURIComponent(routeImage);
+    } catch {
+      return routeImage;
+    }
+  }, [routeImage]);
   const { colors, mode } = useAppTheme();
   const { showSheet } = useAppSheet();
   const insets = useSafeAreaInsets();
@@ -161,27 +176,39 @@ export default function ArtistScreen() {
     togglePlayPause,
     openActionSheet,
   } = usePlayer();
-  const { followedArtistKeys, toggleFollowArtist } = useData();
+  const { followedArtists, followedArtistKeys, toggleFollowArtist } = useData();
 
   const cacheKey = `artist_${artistName.toLowerCase()}`;
-  const topArtistSeed = useMemo(() => {
-    const cachedTop = getMemCache<Array<{ name?: string; image?: string; imageUrl?: string; picture?: string; fans?: number; monthlyListeners?: number }>>("top_artists");
-    if (!Array.isArray(cachedTop) || !artistName) return null;
+  const artistSeed = useMemo(() => {
+    if (!artistName) return null;
     const target = artistName.toLowerCase().trim();
-    return cachedTop.find((a) => (a.name || "").toLowerCase().trim() === target) || null;
-  }, [artistName]);
+    const cachedTop = getMemCache<Array<{ name?: string; image?: string; imageUrl?: string; picture?: string; fans?: number; monthlyListeners?: number }>>("top_artists");
+    const topHit = Array.isArray(cachedTop)
+      ? cachedTop.find((a) => (a.name || "").toLowerCase().trim() === target)
+      : undefined;
+    const followedHit = followedArtists.find(
+      (a) => (a.name || "").toLowerCase().trim() === target
+    );
+    const seedImg =
+      initialRouteImg ||
+      followedHit?.coverUrl ||
+      topHit?.image ||
+      topHit?.imageUrl ||
+      topHit?.picture ||
+      "";
+    const seedListeners = topHit?.monthlyListeners || topHit?.fans;
+    if (!seedImg && !seedListeners) return null;
+    return {
+      name: topHit?.name || followedHit?.name || artistName,
+      image: seedImg || undefined,
+      monthlyListeners: seedListeners,
+    };
+  }, [artistName, followedArtists, initialRouteImg]);
 
   const [data, setData] = useState<ArtistPayload | null>(() => {
     const mem = getMemCache<ArtistPayload>(cacheKey);
     if (mem) return mem;
-    if (topArtistSeed) {
-      return {
-        name: topArtistSeed.name || artistName,
-        image: topArtistSeed.image || topArtistSeed.imageUrl || topArtistSeed.picture,
-        monthlyListeners: topArtistSeed.monthlyListeners || topArtistSeed.fans,
-      };
-    }
-    return null;
+    return artistSeed;
   });
   const [loading, setLoading] = useState(() => {
     const mem = getMemCache<ArtistPayload>(cacheKey);
@@ -228,25 +255,23 @@ export default function ArtistScreen() {
     if (!artistName) return;
     let cancelled = false;
 
-    // Immediately sync RAM cache or topArtistSeed if navigating between artists
+    // Immediately sync RAM cache or artistSeed (route image / followedArtists / top_artists)
     const mem = getMemCache<ArtistPayload>(cacheKey);
     if (mem) {
       setData(mem);
       if ((mem.songs && mem.songs.length > 0) || (mem.topTracks && mem.topTracks.length > 0)) {
         setLoading(false);
       }
-    } else if (topArtistSeed) {
-      setData({
-        name: topArtistSeed.name || artistName,
-        image: topArtistSeed.image || topArtistSeed.imageUrl || topArtistSeed.picture,
-        monthlyListeners: topArtistSeed.monthlyListeners || topArtistSeed.fans,
-      });
+    } else if (artistSeed) {
+      setData(artistSeed);
     }
 
     readCache<ArtistPayload>(cacheKey).then((cached) => {
       if (!cancelled && cached) {
         setData(cached);
         setLoading(false);
+        const list = cached.songs || cached.topTracks || [];
+        prefetchImages([cached.image || cached.imageUrl || cached.picture, ...list.slice(0, 12).map((s) => s.coverUrl)], 14);
       }
     });
 
@@ -256,6 +281,8 @@ export default function ArtistScreen() {
         if (!cancelled && res.data) {
           setData(res.data);
           writeCache(cacheKey, res.data);
+          const list = res.data.songs || res.data.topTracks || [];
+          prefetchImages([res.data.image || res.data.imageUrl || res.data.picture, ...list.slice(0, 12).map((s) => s.coverUrl)], 14);
         }
       })
       .catch(() => {})
@@ -266,7 +293,7 @@ export default function ArtistScreen() {
     return () => {
       cancelled = true;
     };
-  }, [artistName, cacheKey, topArtistSeed]);
+  }, [artistName, cacheKey, artistSeed]);
 
   const tracks = useMemo(() => {
     const raw = data?.songs || data?.topTracks || [];
@@ -475,9 +502,10 @@ export default function ArtistScreen() {
                 {cover ? (
                   <Image
                     source={{ uri: cover }}
-                    style={styles.albumImg}
+                    style={[styles.albumImg, { backgroundColor: colors.surfaceAlt }]}
                     contentFit="cover"
                     cachePolicy="memory-disk"
+                    transition={0}
                   />
                 ) : (
                   <View style={[styles.albumImg, { backgroundColor: colors.surfaceAlt }]} />
@@ -516,6 +544,9 @@ export default function ArtistScreen() {
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             contentPosition="top"
+            cachePolicy="memory-disk"
+            priority="high"
+            transition={0}
           />
         ) : null}
         <LinearGradient

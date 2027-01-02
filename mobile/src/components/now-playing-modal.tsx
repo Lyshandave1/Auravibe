@@ -170,6 +170,8 @@ function AnimatedNowPlayingBg({ cover }: { cover: string }) {
           source={{ uri: cover }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={0}
           blurRadius={46}
         />
       ) : null}
@@ -189,6 +191,8 @@ function AnimatedNowPlayingBg({ cover }: { cover: string }) {
             source={{ uri: cover }}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
             blurRadius={54}
           />
         </Animated.View>
@@ -638,7 +642,7 @@ export function NowPlayingModal() {
             <View style={styles.artWrap}>
               <View style={styles.artShadow}>
                 {cover ? (
-                  <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
+                  <Image source={{ uri: cover }} style={[styles.art, { backgroundColor: "#1a1a1a" }]} contentFit="cover" cachePolicy="memory-disk" priority="high" transition={0} />
                 ) : (
                   <View style={[styles.art, styles.artFallback]}>
                     <Ionicons name="musical-notes" size={64} color="rgba(255,255,255,0.45)" />
@@ -765,7 +769,7 @@ export function NowPlayingModal() {
               activeOpacity={0.7}
               style={styles.miniHeader}
             >
-              {cover ? <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" /> : null}
+              {cover ? <Image source={{ uri: cover }} style={[styles.miniArt, { backgroundColor: "#1a1a1a" }]} contentFit="cover" cachePolicy="memory-disk" transition={0} /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={styles.miniTitle}>
                   {currentSong.title}
@@ -856,7 +860,7 @@ export function NowPlayingModal() {
               activeOpacity={0.7}
               style={styles.miniHeader}
             >
-              {cover ? <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" /> : null}
+              {cover ? <Image source={{ uri: cover }} style={[styles.miniArt, { backgroundColor: "#1a1a1a" }]} contentFit="cover" cachePolicy="memory-disk" transition={0} /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={styles.miniTitle}>
                   {currentSong.title}
@@ -903,7 +907,7 @@ export function NowPlayingModal() {
                   >
                     <View style={styles.queueArtWrap}>
                       {sCover ? (
-                        <Image source={{ uri: sCover }} style={styles.queueArt} contentFit="cover" cachePolicy="memory-disk" />
+                        <Image source={{ uri: sCover }} style={[styles.queueArt, { backgroundColor: "rgba(255,255,255,0.1)" }]} contentFit="cover" cachePolicy="memory-disk" transition={0} />
                       ) : (
                         <View style={[styles.queueArt, { backgroundColor: "rgba(255,255,255,0.12)" }]} />
                       )}
@@ -1020,7 +1024,7 @@ export function NowPlayingModal() {
               <View style={styles.menuGrabber} />
               <View style={styles.menuHeader}>
                 {cover ? (
-                  <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" />
+                  <Image source={{ uri: cover }} style={[styles.miniArt, { backgroundColor: "#1a1a1a" }]} contentFit="cover" cachePolicy="memory-disk" transition={0} />
                 ) : (
                   <View style={[styles.miniArt, { backgroundColor: "rgba(255,255,255,0.12)" }]} />
                 )}

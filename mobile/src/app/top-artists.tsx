@@ -95,13 +95,13 @@ export default function TopArtistsScreen() {
               <Pressable
                 key={`${artist.name}-${idx}`}
                 onPress={() =>
-                  router.push({ pathname: "/artist/[name]", params: { name: artist.name } })
+                  router.push({ pathname: "/artist/[name]", params: { name: artist.name, image: pic } })
                 }
                 style={styles.card}
               >
                 <View style={{ position: "relative" }}>
                   {pic ? (
-                    <Image source={{ uri: pic }} style={styles.avatar} contentFit="cover" />
+                    <Image source={{ uri: pic }} style={[styles.avatar, { backgroundColor: colors.surfaceAlt }]} contentFit="cover" cachePolicy="memory-disk" transition={0} />
                   ) : (
                     <View
                       style={[

@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { api, resolveUrl } from "@/lib/api";
 import { getMemCache, readCache, writeCache } from "@/lib/cache";
+import { prefetchImages } from "@/lib/image-prefetch";
 import { useAppTheme } from "@/context/theme-context";
 import { useData } from "@/context/data-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
@@ -91,6 +92,8 @@ const FeaturedHeroCarousel = React.memo(function FeaturedHeroCarousel({
                   source={{ uri: slideImg }}
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
                   blurRadius={26}
                 />
               ) : null}
@@ -137,8 +140,11 @@ const FeaturedHeroCarousel = React.memo(function FeaturedHeroCarousel({
                   <Pressable onPress={() => onPlaySlide(slide)} style={styles.heroArtWrap}>
                     <Image
                       source={{ uri: slideImg }}
-                      style={styles.heroArt}
+                      style={[styles.heroArt, { backgroundColor: "#1a1a1a" }]}
                       contentFit="cover"
+                      cachePolicy="memory-disk"
+                      priority="high"
+                      transition={0}
                     />
                   </Pressable>
                 ) : null}
@@ -223,7 +229,13 @@ const QuickPickCard = React.memo(function QuickPickCard({
       ]}
     >
       {cover ? (
-        <Image source={{ uri: cover }} style={styles.jumpImg} contentFit="cover" />
+        <Image
+          source={{ uri: cover }}
+          style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={0}
+        />
       ) : (
         <View style={[styles.jumpImg, { backgroundColor: surfaceAltColor }]} />
       )}
@@ -268,7 +280,13 @@ const HomeSongCard = React.memo(function HomeSongCard({
       style={styles.cardSquare}
     >
       {cover ? (
-        <Image source={{ uri: cover }} style={styles.cardImg} contentFit="cover" />
+        <Image
+          source={{ uri: cover }}
+          style={[styles.cardImg, { backgroundColor: surfaceAltColor }]}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={0}
+        />
       ) : (
         <View style={[styles.cardImg, { backgroundColor: surfaceAltColor }]} />
       )}
@@ -390,6 +408,18 @@ export default function HomeScreen() {
   const recommended = feed?.recommended || EMPTY_SONGS;
   const freshFinds = feed?.new_releases || EMPTY_SONGS;
   const mixes = feed?.mixes || EMPTY_MIXES;
+
+  // Pre-decode Home covers, artist portraits & category banners into Glide RAM+Disk for 0ms scrolling
+  useEffect(() => {
+    const urls: Array<string | undefined> = [];
+    for (const s of popular.slice(0, 14)) urls.push(s.coverUrl);
+    for (const s of recommended.slice(0, 10)) urls.push(s.coverUrl);
+    for (const s of freshFinds.slice(0, 10)) urls.push(s.coverUrl);
+    for (const m of mixes.slice(0, 8)) urls.push(m.cover || m.songs?.[0]?.coverUrl);
+    for (const a of topArtists.slice(0, 12)) urls.push(a.image || a.imageUrl || a.picture || a.coverUrl);
+    for (const c of categories.slice(0, 6)) urls.push(c.image || c.imageUrl || c.coverUrl);
+    if (urls.length > 0) prefetchImages(urls, 48);
+  }, [popular, recommended, freshFinds, mixes, topArtists, categories]);
 
   // Build Hero Banner slides from REAL original trending songs (never karaoke/tribute covers)
   // so every slide has real vocals and is pre-warmed for instant playback!
@@ -664,12 +694,18 @@ export default function HomeScreen() {
                     <Pressable
                       key={`${artist.name}-${idx}`}
                       onPress={() =>
-                        router.push({ pathname: "/artist/[name]", params: { name: artist.name } })
+                        router.push({ pathname: "/artist/[name]", params: { name: artist.name, image: pic } })
                       }
                       style={styles.artistItem}
                     >
                       {pic ? (
-                        <Image source={{ uri: pic }} style={styles.artistAvatar} contentFit="cover" />
+                        <Image
+                          source={{ uri: pic }}
+                          style={[styles.artistAvatar, { backgroundColor: colors.surfaceAlt }]}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                        />
                       ) : (
                         <View
                           style={[
@@ -714,7 +750,13 @@ export default function HomeScreen() {
                       style={styles.mixCard}
                     >
                       {cover ? (
-                        <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                        <Image
+                          source={{ uri: cover }}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                        />
                       ) : null}
                       <LinearGradient
                         colors={["rgba(0,0,0,0.22)", "rgba(0,0,0,0.85)"]}
@@ -772,7 +814,13 @@ export default function HomeScreen() {
                       style={[styles.catCard, { backgroundColor: colors.surfaceAlt }]}
                     >
                       {img ? (
-                        <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                        <Image
+                          source={{ uri: img }}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                        />
                       ) : null}
                       <LinearGradient
                         colors={["transparent", "rgba(0,0,0,0.72)"]}

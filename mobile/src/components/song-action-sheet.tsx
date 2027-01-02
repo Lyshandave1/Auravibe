@@ -139,7 +139,7 @@ export function SongActionSheet() {
 
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
+            <Image source={{ uri: cover }} style={[styles.art, { backgroundColor: colors.surfaceAlt }]} contentFit="cover" cachePolicy="memory-disk" transition={0} />
           ) : (
             <View style={[styles.art, { backgroundColor: colors.surfaceAlt }]} />
           )}

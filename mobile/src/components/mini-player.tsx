@@ -111,7 +111,7 @@ export const MiniPlayer = React.memo(function MiniPlayer({
     <>
       <Tap activeScale={0.99} style={styles.row} onPress={() => setNowPlayingOpen(true)}>
         {cover ? (
-          <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
+          <Image source={{ uri: cover }} style={[styles.art, { backgroundColor: colors.surfaceAlt }]} contentFit="cover" cachePolicy="memory-disk" priority="high" transition={0} />
         ) : (
           <View style={[styles.art, { backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" }]}>
             <Ionicons name="musical-notes" size={18} color={colors.muted} />

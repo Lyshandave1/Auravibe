@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import {
   Modal,
   Pressable as RNPressable,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Image } from "expo-image";
@@ -14,7 +15,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, formatDuration, resolveUrl } from "@/lib/api";
-import { getMemCache, writeCache } from "@/lib/cache";
+import { getMemCache, readCache, writeCache } from "@/lib/cache";
+import { prefetchImages } from "@/lib/image-prefetch";
 import { useAppTheme } from "@/context/theme-context";
 import { useData } from "@/context/data-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
@@ -58,7 +60,13 @@ const LibrarySongRow = React.memo(function LibrarySongRow({
       <Pressable onPress={() => onPress(song, active)} style={styles.songRow}>
         <View style={styles.songArtWrap}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" cachePolicy="memory-disk" />
+            <Image
+              source={{ uri: cover }}
+              style={[styles.songArt, { backgroundColor: surfaceAltColor }]}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
           ) : (
             <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
           )}
@@ -101,6 +109,9 @@ const LibrarySongRow = React.memo(function LibrarySongRow({
 export default function LibraryScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const gridCardWidth = Math.max(120, Math.floor((screenWidth - 32 - 12) / 2));
+  const plImgSize = Math.max(100, gridCardWidth - 20);
   const router = useRouter();
   const { tab: initialTabParam } = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
@@ -108,6 +119,7 @@ export default function LibraryScreen() {
   const { currentSong, isPlaying, playSong, togglePlayPause, openActionSheet } = usePlayer();
 
   const [tab, setTab] = useState<LibTab>("Recently Played");
+  const deferredTab = useDeferredValue(tab);
 
   React.useEffect(() => {
     if (initialTabParam && (LIB_TABS as readonly string[]).includes(initialTabParam)) {
@@ -190,18 +202,78 @@ export default function LibraryScreen() {
   }, [followedArtists]);
 
   const displayedSongs = useMemo(() => {
-    const base = tab === "Favorites" ? favorites : historySongs;
+    const base = deferredTab === "Favorites" ? favorites : historySongs;
     const q = filterText.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
       (s) => s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)
     );
-  }, [tab, favorites, historySongs, filterText]);
+  }, [deferredTab, favorites, historySongs, filterText]);
 
   const displayedSongsRef = useRef<Song[]>(displayedSongs);
   displayedSongsRef.current = displayedSongs;
 
-  // Pre-warm visible tracks & artist profiles per Library tab so EVERY tab feels 100% instant
+  // Pre-decode all Library covers & artist portraits into Glide RAM+Disk so every tab switch is 0ms instant
+  React.useEffect(() => {
+    const urls: Array<string | undefined> = [];
+    for (const a of albums.slice(0, 16)) urls.push(a.coverUrl);
+    for (const p of playlists.slice(0, 12)) urls.push(p.songs?.[0]?.coverUrl || p.coverUrl || p.cover_url);
+    for (const ar of artists.slice(0, 16)) urls.push(ar.coverUrl);
+    for (const s of allSongs.slice(0, 20)) urls.push(s.coverUrl);
+    if (urls.length > 0) prefetchImages(urls, 40);
+  }, [albums, playlists, artists, allSongs]);
+
+  // Eagerly hydrate & prefetch up to 16 followed artists in background batches as soon as Library loads
+  // so tapping ANY followed artist in Library -> Artists opens in 0ms with zero loading spinner!
+  React.useEffect(() => {
+    if (artists.length === 0) return;
+    let cancelled = false;
+    const targets = artists.slice(0, 16);
+
+    (async () => {
+      const missing: Array<{ name: string; key: string }> = [];
+      for (const a of targets) {
+        const key = `artist_${a.name.toLowerCase()}`;
+        if (getMemCache(key)) continue;
+        const disk = await readCache<any>(key);
+        if (cancelled) return;
+        if (disk && ((disk.songs && disk.songs.length > 0) || (disk.topTracks && disk.topTracks.length > 0))) {
+          const list = disk.songs || disk.topTracks || [];
+          prefetchImages([disk.image || disk.imageUrl || disk.picture, ...list.slice(0, 6).map((s: any) => s.coverUrl)], 8);
+          continue;
+        }
+        missing.push({ name: a.name, key });
+      }
+
+      // Fetch missing artist profiles in quiet batches of 3
+      for (let i = 0; i < missing.length && !cancelled; i += 3) {
+        const batch = missing.slice(i, i + 3);
+        await Promise.allSettled(
+          batch.map((item) =>
+            api
+              .get(`/music/artist/${encodeURIComponent(item.name)}`, { timeout: 8000 })
+              .then((res) => {
+                if (!cancelled && res.data) {
+                  writeCache(item.key, res.data);
+                  const list = res.data.songs || res.data.topTracks || [];
+                  prefetchImages(
+                    [res.data.image || res.data.imageUrl || res.data.picture, ...list.slice(0, 6).map((s: any) => s.coverUrl)],
+                    8
+                  );
+                }
+              })
+              .catch(() => {})
+          )
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [artists]);
+
+  // Pre-warm visible tracks per Library tab so EVERY tab feels 100% instant
   React.useEffect(() => {
     if (tab === "Albums") {
       const albumLeads = albums.slice(0, 6).map((a) => a.songs[0]).filter(Boolean);
@@ -209,21 +281,10 @@ export default function LibraryScreen() {
     } else if (tab === "Playlists") {
       const plLeads = playlists.slice(0, 6).map((p) => p.songs?.[0]).filter(Boolean) as Song[];
       if (plLeads.length > 0) prewarmTracks(plLeads, 6);
-    } else if (tab === "Artists") {
-      artists.slice(0, 4).forEach((a) => {
-        const key = `artist_${a.name.toLowerCase()}`;
-        if (getMemCache(key)) return;
-        api
-          .get(`/music/artist/${encodeURIComponent(a.name)}`, { timeout: 8000 })
-          .then((res) => {
-            if (res.data) writeCache(key, res.data);
-          })
-          .catch(() => {});
-      });
     } else if (tab === "Recently Played" || tab === "Favorites") {
       if (displayedSongs.length > 0) prewarmTracks(displayedSongs, 8);
     }
-  }, [tab, displayedSongs, albums, playlists, artists]);
+  }, [tab, displayedSongs, albums, playlists]);
 
   const currentSongId = currentSong ? String(currentSong.id) : "";
 
@@ -314,11 +375,12 @@ export default function LibraryScreen() {
             return (
               <Pressable
                 key={t}
-                hitSlop={8}
-                activeOpacity={0.6}
+                hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                activeOpacity={0.55}
                 onPress={() => {
+                  if (t === tab) return;
                   setTab(t);
-                  setFilterText("");
+                  if (filterText) setFilterText("");
                 }}
                 style={styles.tabUnderlineItem}
               >
@@ -356,7 +418,7 @@ export default function LibraryScreen() {
               <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Open Profile</Text>
             </Pressable>
           </View>
-        ) : tab === "Playlists" ? (
+        ) : deferredTab === "Playlists" ? (
           <View style={styles.grid2}>
             {playlists.map((pl) => {
               const count = pl.songCount ?? pl.song_count ?? pl.songs?.length ?? 0;
@@ -368,12 +430,35 @@ export default function LibraryScreen() {
                 <Pressable
                   key={pl.id}
                   onPress={() => router.push({ pathname: "/playlist/[id]", params: { id: pl.id } })}
-                  style={[styles.plCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  style={[
+                    styles.plCard,
+                    { width: gridCardWidth, backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
                 >
                   {cover ? (
-                    <Image source={{ uri: cover }} style={styles.plImg} contentFit="cover" />
+                    <Image
+                      source={{ uri: cover }}
+                      style={[
+                        styles.plImg,
+                        { width: plImgSize, height: plImgSize, backgroundColor: colors.surfaceAlt },
+                      ]}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={0}
+                    />
                   ) : (
-                    <View style={[styles.plImg, { backgroundColor: colors.surfaceAlt, alignItems: "center", justifyContent: "center" }]}>
+                    <View
+                      style={[
+                        styles.plImg,
+                        {
+                          width: plImgSize,
+                          height: plImgSize,
+                          backgroundColor: colors.surfaceAlt,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        },
+                      ]}
+                    >
                       <Ionicons name="musical-notes" size={32} color={colors.muted} />
                     </View>
                   )}
@@ -388,7 +473,7 @@ export default function LibraryScreen() {
             })}
             <Pressable
               onPress={() => setCreateOpen(true)}
-              style={[styles.createCard, { borderColor: colors.border }]}
+              style={[styles.createCard, { width: gridCardWidth, borderColor: colors.border }]}
             >
               <View style={[styles.plusCircle, { backgroundColor: colors.accentSoft }]}>
                 <Ionicons name="add" size={24} color={colors.accent} />
@@ -396,7 +481,7 @@ export default function LibraryScreen() {
               <Text style={{ color: colors.fg, fontSize: 13, fontWeight: "700" }}>Create Playlist</Text>
             </Pressable>
           </View>
-        ) : tab === "Albums" ? (
+        ) : deferredTab === "Albums" ? (
           albums.length > 0 ? (
             <View style={styles.grid2}>
               {albums.map((alb, idx) => {
@@ -405,12 +490,38 @@ export default function LibraryScreen() {
                   <Pressable
                     key={`${alb.title}-${idx}`}
                     onPress={() => playSong(alb.songs[0], alb.songs)}
-                    style={{ width: "48.2%" }}
+                    style={{ width: gridCardWidth }}
                   >
                     {cover ? (
-                      <Image source={{ uri: cover }} style={styles.albumImg} contentFit="cover" />
+                      <Image
+                        source={{ uri: cover }}
+                        style={[
+                          styles.albumImg,
+                          {
+                            width: gridCardWidth,
+                            height: gridCardWidth,
+                            backgroundColor: colors.surfaceAlt,
+                          },
+                        ]}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={0}
+                      />
                     ) : (
-                      <View style={[styles.albumImg, { backgroundColor: colors.surfaceAlt }]} />
+                      <View
+                        style={[
+                          styles.albumImg,
+                          {
+                            width: gridCardWidth,
+                            height: gridCardWidth,
+                            backgroundColor: colors.surfaceAlt,
+                            alignItems: "center",
+                            justifyContent: "center",
+                          },
+                        ]}
+                      >
+                        <Ionicons name="disc-outline" size={34} color={colors.muted} />
+                      </View>
                     )}
                     <Text numberOfLines={1} style={[styles.cardTitle, { color: colors.fg }]}>
                       {alb.title}
@@ -433,7 +544,7 @@ export default function LibraryScreen() {
               </Text>
             </View>
           )
-        ) : tab === "Artists" ? (
+        ) : deferredTab === "Artists" ? (
           artists.length > 0 ? (
             <View style={styles.grid2}>
               {artists.map((a) => {
@@ -441,11 +552,19 @@ export default function LibraryScreen() {
                 return (
                   <Pressable
                     key={a.name}
-                    onPress={() => router.push({ pathname: "/artist/[name]", params: { name: a.name } })}
-                    style={styles.artistCard}
+                    onPress={() =>
+                      router.push({ pathname: "/artist/[name]", params: { name: a.name, image: pic } })
+                    }
+                    style={[styles.artistCard, { width: gridCardWidth }]}
                   >
                     {pic ? (
-                      <Image source={{ uri: pic }} style={styles.artistImg} contentFit="cover" />
+                      <Image
+                        source={{ uri: pic }}
+                        style={[styles.artistImg, { backgroundColor: colors.surfaceAlt }]}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={0}
+                      />
                     ) : (
                       <View
                         style={[
@@ -496,6 +615,8 @@ export default function LibraryScreen() {
               <View style={styles.actionRow}>
                 <Pressable
                   onPress={handlePlayAll}
+                  hitSlop={8}
+                  activeOpacity={0.58}
                   style={[styles.compactPill, { backgroundColor: colors.accent }]}
                 >
                   <Ionicons name="play" size={13} color="#ffffff" style={{ marginLeft: 1 }} />
@@ -503,6 +624,8 @@ export default function LibraryScreen() {
                 </Pressable>
                 <Pressable
                   onPress={handleShuffle}
+                  hitSlop={8}
+                  activeOpacity={0.58}
                   style={[
                     styles.compactPill,
                     { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
@@ -521,7 +644,7 @@ export default function LibraryScreen() {
                   const active = Boolean(currentSongId && String(song.id) === currentSongId);
                   return (
                     <LibrarySongRow
-                      key={`${song.id}-${idx}`}
+                      key={String(song.id)}
                       song={song}
                       index={idx}
                       active={active}
@@ -599,7 +722,7 @@ const styles = StyleSheet.create({
   tabUnderlineItem: {
     alignItems: "center",
     gap: 5,
-    paddingVertical: 2,
+    paddingVertical: 6,
   },
   tabCapsule: {
     width: 18,
@@ -675,9 +798,9 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   grid2: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 8 },
-  plCard: { width: "48.1%", padding: 10, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth },
-  plImg: { width: "100%", aspectRatio: 1, borderRadius: 12, marginBottom: 8 },
-  albumImg: { width: "100%", aspectRatio: 1, borderRadius: 14, marginBottom: 6 },
+  plCard: { padding: 10, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth },
+  plImg: { borderRadius: 12, marginBottom: 8 },
+  albumImg: { borderRadius: 14, marginBottom: 6 },
   createCard: {
     width: "48.1%",
     minHeight: 175,

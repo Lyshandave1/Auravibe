@@ -92,7 +92,7 @@ export default function ProfileScreen() {
               ]}
             >
               {avatar ? (
-                <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" />
+                <Image source={{ uri: avatar }} style={[styles.avatar, { backgroundColor: colors.surfaceAlt }]} contentFit="cover" cachePolicy="memory-disk" transition={0} />
               ) : (
                 <View style={[styles.avatar, { backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" }]}>
                   <Text style={styles.avatarInitial}>

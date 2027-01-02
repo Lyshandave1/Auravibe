@@ -59,7 +59,13 @@ const SectionSongRow = React.memo(function SectionSongRow({
       <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
         <View style={styles.artWrap}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+            <Image
+              source={{ uri: cover }}
+              style={[styles.art, { backgroundColor: surfaceAltColor }]}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
           ) : (
             <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
           )}

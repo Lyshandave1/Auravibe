@@ -57,7 +57,13 @@ const MixSongRow = React.memo(function MixSongRow({
       <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
         <View style={styles.artWrap}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+            <Image
+              source={{ uri: cover }}
+              style={[styles.art, { backgroundColor: surfaceAltColor }]}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
           ) : (
             <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
           )}
@@ -241,6 +247,8 @@ export default function MixDetailScreen() {
                   source={{ uri: cover }}
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
                   blurRadius={22}
                 />
               ) : null}
@@ -265,7 +273,14 @@ export default function MixDetailScreen() {
 
               <View style={styles.heroRow}>
                 {cover ? (
-                  <Image source={{ uri: cover }} style={styles.heroCover} contentFit="cover" />
+                  <Image
+                    source={{ uri: cover }}
+                    style={[styles.heroCover, { backgroundColor: "#161616" }]}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    priority="high"
+                    transition={0}
+                  />
                 ) : (
                   <View style={[styles.heroCover, { backgroundColor: "#161616" }]} />
                 )}
