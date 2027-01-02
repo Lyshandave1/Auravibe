@@ -108,9 +108,9 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
         {
           opacity: barOpacity,
           backgroundColor:
-            mode === "dark" ? "rgba(22, 24, 32, 0.96)" : "rgba(246, 247, 250, 0.97)",
+            mode === "dark" ? "rgba(14, 14, 14, 0.96)" : "rgba(246, 247, 250, 0.97)",
           borderColor:
-            mode === "dark" ? "rgba(255, 255, 255, 0.14)" : "rgba(15, 23, 42, 0.12)",
+            mode === "dark" ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.12)",
         },
       ]}
     >
@@ -179,12 +179,12 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
           ]}
         >
           {isBuffering ? (
-            <ActivityIndicator size="small" color={mode === "dark" ? "#0b0c10" : "#ffffff"} />
+            <ActivityIndicator size="small" color={mode === "dark" ? "#080808" : "#ffffff"} />
           ) : (
             <Ionicons
               name={isPlaying ? "pause" : "play"}
               size={17}
-              color={mode === "dark" ? "#0b0c10" : "#ffffff"}
+              color={mode === "dark" ? "#080808" : "#ffffff"}
               style={!isPlaying ? { marginLeft: 2 } : undefined}
             />
           )}
