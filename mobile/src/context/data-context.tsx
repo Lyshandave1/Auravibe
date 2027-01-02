@@ -109,13 +109,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     const uid = user.userId || user.id || "u";
     // Instant hydrate from disk cache before network finishes
-    const [cFav, cPl, cHist, cSet, cStats, cSub, cFol] = await Promise.all([
+    const [cFav, cPl, cHist, cSet, cStats, cFol] = await Promise.all([
       readCache<Song[]>(`u_${uid}_favs`),
       readCache<Playlist[]>(`u_${uid}_pls`),
       readCache<HistoryItem[]>(`u_${uid}_hist`),
       readCache<UserSettings>(`u_${uid}_set`),
       readCache<UserStats>(`u_${uid}_stats`),
-      readCache<SubscriptionDetails>(`u_${uid}_sub`),
       readCache<FollowedArtist[]>(`u_${uid}_fol`),
     ]);
     if (cFav) setFavorites(cFav);
@@ -123,16 +122,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (cHist) setHistory(cHist);
     if (cSet) setSettings({ ...DEFAULT_SETTINGS, ...cSet });
     if (cStats) setStats(cStats);
-    if (cSub) setSubscription(cSub);
     if (cFol) setFollowedArtists(cFol);
 
-    const [favRes, plRes, histRes, setRes, statsRes, subRes, followRes] = await Promise.allSettled([
+    const [favRes, plRes, histRes, setRes, statsRes, followRes] = await Promise.allSettled([
       api.get<Song[]>("/favorites"),
       api.get<Playlist[]>("/playlists"),
       api.get<HistoryItem[]>("/history"),
       api.get<UserSettings>("/settings"),
       api.get<UserStats>("/stats"),
-      api.get<SubscriptionDetails>("/subscription/status"),
       api.get<FollowedArtist[]>("/artists/followed"),
     ]);
 
@@ -159,10 +156,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (statsRes.status === "fulfilled" && statsRes.value.data) {
       setStats(statsRes.value.data);
       writeCache(`u_${uid}_stats`, statsRes.value.data);
-    }
-    if (subRes.status === "fulfilled" && subRes.value.data) {
-      setSubscription(subRes.value.data);
-      writeCache(`u_${uid}_sub`, subRes.value.data);
     }
   }, [user]);
 
