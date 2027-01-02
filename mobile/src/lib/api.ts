@@ -102,6 +102,7 @@ export function resolveUrl(url?: string | null, tier: ImageSizeTier = "card"): s
   if (!url) return "";
   const trimmed = url.trim();
   if (!trimmed || PLACEHOLDER_IMG_RE.test(trimmed)) return "";
+  if (trimmed.startsWith("file://")) return trimmed;
   if (/^https?:\/\//i.test(trimmed)) {
     const appleSize = tier === "full" ? "600x600bb" : tier === "avatar" ? "200x200bb" : "300x300bb";
     const deezerSize = tier === "full" ? "500x500" : "250x250";

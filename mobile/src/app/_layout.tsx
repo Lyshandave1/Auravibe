@@ -13,6 +13,7 @@ import { ThemeProvider, useAppTheme } from "@/context/theme-context";
 import { AppSheetHost, AppSheetProvider } from "@/context/sheet-context";
 import { AuthProvider } from "@/context/auth-context";
 import { DataProvider } from "@/context/data-context";
+import { OfflineProvider } from "@/context/offline-context";
 import { PlayerProvider } from "@/context/player-context";
 import { NowPlayingModal } from "@/components/now-playing-modal";
 import { SongActionSheet } from "@/components/song-action-sheet";
@@ -79,9 +80,11 @@ export default function RootLayout() {
         <AppSheetProvider>
           <AuthProvider>
             <DataProvider>
-              <PlayerProvider>
-                <RootNavigator />
-              </PlayerProvider>
+              <OfflineProvider>
+                <PlayerProvider>
+                  <RootNavigator />
+                </PlayerProvider>
+              </OfflineProvider>
             </DataProvider>
           </AuthProvider>
         </AppSheetProvider>
