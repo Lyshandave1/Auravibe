@@ -147,7 +147,25 @@ async function main() {
       const shifted = synced.map((line) => {
         const base = Number((line as any).t ?? line.time ?? 0);
         const nextT = Math.max(0, Math.round((base + delta) * 100) / 100);
-        return { ...line, time: nextT };
+        const nextEnd =
+          typeof line.endTime === "number"
+            ? Math.max(0, Math.round((line.endTime + delta) * 100) / 100)
+            : undefined;
+        const nextWords = Array.isArray(line.words)
+          ? line.words.map((w) => ({
+              ...w,
+              time: Math.max(0, Math.round((Number(w.time || 0) + delta) * 100) / 100),
+              ...(typeof w.endTime === "number"
+                ? { endTime: Math.max(0, Math.round((w.endTime + delta) * 100) / 100) }
+                : {}),
+            }))
+          : undefined;
+        return {
+          ...line,
+          time: nextT,
+          ...(nextEnd !== undefined ? { endTime: nextEnd } : {}),
+          ...(nextWords !== undefined ? { words: nextWords } : {}),
+        };
       });
       await db
         .update(lyricsCache)
@@ -179,19 +197,28 @@ async function main() {
       (synced[0] as any).lrcDuration = durBucket;
     }
     const tvTag = /\btaylors?\s+version\b/i.test(title) ? "|tv" : "";
-    const key = `v9:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
+    const overrideKey = `v9:override:${artist}|${title}${tvTag}`.toLowerCase().trim();
+    const stalePattern = `v9:${artist}|${title}|%`.toLowerCase().trim();
     const plain = synced.map((l) => l.text).join("\n");
     const expireAt = new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000);
 
+    // Clear any stale duration-bucketed cache rows for this song so no old LRC can linger
+    const removedStale = await db
+      .delete(lyricsCache)
+      .where(ilike(lyricsCache.key, stalePattern))
+      .returning({ key: lyricsCache.key });
+
     await db
       .insert(lyricsCache)
-      .values({ key, synced, plain, found: true, expireAt })
+      .values({ key: overrideKey, synced, plain, found: true, expireAt })
       .onConflictDoUpdate({
         target: lyricsCache.key,
         set: { synced, plain, found: true, expireAt },
       });
 
-    console.log(`Saved custom lyrics override: ${key} (${synced.length} lines, first=${synced[0].time}s)`);
+    console.log(
+      `Saved authoritative override: ${overrideKey} (${synced.length} lines, first=${synced[0].time}s, cleared ${removedStale.length} stale bucket(s))`
+    );
     process.exit(0);
   }
 

@@ -1049,6 +1049,7 @@ export async function fetchLyrics(
   const durBucket = effectiveDuration > 0 ? Math.round(effectiveDuration) : 0;
   const tvTag = /\btaylors?\s+version\b/i.test(`${title} ${album}`) ? "|tv" : "";
   const key = `v9:${artist}|${title}|${durBucket}${tvTag}`.toLowerCase().trim();
+  const overrideKey = `v9:override:${artist}|${title}${tvTag}`.toLowerCase().trim();
 
   if (!legacyLyricsCachePurged) {
     legacyLyricsCachePurged = true;
@@ -1063,7 +1064,7 @@ export async function fetchLyrics(
     return inFlightLyricsRequests.get(key)!;
   }
 
-  const promise = fetchLyricsInternal(key, title, artist, effectiveDuration, refresh, album);
+  const promise = fetchLyricsInternal(key, overrideKey, title, artist, effectiveDuration, refresh, album);
   if (!refresh) {
     inFlightLyricsRequests.set(key, promise);
     promise.finally(() => {
@@ -1075,12 +1076,46 @@ export async function fetchLyrics(
 
 async function fetchLyricsInternal(
   key: string,
+  overrideKey: string,
   title: string,
   artist: string,
   duration = 0,
   refresh = false,
   album = ""
 ): Promise<LyricsResponse> {
+  // 1. Always check authoritative manual override (duration-independent) first
+  try {
+    const cleanOverrideTitle = title.replace(/\s*[\(\[].*?[\)\]]/g, "").trim() || title;
+    const cleanOverrideArtist = stripLyricCollaborators(artist);
+    const tvTag = /\btaylors?\s+version\b/i.test(`${title} ${album}`) ? "|tv" : "";
+    const altOverrideKey = `v9:override:${cleanOverrideArtist}|${cleanOverrideTitle}${tvTag}`
+      .toLowerCase()
+      .trim();
+
+    const overrideRow =
+      (await db.query.lyricsCache.findFirst({ where: eq(lyricsCache.key, overrideKey) })) ||
+      (altOverrideKey !== overrideKey
+        ? await db.query.lyricsCache.findFirst({ where: eq(lyricsCache.key, altOverrideKey) })
+        : undefined);
+
+    if (overrideRow && overrideRow.found) {
+      const syncedArr = (overrideRow.synced as SyncedLyricLine[]) || [];
+      if (syncedArr.length > 0) {
+        const savedLrcDur = Number((syncedArr[0] as any)?.lrcDuration || 0);
+        return {
+          found: true,
+          synced: syncedArr,
+          plain: overrideRow.plain || "",
+          ...(savedLrcDur > 0 ? { lrcDuration: savedLrcDur } : {}),
+          source: "override",
+          cached: true,
+        };
+      }
+    }
+  } catch {
+    // Proceed to standard cache/provider lookup on error
+  }
+
   if (!refresh) {
     try {
       const cached = await db.query.lyricsCache.findFirst({
