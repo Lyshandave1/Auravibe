@@ -182,17 +182,12 @@ export default function Legal({ initialSection }: LegalProps) {
 
           <section className="space-y-3">
             <h2 className="text-lg sm:text-xl font-display font-bold text-foreground">
-              5. Pro Subscriptions & Billing
+              5. Voluntary Donations
             </h2>
             <p className="text-muted-foreground leading-relaxed text-sm sm:text-base">
-              Auravibe offers optional paid Pro subscription tiers for enhanced player features
-              (unlimited custom uploads, synchronized karaoke lyrics, and lossless audio bitrate).
-              All subscription billing is securely handled through Stripe, Inc.
-            </p>
-            <p className="text-muted-foreground leading-relaxed text-sm sm:text-base">
-              You may cancel your subscription at any time through the billing portal in your
-              Account Settings. Cancellations take effect at the conclusion of your current billing
-              cycle without penalty.
+              Auravibe is free to use. Users may optionally make a one-time voluntary donation
+              (such as a $1 contribution) to help support server hosting and development. All
+              donations are securely processed through Ko-fi and PayPal and never auto-renew.
             </p>
           </section>
 
