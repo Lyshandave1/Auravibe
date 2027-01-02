@@ -87,10 +87,17 @@ api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   return config;
 });
 
+const PLACEHOLDER_IMG_RE =
+  /d41d8cd98f00b204e9800998ecf8427e|\/(?:cover|artist)\/\/|\/(?:cover|artist)\/\d+x\d+/i;
+
 export function resolveUrl(url?: string | null): string {
   if (!url) return "";
   const trimmed = url.trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (!trimmed || PLACEHOLDER_IMG_RE.test(trimmed)) return "";
+  if (/^https?:\/\//i.test(trimmed)) {
+    // Upgrade small Apple artwork thumbnails (30x30 / 60x60 / 100x100) to crisp 600x600
+    return trimmed.replace(/\/(?:30x30|60x60|100x100)bb\.(jpg|png|webp)(\?.*)?$/i, "/600x600bb.$1$2");
+  }
   if (trimmed.startsWith("/")) return `${BACKEND_URL}${trimmed}`;
   return "";
 }

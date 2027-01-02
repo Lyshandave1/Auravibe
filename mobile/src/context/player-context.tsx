@@ -15,13 +15,22 @@ import { useData } from "./data-context";
 const STREAM_ENGINE_VERSION = "4";
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
 
-function buildMasterStreamUrl(song: Song, videoId = "cloudmaster"): string {
+function buildMasterStreamUrl(
+  song: Song,
+  videoId = "cloudmaster",
+  karaoke = false,
+  vocalLevel = 0
+): string {
   const params = new URLSearchParams();
   params.set("v", STREAM_ENGINE_VERSION);
   if (song.title) params.set("title", song.title);
   if (song.artist) params.set("artist", song.artist);
   if (song.album) params.set("album", song.album);
   if (song.duration) params.set("duration", String(Math.round(song.duration)));
+  if (karaoke && vocalLevel < 100) {
+    params.set("karaoke", "1");
+    params.set("vocals", String(Math.max(0, Math.min(80, Math.round(vocalLevel / 20) * 20))));
+  }
   return `${API_URL}/music/stream/${encodeURIComponent(videoId)}?${params.toString()}`;
 }
 
@@ -83,6 +92,8 @@ interface PlayerContextValue {
   durationSec: number;
   shuffle: boolean;
   repeat: "off" | "all" | "one";
+  karaokeMode: boolean;
+  vocalLevel: number;
   nowPlayingOpen: boolean;
   actionSong: Song | null;
   lyrics: SyncedLyricLine[];
@@ -100,6 +111,8 @@ interface PlayerContextValue {
   seekTo: (sec: number) => Promise<void>;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+  toggleKaraoke: () => void;
+  setVocalLevel: (level: number) => void;
   addToQueue: (song: Song, playNext?: boolean) => void;
 }
 
@@ -117,6 +130,8 @@ const PlayerContext = createContext<PlayerContextValue>({
   durationSec: 0,
   shuffle: false,
   repeat: "off",
+  karaokeMode: false,
+  vocalLevel: 0,
   nowPlayingOpen: false,
   actionSong: null,
   lyrics: [],
@@ -134,6 +149,8 @@ const PlayerContext = createContext<PlayerContextValue>({
   seekTo: async () => {},
   toggleShuffle: () => {},
   cycleRepeat: () => {},
+  toggleKaraoke: () => {},
+  setVocalLevel: () => {},
   addToQueue: () => {},
 });
 
@@ -168,6 +185,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
+  const [karaokeMode, setKaraokeMode] = useState(false);
+  const [vocalLevel, setVocalLevelState] = useState(0);
+  const karaokeModeRef = useRef(false);
+  const vocalLevelRef = useRef(0);
+  const karaokeResumeRef = useRef<{
+    sec: number;
+    shouldPlay: boolean;
+    at: number;
+    sawUnload: boolean;
+  } | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [optimisticPlaying, setOptimisticPlaying] = useState<boolean | null>(null);
   const optimisticPlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -240,7 +267,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       return resolveUrl(song.audioUrl);
     }
     const cachedVid = resolvedIdCacheRef.current.get(String(song.id)) || "cloudmaster";
-    return buildMasterStreamUrl(song, cachedVid);
+    return buildMasterStreamUrl(song, cachedVid, karaokeModeRef.current, vocalLevelRef.current);
   }, []);
 
   const syncLockScreen = useCallback(
@@ -746,6 +773,171 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const karaokePrewarmedRef = useRef<Set<string>>(new Set());
+  const karaokeStepsPrewarmedRef = useRef<Set<string>>(new Set());
+
+  // Silently pre-warm the pure instrumental stream in background when a song is active
+  // so tapping the 🎤 Sing button switches instantaneously with zero loading delay!
+  useEffect(() => {
+    if (!currentSong || isDirectTrack(currentSong)) return;
+    const sid = String(currentSong.id);
+    if (karaokePrewarmedRef.current.has(sid)) return;
+    karaokePrewarmedRef.current.add(sid);
+    if (karaokePrewarmedRef.current.size > 40) {
+      const first = karaokePrewarmedRef.current.values().next().value;
+      if (first) karaokePrewarmedRef.current.delete(first);
+    }
+    const instUrl = `${buildMasterStreamUrl(currentSong, "cloudmaster", true, 0)}&prewarm=1`;
+    const t = setTimeout(() => {
+      fetch(instUrl).catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [currentSong?.id]);
+
+  // Once Karaoke Sing Mode is ON, pre-warm vocal slider steps (20/40/60/80%) sequentially in background
+  // so sliding the vocal bar switches instantaneously (~15ms from backend RAM) with zero loading!
+  useEffect(() => {
+    if (!karaokeMode || !currentSong || isDirectTrack(currentSong)) return;
+    const sid = String(currentSong.id);
+    if (karaokeStepsPrewarmedRef.current.has(sid)) return;
+    karaokeStepsPrewarmedRef.current.add(sid);
+    if (karaokeStepsPrewarmedRef.current.size > 20) {
+      const first = karaokeStepsPrewarmedRef.current.values().next().value;
+      if (first) karaokeStepsPrewarmedRef.current.delete(first);
+    }
+    let cancelled = false;
+    (async () => {
+      for (const step of [40, 60, 20, 80]) {
+        if (cancelled) return;
+        const stepUrl = buildMasterStreamUrl(currentSong, "cloudmaster", true, step);
+        try {
+          await fetch(stepUrl, { headers: { Range: "bytes=0-1023" } });
+        } catch {}
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [karaokeMode, currentSong?.id]);
+
+  const karaokeSwapTokenRef = useRef(0);
+
+  // Resume exact timestamp ONLY after ExoPlayer actually finishes loading the NEW swapped stream
+  // (guards against the stale status.isLoaded === true frame from the previous track!)
+  useEffect(() => {
+    const pending = karaokeResumeRef.current;
+    if (!pending) return;
+    if (!status.isLoaded || status.isBuffering) {
+      pending.sawUnload = true;
+      return;
+    }
+    // Wait until ExoPlayer has transitioned through unload/buffer OR 300ms has elapsed
+    if (!pending.sawUnload && Date.now() - pending.at < 300) return;
+
+    karaokeResumeRef.current = null;
+    try {
+      const targetSec =
+        status.duration > 2 ? Math.min(pending.sec, status.duration - 0.5) : pending.sec;
+      if (targetSec > 0.5 && Math.abs((status.currentTime || 0) - targetSec) > 1.0) {
+        playlist.seekTo(targetSec).catch(() => {});
+      }
+      if (pending.shouldPlay) {
+        playlist.play();
+      }
+    } catch {}
+  }, [status.isLoaded, status.isBuffering, status.duration, status.currentTime, playlist]);
+
+  const reloadCurrentStreamAtPosition = useCallback(() => {
+    const list = queueRef.current;
+    const idx = currentIndexRef.current;
+    const active = idx >= 0 ? list[idx] : null;
+    if (!active || isDirectTrack(active)) return;
+
+    const swapToken = ++karaokeSwapTokenRef.current;
+    const resumeSec = Math.max(0, positionRef.current);
+    const shouldPlay = Boolean(status.playing || optimisticPlaying);
+    const newUri = resolveTrackUri(active);
+    if (!newUri) return;
+
+    const now = Date.now();
+    const pendingSeek = { sec: resumeSec, at: now, until: now + 3500 };
+    pendingSeekRef.current = pendingSeek;
+    setOptimisticSeek(pendingSeek);
+    karaokeResumeRef.current = { sec: resumeSec, shouldPlay, at: now, sawUnload: false };
+
+    try {
+      suppressTrackChangeRef.current = true;
+      if (loadedQueueSigRef.current && idx >= 0 && idx < playlist.trackCount) {
+        playlist.insert({ uri: newUri }, idx + 1);
+        playlist.skipTo(idx + 1);
+        playlist.remove(idx);
+      } else {
+        playlist.clear();
+        for (const item of list) {
+          const uri = resolveTrackUri(item);
+          if (uri) {
+            playlist.add({ uri });
+          }
+        }
+        loadedQueueSigRef.current = list.map((s) => String(s.id)).join("|");
+        playlist.skipTo(idx);
+      }
+      if (shouldPlay) {
+        setOptimisticPlayState(true);
+        playlist.play();
+      }
+      // Safety check if cached stream loaded without toggling status.isLoaded
+      setTimeout(() => {
+        if (swapToken !== karaokeSwapTokenRef.current) return;
+        const p = karaokeResumeRef.current;
+        if (p && status.isLoaded && !status.isBuffering) {
+          karaokeResumeRef.current = null;
+          try {
+            if (p.sec > 0.5) playlist.seekTo(p.sec).catch(() => {});
+            if (p.shouldPlay) playlist.play();
+          } catch {}
+        }
+      }, 450);
+    } catch {
+      karaokeResumeRef.current = null;
+    } finally {
+      setTimeout(() => {
+        suppressTrackChangeRef.current = false;
+      }, 160);
+    }
+  }, [playlist, resolveTrackUri, status.playing, status.isLoaded, status.isBuffering, optimisticPlaying, setOptimisticPlayState]);
+
+  const toggleKaraoke = useCallback(() => {
+    const next = !karaokeModeRef.current;
+    const wasModified = karaokeModeRef.current && vocalLevelRef.current < 100;
+    karaokeModeRef.current = next;
+    setKaraokeMode(next);
+    if (next) {
+      vocalLevelRef.current = 0;
+      setVocalLevelState(0);
+      reloadCurrentStreamAtPosition();
+    } else if (wasModified) {
+      reloadCurrentStreamAtPosition();
+    }
+  }, [reloadCurrentStreamAtPosition]);
+
+  const setVocalLevel = useCallback(
+    (level: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(level / 20) * 20));
+      const changed = !karaokeModeRef.current || vocalLevelRef.current !== clamped;
+      vocalLevelRef.current = clamped;
+      setVocalLevelState(clamped);
+      if (!karaokeModeRef.current) {
+        karaokeModeRef.current = true;
+        setKaraokeMode(true);
+      }
+      if (changed) {
+        reloadCurrentStreamAtPosition();
+      }
+    },
+    [reloadCurrentStreamAtPosition]
+  );
+
   const addToQueue = useCallback(
     (song: Song, playNext = false) => {
       const uri = resolveTrackUri(song);
@@ -830,6 +1022,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       durationSec,
       shuffle,
       repeat,
+      karaokeMode,
+      vocalLevel,
       nowPlayingOpen,
       actionSong: null,
       lyrics,
@@ -847,6 +1041,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       seekTo,
       toggleShuffle,
       cycleRepeat,
+      toggleKaraoke,
+      setVocalLevel,
       addToQueue,
     }),
     [
@@ -858,6 +1054,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       durationSec,
       shuffle,
       repeat,
+      karaokeMode,
+      vocalLevel,
       nowPlayingOpen,
       lyrics,
       plainLyrics,
@@ -873,6 +1071,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       seekTo,
       toggleShuffle,
       cycleRepeat,
+      toggleKaraoke,
+      setVocalLevel,
       addToQueue,
     ]
   );

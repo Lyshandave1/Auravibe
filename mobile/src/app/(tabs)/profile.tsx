@@ -13,6 +13,7 @@ import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { useAuth } from "@/context/auth-context";
 import { useData } from "@/context/data-context";
+import { usePlayer } from "@/context/player-context";
 import { Tap as Pressable } from "@/components/tap";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import { resolveUrl } from "@/lib/api";
@@ -24,6 +25,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, signingIn, signInWithGoogle, logout } = useAuth();
   const { favorites, playlists, history, followedArtists, stats, updateSettings } = useData();
+  const { currentSong } = usePlayer();
 
   const songsPlayed = Math.max(stats?.totalPlays ?? stats?.songsPlayed ?? 0, history.length);
   const favCount = favorites.length;
@@ -71,7 +73,7 @@ export default function ProfileScreen() {
         contentContainerStyle={{
           paddingTop: 10,
           paddingHorizontal: 16,
-          paddingBottom: 150,
+          paddingBottom: insets.bottom + (currentSong ? 132 : 68),
         }}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
@@ -200,9 +202,9 @@ export default function ProfileScreen() {
             />
           </Pressable>
 
-          {/* 2. Support Auravibe ($1 Donation — opens transparent Support card in Settings) */}
+          {/* 2. Support Auravibe ($1 Donation — opens dedicated Support Auravibe screen) */}
           <Pressable
-            onPress={() => router.push({ pathname: "/settings", params: { tab: "Support" } })}
+            onPress={() => router.push("/support")}
             style={[styles.menuRow, { borderBottomColor: colors.border }]}
           >
             <View style={styles.iconPlain}>
@@ -217,7 +219,7 @@ export default function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
 
-          {/* 3. Settings (Playback, Support, Account, Privacy, Application) */}
+          {/* 3. Settings (Playback, Account, Privacy, Application) */}
           <Pressable
             onPress={() => router.push("/settings")}
             style={[styles.menuRow, user ? { borderBottomColor: colors.border } : { borderBottomWidth: 0 }]}
@@ -228,7 +230,7 @@ export default function ProfileScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[styles.menuTitle, { color: colors.fg }]}>Settings</Text>
               <Text style={[styles.menuSub, { color: colors.muted }]}>
-                Playback, Support, Account, Privacy, Application
+                Playback, Account, Privacy, Application
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />

@@ -13,12 +13,14 @@ import { useRouter } from "expo-router";
 import { api, resolveUrl } from "@/lib/api";
 import { getMemCache, readCache, writeCache } from "@/lib/cache";
 import { useAppTheme } from "@/context/theme-context";
+import { usePlayer } from "@/context/player-context";
 import { MiniPlayer } from "@/components/mini-player";
 import { Tap as Pressable } from "@/components/tap";
 import { Artist } from "@/types/api";
 
 export default function TopArtistsScreen() {
   const { colors } = useAppTheme();
+  const { currentSong } = usePlayer();
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
@@ -40,6 +42,18 @@ export default function TopArtistsScreen() {
         if (Array.isArray(res.data)) {
           setArtists(res.data);
           writeCache("top_artists", res.data);
+          // Silently prefetch top 8 artists so tapping any artist opens in 0ms!
+          res.data.slice(0, 8).forEach((art) => {
+            if (!art?.name) return;
+            const aKey = `artist_${art.name.toLowerCase()}`;
+            if (getMemCache(aKey)) return;
+            api
+              .get(`/music/artist/${encodeURIComponent(art.name)}`)
+              .then((r) => {
+                if (r.data) writeCache(aKey, r.data);
+              })
+              .catch(() => {});
+          });
         }
       })
       .catch(() => {})
@@ -53,7 +67,7 @@ export default function TopArtistsScreen() {
       contentContainerStyle={{
         paddingTop: insets.top + 10,
         paddingHorizontal: 16,
-        paddingBottom: 140,
+        paddingBottom: insets.bottom + (currentSong ? 84 : 24),
       }}
       showsVerticalScrollIndicator={false}
       overScrollMode="never"

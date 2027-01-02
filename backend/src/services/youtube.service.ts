@@ -2309,6 +2309,148 @@ function scoreCandidate(
   return score;
 }
 
+export async function resolveInstrumentalYoutubeVideo(
+  title: string,
+  artist: string,
+  duration = 0,
+  refresh = false
+): Promise<string | null> {
+  const cleanTitle =
+    title
+      .replace(/\s*[\(\[].*?[\)\]]/g, "")
+      .replace(/\s*feat\..*$/i, "")
+      .trim() || title;
+  const cleanArtist = stripCollaborators(artist);
+  const durBucket = duration > 0 ? Math.round(duration) : 0;
+  const key = `v9:inst:${cleanArtist}|${cleanTitle}|${durBucket}`.toLowerCase().trim();
+
+  if (!refresh) {
+    try {
+      const cached = await db.query.youtubeCache.findFirst({
+        where: eq(youtubeCache.key, key),
+      });
+      if (cached && Array.isArray(cached.videoIds) && cached.videoIds.length > 0) {
+        const vid = String(cached.videoIds[0]);
+        prewarmDirectAudioStream(vid);
+        return vid;
+      }
+    } catch {}
+  }
+
+  const queries = [
+    `${cleanArtist} ${cleanTitle} official instrumental`,
+    `${cleanArtist} ${cleanTitle} instrumental karaoke`,
+  ];
+
+  const mustHaveRe = /\b(instrumental|karaoke|minus\s*one|no\s*vocals|backing\s*track)\b/i;
+  const rejectRe =
+    /\b(8d|slowed|reverb|sped\s*up|nightcore|tutorial|lesson|reaction|vocal\s*cover|with\s*vocals|with\s*backing|backing\s*vocals|with\s*guide|guide\s*vocals|sing\s*along|vocals\s*only|acapella|a\s*capella|remix|mashup|megamix|concert|piano\s*cover|guitar\s*cover|ukulele|violin|flute|saxophone|cello|music\s*box|8-?bit|lullaby|lo-?fi|ringtone|higher\s*key|lower\s*key|male\s*key|female\s*key|guide\s*melody)\b/i;
+
+  const titleWords = cleanTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !["the", "and", "for", "with", "feat"].includes(w));
+
+  const seen = new Set<string>();
+  const scored: { id: string; score: number }[] = [];
+
+  for (const q of queries) {
+    try {
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+      const res = await axios.get(url, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        timeout: 3500,
+      });
+      const html = String(res.data || "");
+      const jsonMatch =
+        html.match(/var ytInitialData = ({.*?});<\/script>/) ||
+        html.match(/ytInitialData = ({.*?});/);
+      if (!jsonMatch) continue;
+
+      const parsed = JSON.parse(jsonMatch[1]);
+      const contents =
+        parsed.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+          ?.contents;
+      const items = Array.isArray(contents)
+        ? contents.flatMap((sec: any) => sec?.itemSectionRenderer?.contents || [])
+        : [];
+
+      for (const item of items) {
+        const vr = item?.videoRenderer;
+        const vid = vr?.videoId;
+        if (!vid || seen.has(vid)) continue;
+        seen.add(vid);
+
+        const vTitle: string =
+          vr?.title?.runs?.map((r: any) => r.text).join("") || vr?.title?.simpleText || "";
+        if (!mustHaveRe.test(vTitle) || rejectRe.test(vTitle)) continue;
+
+        const lowTitle = vTitle.toLowerCase();
+        // Require strong song-title match so we never return a different song's instrumental
+        if (titleWords.length > 0) {
+          const hits = titleWords.filter((w) => lowTitle.includes(w)).length;
+          if (hits / titleWords.length < 0.6) continue;
+        }
+
+        const lenText: string = vr?.lengthText?.simpleText || "";
+        let vDur = 0;
+        if (lenText) {
+          const parts = lenText.split(":").map((n: string) => parseInt(n, 10) || 0);
+          if (parts.length === 2) vDur = parts[0] * 60 + parts[1];
+          else if (parts.length === 3) vDur = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        }
+        // Reject clips shorter than 60s, longer than 10m, or way off from the song's duration
+        if (vDur > 0 && (vDur < 60 || vDur > 600)) continue;
+        if (duration > 0 && vDur > 0 && Math.abs(vDur - duration) > 25) continue;
+
+        let sc = 0;
+        if (lowTitle.includes("official instrumental")) sc += 65;
+        else if (lowTitle.includes("original instrumental") || lowTitle.includes("studio instrumental")) sc += 55;
+        else if (lowTitle.includes("instrumental")) sc += 45;
+        if (lowTitle.includes("no vocals") || lowTitle.includes("minus one")) sc += 35;
+        if (lowTitle.includes("karaoke")) sc += 10;
+        if (lowTitle.includes(cleanTitle.toLowerCase())) sc += 25;
+        if (cleanArtist && lowTitle.includes(cleanArtist.toLowerCase())) sc += 18;
+        if (/\b(piano|guitar|acoustic)\b/i.test(lowTitle) && !/\b(piano|guitar|acoustic)\b/i.test(cleanTitle)) {
+          sc -= 35;
+        }
+        if (duration > 0 && vDur > 0) {
+          const diff = Math.abs(vDur - duration);
+          if (diff <= 4) sc += 35;
+          else if (diff <= 10) sc += 20;
+          else if (diff <= 18) sc += 8;
+        }
+
+        scored.push({ id: vid, score: sc });
+      }
+      if (scored.some((s) => s.score >= 70)) break;
+    } catch {}
+  }
+
+  if (scored.length === 0) return null;
+  scored.sort((a, b) => b.score - a.score);
+  const bestId = scored[0].id;
+  prewarmDirectAudioStream(bestId);
+
+  try {
+    const expireAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await db
+      .insert(youtubeCache)
+      .values({ key, videoIds: [bestId], expireAt })
+      .onConflictDoUpdate({
+        target: youtubeCache.key,
+        set: { videoIds: [bestId], expireAt, createdAt: new Date() },
+      });
+  } catch {}
+
+  return bestId;
+}
+
 export async function resolveYoutubeVideos(
   title: string,
   artist: string,

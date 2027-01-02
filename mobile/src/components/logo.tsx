@@ -27,7 +27,7 @@ export function LogoIcon({ size = 36 }: LogoIconProps) {
       {bars.map((item, idx) => (
         <LinearGradient
           key={idx}
-          colors={["#FF3366", "#FF6584"]}
+          colors={["#6F4CE0", "#9A82F7"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={{
@@ -56,7 +56,7 @@ export function Logo({ size = "sm", showTagline = true }: LogoProps) {
       <LogoIcon size={iconSize} />
       <View>
         <Text style={[styles.wordmark, { fontSize }]}>
-          <Text style={{ color: "#FF3366" }}>Aura</Text>
+          <Text style={{ color: "#8467F2" }}>Aura</Text>
           <Text style={{ color: colors.fg }}>vibe</Text>
         </Text>
         {showTagline && (

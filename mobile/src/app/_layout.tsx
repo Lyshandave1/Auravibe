@@ -52,7 +52,7 @@ function RootNavigator() {
             animationDuration: 180,
             gestureEnabled: true,
             contentStyle: { backgroundColor: colors.bg },
-            navigationBarColor: colors.bg,
+            navigationBarColor: colors.navBg,
           }}
         >
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
@@ -62,6 +62,7 @@ function RootNavigator() {
           <Stack.Screen name="section/[id]" />
           <Stack.Screen name="top-artists" />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="support" />
         </Stack>
       </NavThemeProvider>
       <NowPlayingModal />

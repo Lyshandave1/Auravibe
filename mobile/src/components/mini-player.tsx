@@ -34,7 +34,7 @@ const MiniProgressBar = React.memo(function MiniProgressBar({
   );
 });
 
-export function MiniPlayer({
+export const MiniPlayer = React.memo(function MiniPlayer({
   inline = false,
   docked = false,
 }: {
@@ -60,6 +60,8 @@ export function MiniPlayer({
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    // When inline inside the tab dock, the parent dock already handles keyboard hide/show
+    if (inline) return;
     const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
     const s1 = Keyboard.addListener(showEvt, () => {
@@ -83,7 +85,7 @@ export function MiniPlayer({
       s2.remove();
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     };
-  }, [barOpacity]);
+  }, [barOpacity, inline]);
 
   const panResponder = useMemo(
     () =>
@@ -102,21 +104,11 @@ export function MiniPlayer({
 
   const isFav = favoriteIds.has(String(currentSong.id));
   const cover = resolveUrl(currentSong.coverUrl);
+  const dockBg = colors.navBg;
+  const dockBorder = colors.border;
 
-  const card = (
-    <Animated.View
-      {...panResponder.panHandlers}
-      style={[
-        inline || docked ? styles.inlineWrapper : styles.wrapper,
-        !inline && !docked && { bottom: Math.max(10, insets.bottom + 4) },
-        {
-          opacity: barOpacity,
-          backgroundColor: mode === "dark" ? "#141414" : "#f6f7fa",
-          borderColor:
-            mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 23, 42, 0.12)",
-        },
-      ]}
-    >
+  const innerContent = (
+    <>
       <Tap activeScale={0.99} style={styles.row} onPress={() => setNowPlayingOpen(true)}>
         {cover ? (
           <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
@@ -195,50 +187,74 @@ export function MiniPlayer({
       </Tap>
 
       <MiniProgressBar accentColor={colors.accent} />
-    </Animated.View>
+    </>
   );
 
   if (docked) {
     return (
-      <View
+      <Animated.View
+        {...panResponder.panHandlers}
         style={[
           styles.dockedShell,
           {
-            backgroundColor: colors.bg,
-            borderTopColor:
-              mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.08)",
-            paddingBottom: Math.max(insets.bottom, 10) + 4,
+            opacity: barOpacity,
+            backgroundColor: dockBg,
+            borderColor: dockBorder,
+            elevation: mode === "dark" ? 10 : 6,
+            paddingBottom: Math.max(insets.bottom, 16) + 6,
           },
         ]}
       >
-        {card}
+        {innerContent}
+      </Animated.View>
+    );
+  }
+
+  if (inline) {
+    return (
+      <View {...panResponder.panHandlers} style={styles.inlineWrapper}>
+        {innerContent}
       </View>
     );
   }
 
-  return card;
-}
+  return (
+    <Animated.View
+      {...panResponder.panHandlers}
+      style={[
+        styles.wrapper,
+        { bottom: Math.max(10, insets.bottom + 4) },
+        {
+          opacity: barOpacity,
+          elevation: 12,
+          backgroundColor: dockBg,
+          borderColor: dockBorder,
+        },
+      ]}
+    >
+      {innerContent}
+    </Animated.View>
+  );
+});
 
 const styles = StyleSheet.create({
   dockedShell: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    left: -1,
+    right: -1,
+    bottom: -2,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -3 },
   },
   inlineWrapper: {
     width: "100%",
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: "hidden",
-    elevation: 10,
-    shadowColor: "#000",
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
   },
   wrapper: {
     position: "absolute",
@@ -256,21 +272,22 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 10,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 9,
+    gap: 11,
   },
   art: {
     width: 42,
     height: 42,
-    borderRadius: 8,
+    borderRadius: 9,
   },
   meta: {
     flex: 1,
     minWidth: 0,
   },
   title: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "700",
   },
   artist: {
@@ -291,7 +308,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   progressTrack: {
-    height: 3,
+    height: 2.5,
     width: "100%",
     backgroundColor: "rgba(128,128,128,0.22)",
   },

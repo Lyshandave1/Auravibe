@@ -117,10 +117,21 @@ async function itunesSearchGet(params: Record<string, any>, timeout = 3800): Pro
   }
 }
 
+const DEEZER_PLACEHOLDER_HASH = "d41d8cd98f00b204e9800998ecf8427e";
+
+function isValidCoverUrl(url?: string): boolean {
+  if (!url) return false;
+  const u = url.trim();
+  if (!u) return false;
+  if (u.includes(DEEZER_PLACEHOLDER_HASH)) return false;
+  if (u.includes("/cover//") || u.includes("/artist//")) return false;
+  if (/\/(?:cover|artist)\/\d+x\d+/.test(u)) return false;
+  return true;
+}
+
 export function normalizeItunesTrack(item: any): Song {
-  const artwork = (item.artworkUrl100 || "")
-    .replace("100x100bb.jpg", "600x600bb.jpg")
-    .replace("100x100bb.png", "600x600bb.png");
+  const rawArt = String(item.artworkUrl100 || item.artworkUrl60 || item.artworkUrl30 || "").trim();
+  const artwork = rawArt.replace(/\/\d+x\d+bb\.(jpg|png|webp)(\?.*)?$/i, "/600x600bb.$1$2");
 
   return {
     id: String(item.trackId || item.collectionId || Math.random().toString(36).substring(2)),
@@ -143,12 +154,14 @@ export function normalizeItunesTrack(item: any): Song {
 }
 
 function normalizeDeezerTrack(dt: any, genre = ""): Song {
+  const rawCover = dt.album?.cover_big || dt.album?.cover_xl || dt.album?.cover_medium || "";
+  const coverUrl = isValidCoverUrl(rawCover) ? rawCover : "";
   return {
     id: `dz_${dt.id}`,
     title: String(dt.title || "").trim(),
     artist: String(dt.artist?.name || "").trim(),
     album: String(dt.album?.title || "").trim(),
-    coverUrl: dt.album?.cover_big || dt.album?.cover_xl || dt.album?.cover_medium || "",
+    coverUrl,
     audioUrl: dt.preview || "",
     duration: Number(dt.duration || 0),
     genre,
@@ -342,7 +355,7 @@ function registerOfficialRegionalArtistId(
 }
 
 function isValidDeezerArtistPortrait(url?: string): boolean {
-  return Boolean(url && !url.includes("/artist//") && !/\/artist\/\d+x\d+/.test(url));
+  return isValidCoverUrl(url);
 }
 
 function computeTrackReleaseQuality(song: Song): number {
@@ -401,7 +414,15 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
     if (!existing) {
       canonicalMap.set(dedupeKey, { song, quality, firstIndex: idx });
     } else if (quality > existing.quality) {
-      canonicalMap.set(dedupeKey, { song, quality, firstIndex: existing.firstIndex });
+      const mergedSong = !song.coverUrl && existing.song.coverUrl
+        ? { ...song, coverUrl: existing.song.coverUrl }
+        : song;
+      canonicalMap.set(dedupeKey, { song: mergedSong, quality, firstIndex: existing.firstIndex });
+    } else if (!existing.song.coverUrl && song.coverUrl) {
+      canonicalMap.set(dedupeKey, {
+        ...existing,
+        song: { ...existing.song, coverUrl: song.coverUrl },
+      });
     }
   });
 
@@ -490,18 +511,18 @@ export async function resolveArtistImage(
   const memPortrait = l1Cache.get<string>(officialKey);
   if (memPortrait !== undefined && memPortrait !== "") return memPortrait;
 
-  const memProfile = l1Cache.get<any>(`artist_v10:${cc}:${compact}`);
-  if (memProfile?.coverUrl) {
+  const memProfile = l1Cache.get<any>(`artist_v12:${cc}:${compact}`);
+  if (memProfile?.coverUrl && isValidCoverUrl(memProfile.coverUrl)) {
     l1Cache.set(officialKey, memProfile.coverUrl, 86400);
     return memProfile.coverUrl;
   }
 
   try {
     const dbProfile = await db.query.artistCache.findFirst({
-      where: eq(artistCache.nameKey, `artist_v10:${cc}:${compact}`),
+      where: eq(artistCache.nameKey, `artist_v12:${cc}:${compact}`),
     });
     const info = dbProfile?.artistInfo as any;
-    if (info?.coverUrl) {
+    if (info?.coverUrl && isValidCoverUrl(info.coverUrl)) {
       l1Cache.set(officialKey, info.coverUrl, 86400);
       return info.coverUrl;
     }
@@ -3284,8 +3305,10 @@ async function computeArtistDetailsFresh(
       if (!prev) {
         deduped.set(key, item);
       } else {
+        const winner = item.releaseQuality > prev.releaseQuality ? item.song : prev.song;
+        const fallbackCover = item.song.coverUrl || prev.song.coverUrl || "";
         deduped.set(key, {
-          song: item.releaseQuality > prev.releaseQuality ? item.song : prev.song,
+          song: winner.coverUrl ? winner : { ...winner, coverUrl: fallbackCover },
           popularityScore: Math.max(prev.popularityScore, item.popularityScore),
           releaseQuality: Math.max(prev.releaseQuality, item.releaseQuality),
         });

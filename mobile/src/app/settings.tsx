@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Linking,
   Platform,
@@ -10,24 +10,16 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { requestNotificationPermissionsAsync } from "expo-audio";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
 import { Tap as Pressable } from "@/components/tap";
 import { ToggleSwitch } from "@/components/toggle-switch";
-import { KofiDonationSheet } from "@/components/kofi-donation-sheet";
 
-const TABS = ["Playback", "Support", "Account", "Privacy", "Application"] as const;
+const TABS = ["Playback", "Account", "Privacy", "Application"] as const;
 type SettingsTab = (typeof TABS)[number];
-
-const SUPPORT_PERKS = [
-  "Keeps Auravibe 100% free & ad-free for everyone",
-  "Covers high-speed 320kbps audio streaming servers",
-  "Funds continuous mobile & desktop updates",
-  "One-time $1 contribution — zero recurring charges",
-];
 
 const QUALITIES = [
   { id: "low", label: "Low (128 kbps)" },
@@ -47,23 +39,10 @@ export default function SettingsScreen() {
   const { showSheet } = useAppSheet();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string }>();
   const { settings, updateSettings } = useData();
   const { user, logout } = useAuth();
 
-  const resolveInitialTab = (raw?: string): SettingsTab => {
-    const match = TABS.find((t) => t.toLowerCase() === String(raw || "").toLowerCase());
-    return match || "Playback";
-  };
-
-  const [tab, setTab] = useState<SettingsTab>(() => resolveInitialTab(params.tab));
-  const [donateSheetOpen, setDonateSheetOpen] = useState(false);
-
-  useEffect(() => {
-    if (params.tab) {
-      setTab(resolveInitialTab(params.tab));
-    }
-  }, [params.tab]);
+  const [tab, setTab] = useState<SettingsTab>("Playback");
 
   const openQualityPicker = () => {
     const current = settings.audioQuality || "high";
@@ -139,7 +118,7 @@ export default function SettingsScreen() {
         contentContainerStyle={{
           paddingTop: 10,
           paddingHorizontal: 16,
-          paddingBottom: 120,
+          paddingBottom: Math.max(insets.bottom, 24) + 24,
         }}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
@@ -222,69 +201,6 @@ export default function SettingsScreen() {
               </View>
             }
           />
-        </View>
-      )}
-
-      {tab === "Support" && (
-        <View style={{ paddingTop: 14 }}>
-          <View
-            style={[
-              styles.supportCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.supportHeader}>
-              <View
-                style={[
-                  styles.supportHeartBadge,
-                  { backgroundColor: "rgba(244, 63, 94, 0.14)" },
-                ]}
-              >
-                <Ionicons name="heart" size={18} color={colors.accent} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[styles.supportTitle, { color: colors.fg }]}>
-                  Support Auravibe
-                </Text>
-                <Text style={[styles.supportSub, { color: colors.muted }]}>
-                  One-time $1 donation · No subscription · Never auto-renews
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.priceRow}>
-              <Text style={[styles.priceNum, { color: colors.fg }]}>$1</Text>
-              <Text style={[styles.priceUnit, { color: colors.muted }]}>USD · one-time</Text>
-            </View>
-
-            <Text style={[styles.supportBody, { color: colors.muted }]}>
-              Auravibe is completely free to use. If you enjoy the app, a $1 contribution goes
-              directly toward keeping our streaming servers fast, free, and ad-free.
-            </Text>
-
-            <View style={[styles.supportDivider, { backgroundColor: colors.border }]} />
-
-            <View style={{ gap: 10, marginBottom: 18 }}>
-              {SUPPORT_PERKS.map((perk) => (
-                <View key={perk} style={styles.perkRow}>
-                  <Ionicons name="checkmark" size={15} color={colors.accent} />
-                  <Text style={[styles.perkText, { color: colors.fg }]}>{perk}</Text>
-                </View>
-              ))}
-            </View>
-
-            <Pressable
-              onPress={() => setDonateSheetOpen(true)}
-              style={[styles.donateBtn, { backgroundColor: colors.accent }]}
-            >
-              <Ionicons name="heart" size={15} color="#ffffff" />
-              <Text style={styles.donateBtnText}>Donate $1</Text>
-            </Pressable>
-
-            <Text style={[styles.supportFoot, { color: colors.muted }]}>
-              Powered by Ko-fi · PayPal, Visa, Mastercard, Maya & GCash Card supported
-            </Text>
-          </View>
         </View>
       )}
 
@@ -464,11 +380,6 @@ export default function SettingsScreen() {
         </View>
       )}
       </ScrollView>
-
-      <KofiDonationSheet
-        visible={donateSheetOpen}
-        onClose={() => setDonateSheetOpen(false)}
-      />
     </View>
   );
 }
@@ -500,52 +411,5 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
-  },
-  supportCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-  },
-  supportHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 14,
-  },
-  supportHeartBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  supportTitle: { fontSize: 16, fontWeight: "800" },
-  supportSub: { fontSize: 11.5, marginTop: 2 },
-  priceRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 6,
-    marginBottom: 10,
-  },
-  priceNum: { fontSize: 28, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  priceUnit: { fontSize: 12, fontWeight: "600" },
-  supportBody: { fontSize: 13, lineHeight: 19 },
-  supportDivider: { height: StyleSheet.hairlineWidth, marginVertical: 16 },
-  perkRow: { flexDirection: "row", alignItems: "center", gap: 9 },
-  perkText: { fontSize: 13, flex: 1 },
-  donateBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    height: 44,
-    borderRadius: 999,
-  },
-  donateBtnText: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
-  supportFoot: {
-    fontSize: 11,
-    textAlign: "center",
-    marginTop: 12,
-    lineHeight: 16,
   },
 });

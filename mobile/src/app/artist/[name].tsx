@@ -4,6 +4,7 @@ import {
   FlatList,
   Keyboard,
   LayoutAnimation,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -41,6 +42,25 @@ interface ArtistPayload {
 
 const ROW_HEIGHT = 62;
 
+const DUMMY_TRACK_RE =
+  /\b(karaoke|ringtone|8d audio|slowed\s*\+?\s*reverb|sped up|nightcore|tribute to|made famous by|originally performed by|backing track|instrumental cover|cover version)\b/i;
+
+function isCleanTrack(song: Song): boolean {
+  if (!song || !song.title || !song.title.trim()) return false;
+  if (DUMMY_TRACK_RE.test(song.title)) return false;
+  if (song.album && DUMMY_TRACK_RE.test(song.album)) return false;
+  if (typeof song.duration === "number" && song.duration > 0 && song.duration < 30) {
+    return false;
+  }
+  return true;
+}
+
+interface ArtistAlbumGroup {
+  title: string;
+  coverUrl?: string;
+  tracks: Song[];
+}
+
 interface ArtistTrackRowProps {
   song: Song;
   index: number;
@@ -50,77 +70,79 @@ interface ArtistTrackRowProps {
   mutedColor: string;
   accentColor: string;
   surfaceAltColor: string;
+  borderColor: string;
   onPress: (song: Song, isCurrent: boolean) => void;
   onMore: (song: Song) => void;
 }
 
 const ArtistTrackRow = React.memo(function ArtistTrackRow({
   song,
-  index,
   isCurrent,
   isPlaying,
   fgColor,
   mutedColor,
   accentColor,
   surfaceAltColor,
+  borderColor,
   onPress,
   onMore,
 }: ArtistTrackRowProps) {
   const cover = resolveUrl(song.coverUrl);
   return (
-    <Pressable
-      onPress={() => onPress(song, isCurrent)}
-      style={[
-        styles.songRow,
-        isCurrent && { backgroundColor: surfaceAltColor },
-      ]}
-    >
-      <View style={styles.rankWrap}>
-        {isCurrent ? (
-          <PlayingBars playing={isPlaying} color={accentColor} />
-        ) : (
-          <Text numberOfLines={1} style={[styles.rank, { color: mutedColor }]}>
-            {index + 1}
+    <View>
+      <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
+        <View style={styles.artWrap}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+          ) : (
+            <View
+              style={[
+                styles.art,
+                { backgroundColor: surfaceAltColor, alignItems: "center", justifyContent: "center" },
+              ]}
+            >
+              <Ionicons name="musical-notes" size={18} color={mutedColor} />
+            </View>
+          )}
+          {isCurrent && (
+            <View style={styles.artPlayingOverlay}>
+              <PlayingBars playing={isPlaying} color="#ffffff" />
+            </View>
+          )}
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.songTitle,
+              { color: isCurrent ? accentColor : fgColor },
+            ]}
+          >
+            {song.title}
           </Text>
-        )}
-      </View>
+          <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
+            {song.album || song.artist}
+          </Text>
+        </View>
 
-      {cover ? (
-        <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
-      ) : (
-        <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
-      )}
+        <Text style={[styles.durText, { color: mutedColor }]}>
+          {formatDuration(song.duration)}
+        </Text>
 
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.songTitle,
-            { color: isCurrent ? accentColor : fgColor },
-          ]}
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onMore(song);
+          }}
+          hitSlop={10}
+          style={styles.actionIconBtn}
         >
-          {song.title}
-        </Text>
-        <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
-          {song.album || song.artist}
-        </Text>
-      </View>
-
-      <Text style={[styles.durText, { color: mutedColor }]}>
-        {formatDuration(song.duration)}
-      </Text>
-
-      <Pressable
-        onPress={(e) => {
-          e.stopPropagation();
-          onMore(song);
-        }}
-        hitSlop={10}
-        style={styles.actionIconBtn}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+          <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+        </Pressable>
       </Pressable>
-    </Pressable>
+      <View style={[styles.rowDivider, { backgroundColor: borderColor }]} />
+    </View>
   );
 });
 
@@ -142,10 +164,29 @@ export default function ArtistScreen() {
   const { followedArtistKeys, toggleFollowArtist } = useData();
 
   const cacheKey = `artist_${artistName.toLowerCase()}`;
-  const [data, setData] = useState<ArtistPayload | null>(() =>
-    getMemCache<ArtistPayload>(cacheKey)
-  );
-  const [loading, setLoading] = useState(() => !getMemCache<ArtistPayload>(cacheKey));
+  const topArtistSeed = useMemo(() => {
+    const cachedTop = getMemCache<Array<{ name?: string; image?: string; imageUrl?: string; picture?: string; fans?: number; monthlyListeners?: number }>>("top_artists");
+    if (!Array.isArray(cachedTop) || !artistName) return null;
+    const target = artistName.toLowerCase().trim();
+    return cachedTop.find((a) => (a.name || "").toLowerCase().trim() === target) || null;
+  }, [artistName]);
+
+  const [data, setData] = useState<ArtistPayload | null>(() => {
+    const mem = getMemCache<ArtistPayload>(cacheKey);
+    if (mem) return mem;
+    if (topArtistSeed) {
+      return {
+        name: topArtistSeed.name || artistName,
+        image: topArtistSeed.image || topArtistSeed.imageUrl || topArtistSeed.picture,
+        monthlyListeners: topArtistSeed.monthlyListeners || topArtistSeed.fans,
+      };
+    }
+    return null;
+  });
+  const [loading, setLoading] = useState(() => {
+    const mem = getMemCache<ArtistPayload>(cacheKey);
+    return !(mem && ((mem.songs && mem.songs.length > 0) || (mem.topTracks && mem.topTracks.length > 0)));
+  });
   const [showFilter, setShowFilter] = useState(false);
   const [filterText, setFilterText] = useState("");
   const filterInputRef = useRef<any>(null);
@@ -187,6 +228,21 @@ export default function ArtistScreen() {
     if (!artistName) return;
     let cancelled = false;
 
+    // Immediately sync RAM cache or topArtistSeed if navigating between artists
+    const mem = getMemCache<ArtistPayload>(cacheKey);
+    if (mem) {
+      setData(mem);
+      if ((mem.songs && mem.songs.length > 0) || (mem.topTracks && mem.topTracks.length > 0)) {
+        setLoading(false);
+      }
+    } else if (topArtistSeed) {
+      setData({
+        name: topArtistSeed.name || artistName,
+        image: topArtistSeed.image || topArtistSeed.imageUrl || topArtistSeed.picture,
+        monthlyListeners: topArtistSeed.monthlyListeners || topArtistSeed.fans,
+      });
+    }
+
     readCache<ArtistPayload>(cacheKey).then((cached) => {
       if (!cancelled && cached) {
         setData(cached);
@@ -210,11 +266,50 @@ export default function ArtistScreen() {
     return () => {
       cancelled = true;
     };
-  }, [artistName, cacheKey]);
+  }, [artistName, cacheKey, topArtistSeed]);
 
-  const tracks = useMemo(() => data?.songs || data?.topTracks || [], [data]);
+  const tracks = useMemo(() => {
+    const raw = data?.songs || data?.topTracks || [];
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const clean: Song[] = [];
+    for (const s of raw) {
+      if (!isCleanTrack(s)) continue;
+      const idKey = String(s.id);
+      const normTitle = s.title
+        .toLowerCase()
+        .replace(/\s*[\(\[].*?[\)\]]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+      if (seenIds.has(idKey) || (normTitle && seenTitles.has(normTitle))) continue;
+      seenIds.add(idKey);
+      if (normTitle) seenTitles.add(normTitle);
+      clean.push(s);
+    }
+    return clean;
+  }, [data]);
   const tracksRef = useRef<Song[]>(tracks);
   tracksRef.current = tracks;
+
+  const artistAlbums = useMemo<ArtistAlbumGroup[]>(() => {
+    const map = new Map<string, ArtistAlbumGroup>();
+    for (const s of tracks) {
+      const albTitle = (s.album || "").trim();
+      if (!albTitle) continue;
+      const key = albTitle.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.tracks.push(s);
+        if (!existing.coverUrl && s.coverUrl) existing.coverUrl = s.coverUrl;
+      } else {
+        map.set(key, {
+          title: albTitle,
+          coverUrl: s.coverUrl,
+          tracks: [s],
+        });
+      }
+    }
+    return Array.from(map.values()).slice(0, 12);
+  }, [tracks]);
 
   // Pre-warm top 8 visible tracks in backend RAM so tapping ANY song starts instantaneously!
   useEffect(() => {
@@ -289,7 +384,7 @@ export default function ArtistScreen() {
       return;
     }
     toggleFollowArtist(targetName, heroImg);
-  }, [data?.name, artistName, user, showSheet, signInWithGoogle, toggleFollowArtist, heroImg, router]);
+  }, [data?.name, artistName, user, showSheet, signInWithGoogle, toggleFollowArtist, heroImg]);
 
   const handleArtistMore = useCallback(() => {
     const targetName = data?.name || artistName;
@@ -335,6 +430,7 @@ export default function ArtistScreen() {
             mutedColor={colors.muted}
             accentColor={colors.accent}
             surfaceAltColor={colors.surfaceAlt}
+            borderColor={colors.border}
             onPress={handleTrackPress}
             onMore={openActionSheet}
           />
@@ -348,15 +444,57 @@ export default function ArtistScreen() {
       colors.muted,
       colors.accent,
       colors.surfaceAlt,
+      colors.border,
       handleTrackPress,
       openActionSheet,
     ]
   );
 
-  const keyExtractor = useCallback(
-    (item: Song, index: number) => `${item.id}-${index}`,
-    []
-  );
+  const keyExtractor = useCallback((item: Song) => String(item.id), []);
+
+  const listFooter = useMemo(() => {
+    if (loading || filterText.trim() || artistAlbums.length === 0) return undefined;
+    return (
+      <View style={styles.albumsSection}>
+        <Text style={[styles.sectionTitle, { color: colors.fg, paddingHorizontal: 16 }]}>
+          Albums &amp; Singles
+        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.albumsList}
+        >
+          {artistAlbums.map((alb) => {
+            const cover = resolveUrl(alb.coverUrl);
+            return (
+              <Pressable
+                key={alb.title}
+                onPress={() => playSong(alb.tracks[0], alb.tracks)}
+                style={styles.albumCard}
+              >
+                {cover ? (
+                  <Image
+                    source={{ uri: cover }}
+                    style={styles.albumImg}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                ) : (
+                  <View style={[styles.albumImg, { backgroundColor: colors.surfaceAlt }]} />
+                )}
+                <Text numberOfLines={1} style={[styles.albumTitle, { color: colors.fg }]}>
+                  {alb.title}
+                </Text>
+                <Text numberOfLines={1} style={[styles.albumSub, { color: colors.muted }]}>
+                  {alb.tracks.length === 1 ? "Single" : `${alb.tracks.length} tracks`}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+    );
+  }, [loading, filterText, artistAlbums, colors.fg, colors.muted, colors.surfaceAlt, playSong]);
 
   const listHeader = (
     <View>
@@ -476,25 +614,25 @@ export default function ArtistScreen() {
 
           <Pressable
             onPress={handleFollow}
+            hitSlop={8}
+            activeOpacity={0.6}
             style={[
               styles.followPill,
               {
-                backgroundColor: following ? colors.accent : colors.surface,
+                backgroundColor: following ? colors.surface : "transparent",
                 borderColor: following
-                  ? colors.accent
+                  ? colors.border
                   : mode === "dark"
                     ? "rgba(255,255,255,0.28)"
                     : "rgba(15,23,42,0.24)",
               },
             ]}
           >
-            <Text
-              style={[
-                styles.followText,
-                { color: following ? "#ffffff" : colors.fg },
-              ]}
-            >
-              {following ? "FOLLOWING" : "FOLLOW"}
+            {following && (
+              <Ionicons name="checkmark" size={15} color={colors.accent} />
+            )}
+            <Text style={[styles.followText, { color: colors.fg }]}>
+              {following ? "Following" : "Follow"}
             </Text>
           </Pressable>
 
@@ -522,6 +660,7 @@ export default function ArtistScreen() {
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
         ListEmptyComponent={
           loading ? (
             <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 28 }} />
@@ -533,7 +672,7 @@ export default function ArtistScreen() {
             </Text>
           )
         }
-        contentContainerStyle={{ paddingBottom: 130 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (currentSong ? 84 : 24) }}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
         keyboardShouldPersistTaps="handled"
@@ -629,7 +768,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     elevation: 6,
-    shadowColor: "#f43f5e",
+    shadowColor: "#8467F2",
     shadowOpacity: 0.35,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
@@ -647,13 +786,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderRadius: 999,
     borderWidth: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 5,
   },
   followText: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1,
+    fontSize: 13,
+    fontWeight: "700",
   },
   sectionTitle: { fontSize: 18, fontWeight: "800", marginBottom: 10 },
   songRow: {
@@ -675,9 +815,36 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  art: { width: 44, height: 44, borderRadius: 8 },
+  artWrap: {
+    position: "relative",
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  art: { width: 46, height: 46, borderRadius: 9 },
+  artPlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 74,
+  },
   songTitle: { fontSize: 14, fontWeight: "700" },
   songSub: { fontSize: 12, marginTop: 2 },
   durText: { fontSize: 12, fontVariant: ["tabular-nums"], marginHorizontal: 2 },
   actionIconBtn: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  albumsSection: { marginTop: 24, marginBottom: 8 },
+  albumsList: { paddingHorizontal: 16, gap: 14 },
+  albumCard: { width: 132 },
+  albumImg: { width: 132, height: 132, borderRadius: 12, marginBottom: 8 },
+  albumTitle: { fontSize: 13, fontWeight: "700" },
+  albumSub: { fontSize: 11, marginTop: 2 },
 });

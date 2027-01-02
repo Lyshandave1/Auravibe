@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Keyboard,
   ScrollView,
@@ -39,6 +38,7 @@ interface SearchSongRowProps {
   mutedColor: string;
   accentColor: string;
   surfaceAltColor: string;
+  borderColor: string;
   onPress: (song: Song, isCurrent: boolean) => void;
   onMore: (song: Song) => void;
 }
@@ -51,53 +51,53 @@ const SearchSongRow = React.memo(function SearchSongRow({
   mutedColor,
   accentColor,
   surfaceAltColor,
+  borderColor,
   onPress,
   onMore,
 }: SearchSongRowProps) {
   const cover = resolveUrl(song.coverUrl);
   return (
-    <Pressable
-      onPress={() => onPress(song, isCurrent)}
-      style={[
-        styles.songRow,
-        isCurrent && { backgroundColor: surfaceAltColor },
-      ]}
-    >
-      {isCurrent && (
-        <View style={styles.barsWrap}>
-          <PlayingBars playing={isPlaying} color={accentColor} />
+    <View>
+      <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
+        <View style={styles.songArtWrap}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" cachePolicy="memory-disk" />
+          ) : (
+            <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
+          )}
+          {isCurrent && (
+            <View style={styles.artPlayingOverlay}>
+              <PlayingBars playing={isPlaying} color="#ffffff" />
+            </View>
+          )}
         </View>
-      )}
-      {cover ? (
-        <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" />
-      ) : (
-        <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
-      )}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          numberOfLines={1}
-          style={[styles.songTitle, { color: isCurrent ? accentColor : fgColor }]}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={[styles.songTitle, { color: isCurrent ? accentColor : fgColor }]}
+          >
+            {song.title}
+          </Text>
+          <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
+            {song.artist}
+          </Text>
+        </View>
+        <Text style={[styles.durText, { color: mutedColor }]}>
+          {formatDuration(song.duration)}
+        </Text>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onMore(song);
+          }}
+          hitSlop={10}
+          style={styles.moreBtn}
         >
-          {song.title}
-        </Text>
-        <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
-          {song.artist}
-        </Text>
-      </View>
-      <Text style={[styles.durText, { color: mutedColor }]}>
-        {formatDuration(song.duration)}
-      </Text>
-      <Pressable
-        onPress={(e) => {
-          e.stopPropagation();
-          onMore(song);
-        }}
-        hitSlop={10}
-        style={styles.moreBtn}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+          <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+        </Pressable>
       </Pressable>
-    </Pressable>
+      <View style={[styles.rowDivider, { backgroundColor: borderColor }]} />
+    </View>
   );
 });
 
@@ -388,6 +388,7 @@ export default function SearchScreen() {
             mutedColor={colors.muted}
             accentColor={colors.accent}
             surfaceAltColor={colors.surfaceAlt}
+            borderColor={colors.border}
             onPress={handleTrackPress}
             onMore={handleMorePress}
           />
@@ -413,7 +414,7 @@ export default function SearchScreen() {
   const listHeader = useMemo(
     () => (
       <View style={{ paddingHorizontal: 16 }}>
-        {/* Filter Pills when searching */}
+        {/* Minimal Capsule Filter Tabs when searching */}
         {hasQuery && (
           <View style={styles.filterRow}>
             {(["All", "Songs", "Artists"] as const).map((f) => {
@@ -421,24 +422,26 @@ export default function SearchScreen() {
               return (
                 <Pressable
                   key={f}
+                  hitSlop={8}
+                  activeOpacity={0.6}
                   onPress={() => setFilter(f)}
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: active ? colors.accent : colors.surface,
-                      borderColor: active ? colors.accent : colors.border,
-                    },
-                  ]}
+                  style={styles.filterTabItem}
                 >
                   <Text
                     style={{
-                      fontSize: 12,
-                      fontWeight: "700",
-                      color: active ? "#ffffff" : colors.fg,
+                      fontSize: 14,
+                      fontWeight: active ? "800" : "600",
+                      color: active ? colors.fg : colors.muted,
                     }}
                   >
                     {f}
                   </Text>
+                  <View
+                    style={[
+                      styles.filterCapsule,
+                      { backgroundColor: active ? colors.accent : "transparent" },
+                    ]}
+                  />
                 </Pressable>
               );
             })}
@@ -651,10 +654,8 @@ export default function SearchScreen() {
             style={[styles.input, { color: colors.fg }]}
             returnKeyType="search"
           />
-          {searching ? (
-            <ActivityIndicator size="small" color={colors.accent} />
-          ) : query.length > 0 ? (
-            <Pressable onPress={() => setQuery("")} hitSlop={8}>
+          {query.length > 0 ? (
+            <Pressable onPress={() => setQuery("")} hitSlop={10} activeOpacity={0.55}>
               <Ionicons name="close-circle" size={18} color={colors.muted} />
             </Pressable>
           ) : null}
@@ -673,8 +674,9 @@ export default function SearchScreen() {
             </Text>
           ) : undefined
         }
-        contentContainerStyle={{ paddingBottom: 150 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (currentSong ? 132 : 68) }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
         initialNumToRender={12}
@@ -687,7 +689,7 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 26, fontWeight: "800", marginBottom: 12 },
+  heading: { fontSize: 28, fontWeight: "800", letterSpacing: -0.5, marginBottom: 12 },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -695,16 +697,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 44,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     marginBottom: 12,
   },
-  input: { flex: 1, fontSize: 14 },
-  filterRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
+  input: { flex: 1, fontSize: 14.5 },
+  filterRow: { flexDirection: "row", gap: 18, marginBottom: 14, paddingTop: 2 },
+  filterTabItem: {
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 2,
+  },
+  filterCapsule: {
+    width: 18,
+    height: 3,
+    borderRadius: 999,
+  },
   pill: {
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   recentHeader: {
     flexDirection: "row",
@@ -714,7 +726,7 @@ const styles = StyleSheet.create({
   },
   subHeading: { fontSize: 11, fontWeight: "700", letterSpacing: 1 },
   recentWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  sectionTitle: { fontSize: 17, fontWeight: "800", marginBottom: 10 },
+  sectionTitle: { fontSize: 19, fontWeight: "800", letterSpacing: -0.3, marginBottom: 10 },
   artistCircleCard: { width: 88, alignItems: "center" },
   artistCircleImg: { width: 82, height: 82, borderRadius: 41, marginBottom: 6 },
   artistCircleName: { fontSize: 13, fontWeight: "700", textAlign: "center" },
@@ -731,12 +743,31 @@ const styles = StyleSheet.create({
     height: ROW_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    gap: 12,
+    paddingHorizontal: 16,
   },
-  barsWrap: { width: 20, alignItems: "center", justifyContent: "center" },
-  songArt: { width: 46, height: 46, borderRadius: 8 },
+  songArtWrap: {
+    position: "relative",
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  songArt: { width: 46, height: 46, borderRadius: 9 },
+  artPlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 74,
+  },
   songTitle: { fontSize: 14, fontWeight: "700" },
   songSub: { fontSize: 12, marginTop: 2 },
   durText: { fontSize: 12, fontVariant: ["tabular-nums"], marginHorizontal: 2 },

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -107,11 +107,9 @@ const FeaturedHeroCarousel = React.memo(function FeaturedHeroCarousel({
 
               <View style={styles.heroRow}>
                 <View style={styles.heroContent}>
-                  <View style={styles.heroBadgePill}>
-                    <Text numberOfLines={1} style={styles.heroBadge}>
-                      {(slide.badge || "TRENDING NOW").toUpperCase()}
-                    </Text>
-                  </View>
+                  <Text numberOfLines={1} style={styles.heroBadge}>
+                    {(slide.badge || "TRENDING NOW").toUpperCase()}
+                  </Text>
                   <Text numberOfLines={2} style={styles.heroTitle}>
                     {slide.title}
                   </Text>
@@ -218,8 +216,9 @@ const QuickPickCard = React.memo(function QuickPickCard({
         styles.jumpCard,
         {
           width: "100%",
-          backgroundColor: active ? accentSoftColor : surfaceColor,
-          borderColor: active ? accentColor : borderColor,
+          backgroundColor: surfaceColor,
+          borderColor: active ? "rgba(132, 103, 242, 0.78)" : borderColor,
+          borderWidth: StyleSheet.hairlineWidth,
         },
       ]}
     >
@@ -434,17 +433,35 @@ export default function HomeScreen() {
     [popular, playSong]
   );
 
+  const quickPickOrderRef = useRef<string[]>([]);
+
   const jumpBackIn: Song[] = React.useMemo(() => {
     const recentSongs = history.map((h) => h.song).filter(Boolean);
-    const seen = new Set<string>();
-    const combined: Song[] = [];
+    const byId = new Map<string, Song>();
+    const pool: Song[] = [];
     for (const s of [...recentSongs, ...popular, ...recommended, ...freshFinds]) {
-      if (!s?.id || seen.has(String(s.id))) continue;
-      seen.add(String(s.id));
-      combined.push(s);
-      if (combined.length >= 18) break;
+      if (!s?.id) continue;
+      const sid = String(s.id);
+      if (byId.has(sid)) continue;
+      byId.set(sid, s);
+      pool.push(s);
     }
-    return combined;
+
+    // Lock the displayed Quick Picks order once populated so tapping a song never teleports it to slot #1
+    if (quickPickOrderRef.current.length >= 18) {
+      const stable: Song[] = [];
+      for (const id of quickPickOrderRef.current) {
+        const hit = byId.get(id);
+        if (hit) stable.push(hit);
+      }
+      if (stable.length >= 12) return stable.slice(0, 18);
+    }
+
+    const initial = pool.slice(0, 18);
+    if (initial.length > 0) {
+      quickPickOrderRef.current = initial.map((s) => String(s.id));
+    }
+    return initial;
   }, [history, popular, recommended, freshFinds]);
 
   // Pre-warm ALL visible above-the-fold Home tracks (Quick Picks + Hero Slides + Popular)
@@ -541,7 +558,7 @@ export default function HomeScreen() {
       contentContainerStyle={{
         paddingTop: insets.top + 10,
         paddingHorizontal: 16,
-        paddingBottom: 150,
+        paddingBottom: insets.bottom + (currentSong ? 132 : 68),
       }}
       showsVerticalScrollIndicator={false}
       overScrollMode="never"
@@ -549,7 +566,10 @@ export default function HomeScreen() {
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => loadHome(true)}
+          onRefresh={() => {
+            quickPickOrderRef.current = [];
+            loadHome(true);
+          }}
           tintColor={colors.accent}
         />
       }
@@ -733,7 +753,7 @@ export default function HomeScreen() {
 
           {/* Categories 2x2 Preview */}
           {categories.length > 0 && (
-            <View style={styles.section}>
+            <View style={[styles.section, { marginBottom: 0 }]}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.fg }]}>Categories</Text>
                 <Pressable onPress={() => router.push("/(tabs)/search")}>
@@ -817,14 +837,14 @@ const styles = StyleSheet.create({
   jumpTitle: { fontSize: 12, fontWeight: "700" },
   jumpArtist: { fontSize: 11, marginTop: 1 },
   heroCard: {
-    borderRadius: 20,
+    borderRadius: 18,
     overflow: "hidden",
     minHeight: 158,
     padding: 16,
     justifyContent: "center",
     backgroundColor: "#111111",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.14)",
   },
   heroRow: {
     flexDirection: "row",
@@ -833,17 +853,13 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   heroContent: { flex: 1, minWidth: 0 },
-  heroBadgePill: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: "rgba(244,63,94,0.22)",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(253,164,175,0.35)",
-    marginBottom: 6,
+  heroBadge: {
+    color: "rgba(255,255,255,0.68)",
+    fontSize: 10.5,
+    fontWeight: "700",
+    letterSpacing: 1.4,
+    marginBottom: 5,
   },
-  heroBadge: { color: "#fda4af", fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   heroTitle: { color: "#ffffff", fontSize: 20, fontWeight: "800", lineHeight: 24 },
   heroSub: { color: "rgba(255,255,255,0.82)", fontSize: 12, marginTop: 3 },
   heroBtns: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
@@ -879,22 +895,22 @@ const styles = StyleSheet.create({
   heroNextText: { color: "#ffffff", fontSize: 12, fontWeight: "600" },
   dotsRow: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 10 },
   dot: { height: 6, borderRadius: 3 },
-  section: { marginBottom: 22 },
+  section: { marginBottom: 26 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    marginBottom: 12,
   },
-  sectionTitle: { fontSize: 16, fontWeight: "800" },
-  seeAll: { fontSize: 12, fontWeight: "600" },
-  cardSquare: { width: 126 },
-  cardImg: { width: 126, height: 126, borderRadius: 12, marginBottom: 6 },
-  cardTitle: { fontSize: 12, fontWeight: "700" },
+  sectionTitle: { fontSize: 19, fontWeight: "800", letterSpacing: -0.3 },
+  seeAll: { fontSize: 13, fontWeight: "600" },
+  cardSquare: { width: 134 },
+  cardImg: { width: 134, height: 134, borderRadius: 12, marginBottom: 7 },
+  cardTitle: { fontSize: 13, fontWeight: "700" },
   cardSub: { fontSize: 12, marginTop: 1 },
-  artistItem: { width: 86, alignItems: "center" },
-  artistAvatar: { width: 78, height: 78, borderRadius: 39, marginBottom: 6 },
-  artistName: { fontSize: 12, fontWeight: "600", textAlign: "center" },
+  artistItem: { width: 88, alignItems: "center" },
+  artistAvatar: { width: 80, height: 80, borderRadius: 40, marginBottom: 7 },
+  artistName: { fontSize: 12.5, fontWeight: "600", textAlign: "center" },
   mixCard: {
     width: 152,
     height: 142,

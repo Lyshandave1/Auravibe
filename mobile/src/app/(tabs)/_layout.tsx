@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Keyboard, Platform, StyleSheet, View } from "react-native";
 import { Tabs, usePathname, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/context/theme-context";
 import { MiniPlayer } from "@/components/mini-player";
@@ -21,12 +20,17 @@ const TAB_ITEMS: {
   { name: "profile", href: "/profile", label: "Profile", activeIcon: "person", inactiveIcon: "person-outline" },
 ];
 
+const NAV_ROW_HEIGHT = 48;
+
 function AppleFloatingTabBar({ state, navigation }: any) {
   const { colors, mode } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const pathname = usePathname();
-  const bottomPad = Math.max(12, insets.bottom + 6);
+  // Keep nav icons cleanly balanced just above the gesture bar and anchored past the bottom edge (-2px)
+  const bottomPad = Math.max(insets.bottom - 6, 9) + 2;
+  const dockBg = colors.navBg;
+  const dockBorder = colors.border;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const dockOpacity = useRef(new Animated.Value(1)).current;
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,68 +75,53 @@ function AppleFloatingTabBar({ state, navigation }: any) {
           : "index");
 
   return (
-    <Animated.View pointerEvents="box-none" style={[styles.dockOuter, { opacity: dockOpacity }]}>
-      {/* Soft Apple-style bottom fade scrim so scrolling content never clashes behind pills */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={
-          mode === "dark"
-            ? ["rgba(8,8,8,0)", "rgba(8,8,8,0.84)", "rgba(8,8,8,0.98)"]
-            : ["rgba(231,234,239,0)", "rgba(231,234,239,0.84)", "rgba(231,234,239,0.98)"]
-        }
-        style={[styles.scrim, { height: 150 + insets.bottom }]}
-      />
+    <Animated.View
+      style={[
+        styles.dockOuter,
+        {
+          opacity: dockOpacity,
+          backgroundColor: dockBg,
+          borderColor: dockBorder,
+          paddingBottom: bottomPad,
+          elevation: mode === "dark" ? 10 : 6,
+        },
+      ]}
+    >
+      {/* Seamless Mini Player (renders only when a song is active; progress bar divides it from Bottom Nav) */}
+      <MiniPlayer inline />
 
-      <View
-        pointerEvents="box-none"
-        style={[styles.dockStack, { paddingBottom: bottomPad }]}
-      >
-        {/* Aligned Floating Mini Player */}
-        <MiniPlayer inline />
+      {/* Always-Visible Flush Bottom Nav Bar */}
+      <View style={styles.navBar}>
+        {TAB_ITEMS.map((cfg) => {
+          const focused = activeRouteName === cfg.name;
 
-        {/* Maya-style Icon-Only Floating Pill Nav (matched surface colors) */}
-        <View
-          style={[
-            styles.pillBar,
-            {
-              backgroundColor:
-                mode === "dark" ? "rgba(14, 14, 14, 0.96)" : "rgba(246, 247, 250, 0.97)",
-              borderColor:
-                mode === "dark" ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.12)",
-            },
-          ]}
-        >
-          {TAB_ITEMS.map((cfg) => {
-            const focused = activeRouteName === cfg.name;
+          const onPress = () => {
+            if (focused) return;
+            if (typeof navigation?.navigate === "function") {
+              navigation.navigate(cfg.name);
+            } else {
+              router.replace(cfg.href);
+            }
+          };
 
-            const onPress = () => {
-              if (focused) return;
-              if (typeof navigation?.navigate === "function") {
-                navigation.navigate(cfg.name);
-              } else {
-                router.replace(cfg.href);
-              }
-            };
-
-            return (
-              <Tap
-                key={cfg.name}
-                onPress={onPress}
-                activeOpacity={0.6}
-                hitSlop={10}
-                accessibilityRole="tab"
-                accessibilityLabel={cfg.label}
-                style={styles.tabItem}
-              >
-                <Ionicons
-                  name={focused ? cfg.activeIcon : cfg.inactiveIcon}
-                  size={23}
-                  color={focused ? colors.accent : colors.muted}
-                />
-              </Tap>
-            );
-          })}
-        </View>
+          return (
+            <Tap
+              key={cfg.name}
+              onPress={onPress}
+              activeOpacity={0.6}
+              hitSlop={10}
+              accessibilityRole="tab"
+              accessibilityLabel={cfg.label}
+              style={styles.tabItem}
+            >
+              <Ionicons
+                name={focused ? cfg.activeIcon : cfg.inactiveIcon}
+                size={23}
+                color={focused ? colors.accent : colors.muted}
+              />
+            </Tap>
+          );
+        })}
       </View>
     </Animated.View>
   );
@@ -140,6 +129,7 @@ function AppleFloatingTabBar({ state, navigation }: any) {
 
 export default function TabsLayout() {
   const { colors } = useAppTheme();
+  const renderTabBar = useCallback((props: any) => <AppleFloatingTabBar {...props} />, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -148,7 +138,7 @@ export default function TabsLayout() {
           headerShown: false,
           sceneStyle: { backgroundColor: colors.bg },
         }}
-        tabBar={(props) => <AppleFloatingTabBar {...props} />}
+        tabBar={renderTabBar}
       >
         <Tabs.Screen name="index" options={{ title: "Home" }} />
         <Tabs.Screen name="search" options={{ title: "Search" }} />
@@ -162,37 +152,28 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   dockOuter: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+    left: -1,
+    right: -1,
+    bottom: -2,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -3 },
   },
-  scrim: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  dockStack: {
-    paddingHorizontal: 14,
-    gap: 8,
-  },
-  pillBar: {
+  navBar: {
     flexDirection: "row",
     alignItems: "center",
-    height: 54,
-    marginHorizontal: 12,
+    height: NAV_ROW_HEIGHT,
     paddingHorizontal: 10,
-    borderRadius: 24,
-    borderWidth: 1,
-    elevation: 16,
-    shadowColor: "#000",
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
   },
   tabItem: {
     flex: 1,
-    height: 46,
+    height: NAV_ROW_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -35,70 +35,66 @@ interface LibrarySongRowProps {
   mutedColor: string;
   accentColor: string;
   surfaceAltColor: string;
+  borderColor: string;
   onPress: (song: Song, active: boolean) => void;
   onMore: (song: Song) => void;
 }
 
 const LibrarySongRow = React.memo(function LibrarySongRow({
   song,
-  index,
   active,
   isPlaying,
   fgColor,
   mutedColor,
   accentColor,
   surfaceAltColor,
+  borderColor,
   onPress,
   onMore,
 }: LibrarySongRowProps) {
   const cover = resolveUrl(song.coverUrl);
   return (
-    <Pressable
-      onPress={() => onPress(song, active)}
-      style={[
-        styles.songRow,
-        active && { backgroundColor: surfaceAltColor },
-      ]}
-    >
-      <View style={styles.rankWrap}>
-        {active ? (
-          <PlayingBars playing={isPlaying} color={accentColor} />
-        ) : (
-          <Text numberOfLines={1} style={[styles.rank, { color: mutedColor }]}>
-            {index + 1}
+    <View>
+      <Pressable onPress={() => onPress(song, active)} style={styles.songRow}>
+        <View style={styles.songArtWrap}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" cachePolicy="memory-disk" />
+          ) : (
+            <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
+          )}
+          {active && (
+            <View style={styles.artPlayingOverlay}>
+              <PlayingBars playing={isPlaying} color="#ffffff" />
+            </View>
+          )}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={[styles.songTitle, { color: active ? accentColor : fgColor }]}
+          >
+            {song.title}
           </Text>
-        )}
-      </View>
-      {cover ? (
-        <Image source={{ uri: cover }} style={styles.songArt} contentFit="cover" />
-      ) : (
-        <View style={[styles.songArt, { backgroundColor: surfaceAltColor }]} />
-      )}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          numberOfLines={1}
-          style={[styles.songTitle, { color: active ? accentColor : fgColor }]}
+          <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
+            {song.artist}
+          </Text>
+        </View>
+        <Text style={[styles.durText, { color: mutedColor }]}>
+          {formatDuration(song.duration)}
+        </Text>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onMore(song);
+          }}
+          hitSlop={10}
+          style={styles.moreBtn}
         >
-          {song.title}
-        </Text>
-        <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
-          {song.artist}
-        </Text>
-      </View>
-      <Text style={[styles.durText, { color: mutedColor }]}>
-        {formatDuration(song.duration)}
-      </Text>
-      <Pressable
-        onPress={(e) => {
-          e.stopPropagation();
-          onMore(song);
-        }}
-        hitSlop={10}
-        style={styles.moreBtn}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+          <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+        </Pressable>
       </Pressable>
-    </Pressable>
+      <View style={[styles.rowDivider, { backgroundColor: borderColor }]} />
+    </View>
   );
 });
 
@@ -279,11 +275,12 @@ export default function LibraryScreen() {
           flexGrow: 1,
           paddingTop: 10,
           paddingHorizontal: 16,
-          paddingBottom: 150,
+          paddingBottom: insets.bottom + (currentSong ? 132 : 68),
         }}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -301,14 +298,6 @@ export default function LibraryScreen() {
               {allSongs.length} songs · {playlists.length} playlists
             </Text>
           </View>
-          {user && (
-            <Pressable
-              onPress={() => setCreateOpen(true)}
-              style={[styles.newPlBtn, { backgroundColor: colors.accent }]}
-            >
-              <Text style={styles.newPlText}>+ Playlist</Text>
-            </Pressable>
-          )}
         </View>
 
         {/* Scrollable Tabs */}
@@ -318,28 +307,36 @@ export default function LibraryScreen() {
           overScrollMode="never"
           keyboardShouldPersistTaps="handled"
           style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 8, paddingVertical: 10, alignItems: "center" }}
+          contentContainerStyle={{ gap: 18, paddingTop: 10, paddingBottom: 6, alignItems: "center" }}
         >
           {LIB_TABS.map((t) => {
             const active = tab === t;
             return (
               <Pressable
                 key={t}
+                hitSlop={8}
+                activeOpacity={0.6}
                 onPress={() => {
                   setTab(t);
                   setFilterText("");
                 }}
-                style={[
-                  styles.tabPill,
-                  {
-                    backgroundColor: active ? colors.accent : colors.surface,
-                    borderColor: active ? colors.accent : colors.border,
-                  },
-                ]}
+                style={styles.tabUnderlineItem}
               >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: active ? "#ffffff" : colors.fg }}>
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: active ? "800" : "600",
+                    color: active ? colors.fg : colors.muted,
+                  }}
+                >
                   {t}
                 </Text>
+                <View
+                  style={[
+                    styles.tabCapsule,
+                    { backgroundColor: active ? colors.accent : "transparent" },
+                  ]}
+                />
               </Pressable>
             );
           })}
@@ -533,6 +530,7 @@ export default function LibraryScreen() {
                       mutedColor={colors.muted}
                       accentColor={colors.accent}
                       surfaceAltColor={colors.surfaceAlt}
+                      borderColor={colors.border}
                       onPress={handleTrackPress}
                       onMore={openActionSheet}
                     />
@@ -596,17 +594,24 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
-  heading: { fontSize: 26, fontWeight: "800" },
-  sub: { fontSize: 12, marginTop: 2, fontVariant: ["tabular-nums"] },
-  newPlBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
-  newPlText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
-  tabPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1 },
+  heading: { fontSize: 28, fontWeight: "800", letterSpacing: -0.5 },
+  sub: { fontSize: 12.5, marginTop: 2, fontVariant: ["tabular-nums"] },
+  tabUnderlineItem: {
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 2,
+  },
+  tabCapsule: {
+    width: 18,
+    height: 3,
+    borderRadius: 999,
+  },
   filterInput: {
-    height: 40,
+    height: 42,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
-    fontSize: 13,
+    fontSize: 14,
     marginVertical: 8,
   },
   actionRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 },
@@ -629,16 +634,34 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   songRow: {
-    height: 60,
+    height: 62,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    gap: 12,
+    paddingHorizontal: 0,
   },
-  rankWrap: { width: 28, alignItems: "center", justifyContent: "center" },
-  rank: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  songArt: { width: 44, height: 44, borderRadius: 8 },
+  songArtWrap: {
+    position: "relative",
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  songArt: { width: 46, height: 46, borderRadius: 9 },
+  artPlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 58,
+  },
   songTitle: { fontSize: 14, fontWeight: "700" },
   songSub: { fontSize: 12, marginTop: 2 },
   durText: { fontSize: 12, fontVariant: ["tabular-nums"], marginHorizontal: 2 },
@@ -652,7 +675,7 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   grid2: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 8 },
-  plCard: { width: "48.1%", padding: 10, borderRadius: 16, borderWidth: 1 },
+  plCard: { width: "48.1%", padding: 10, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth },
   plImg: { width: "100%", aspectRatio: 1, borderRadius: 12, marginBottom: 8 },
   albumImg: { width: "100%", aspectRatio: 1, borderRadius: 14, marginBottom: 6 },
   createCard: {

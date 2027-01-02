@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   Easing,
+  FlatList,
   Modal,
+  Pressable as RNPressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -19,8 +22,12 @@ import { usePlayer, usePlayerProgress } from "@/context/player-context";
 import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
 import { useAppSheet } from "@/context/sheet-context";
+import { PlayingBars } from "@/components/playing-bars";
 import { Tap as Pressable } from "@/components/tap";
 import { formatDuration, resolveUrl } from "@/lib/api";
+import { Song } from "@/types/api";
+
+const QueueDivider = () => <View style={styles.queueDivider} />;
 
 interface LyricRowProps {
   text: string;
@@ -227,9 +234,9 @@ const NowPlayingScrubber = React.memo(function NowPlayingScrubber({
         maximumValue={maxDur}
         value={displayPos}
         tapToSeek
-        minimumTrackTintColor="#f43f5e"
+        minimumTrackTintColor="#ffffff"
         maximumTrackTintColor="rgba(255,255,255,0.28)"
-        thumbTintColor="#f43f5e"
+        thumbTintColor="#ffffff"
         onSlidingStart={(val) => {
           setIsScrubbing(true);
           setScrubSec(val);
@@ -264,6 +271,8 @@ export function NowPlayingModal() {
     durationSec,
     shuffle,
     repeat,
+    karaokeMode,
+    vocalLevel,
     nowPlayingOpen,
     lyrics,
     plainLyrics,
@@ -277,13 +286,27 @@ export function NowPlayingModal() {
     seekTo,
     toggleShuffle,
     cycleRepeat,
+    toggleKaraoke,
+    setVocalLevel,
     playSong,
   } = usePlayer();
-  const { favoriteIds, toggleFavorite } = useData();
+  const {
+    favoriteIds,
+    toggleFavorite,
+    playlists,
+    addSongToPlaylist,
+    removeSongFromPlaylist,
+  } = useData();
   const { user, signInWithGoogle } = useAuth();
   const { showSheet } = useAppSheet();
 
   const [mode, setMode] = useState<"player" | "lyrics" | "queue">("player");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
+  const [dragVocal, setDragVocal] = useState<number | null>(null);
+  const modeAnim = useRef(new Animated.Value(1)).current;
+  const menuSlideY = useRef(new Animated.Value(280)).current;
+  const menuBackdrop = useRef(new Animated.Value(0)).current;
   const [preciseLyricTime, setPreciseLyricTime] = useState(0);
   const [lyricsReady, setLyricsReady] = useState(true);
   const [tappedLyricOverride, setTappedLyricOverride] = useState<{
@@ -494,12 +517,64 @@ export function NowPlayingModal() {
     }
   }, [activeLyricIndex, mode, nowPlayingOpen]);
 
+  // Smooth 60fps GPU fade/lift when switching between Player, Lyrics, and Up Next
+  useEffect(() => {
+    modeAnim.setValue(0);
+    Animated.timing(modeAnim, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [mode, modeAnim]);
+
+  // Animate in-modal 3-dot sheet smoothly on GPU
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuSlideY.setValue(260);
+    menuBackdrop.setValue(0);
+    Animated.parallel([
+      Animated.timing(menuBackdrop, {
+        toValue: 1,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+      Animated.timing(menuSlideY, {
+        toValue: 0,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [menuOpen, menuSlideY, menuBackdrop]);
+
+  const closeMenu = useCallback(() => {
+    Animated.parallel([
+      Animated.timing(menuBackdrop, {
+        toValue: 0,
+        duration: 130,
+        useNativeDriver: true,
+      }),
+      Animated.timing(menuSlideY, {
+        toValue: 260,
+        duration: 160,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setMenuOpen(false);
+      setPlaylistPickerOpen(false);
+    });
+  }, [menuBackdrop, menuSlideY]);
+
   if (!currentSong) return null;
 
   const isFav = favoriteIds.has(String(currentSong.id));
   const cover = resolveUrl(currentSong.coverUrl);
 
   const openArtist = () => {
+    setMenuOpen(false);
+    setPlaylistPickerOpen(false);
     setNowPlayingOpen(false);
     router.push({ pathname: "/artist/[name]", params: { name: currentSong.artist } });
   };
@@ -510,141 +585,174 @@ export function NowPlayingModal() {
       animationType="slide"
       presentationStyle="fullScreen"
       statusBarTranslucent
-      onRequestClose={() => setNowPlayingOpen(false)}
+      onRequestClose={() => {
+        if (menuOpen) closeMenu();
+        else setNowPlayingOpen(false);
+      }}
     >
       <View style={styles.root}>
         {/* 60fps GPU-Animated Liquid Background + Adaptive Dark Readability Scrim */}
         <AnimatedNowPlayingBg cover={cover} />
 
-        {/* Clean Header (Minimize + Centered NOW PLAYING, edge-to-edge behind status bar) */}
-        <View style={[styles.header, { paddingTop: Math.max(12, insets.top + 4) }]}>
+        {/* Sleek Apple Music Header: Minimal Chevron Down + In-Modal More */}
+        <View style={[styles.header, { paddingTop: Math.max(10, insets.top + 4) }]}>
           <Pressable
             onPress={() => setNowPlayingOpen(false)}
-            style={styles.circleBtn}
-            hitSlop={10}
+            style={styles.headerIconBtn}
+            hitSlop={12}
+            activeOpacity={0.55}
           >
-            <Ionicons name="chevron-down" size={22} color="#ffffff" />
+            <Ionicons name="chevron-down" size={24} color="rgba(255,255,255,0.88)" />
           </Pressable>
-          <Text style={styles.headerTitle}>NOW PLAYING</Text>
-          <View style={styles.spacer} />
+          <Pressable
+            onPress={() => {
+              setPlaylistPickerOpen(false);
+              setMenuOpen(true);
+            }}
+            style={styles.headerIconBtn}
+            hitSlop={12}
+            activeOpacity={0.55}
+          >
+            <Ionicons name="ellipsis-horizontal" size={21} color="rgba(255,255,255,0.88)" />
+          </Pressable>
         </View>
+
+        <Animated.View
+          style={{
+            flex: 1,
+            opacity: modeAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+            transform: [
+              {
+                translateY: modeAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [8, 0],
+                }),
+              },
+            ],
+          }}
+        >
 
         {/* MODE 1: PLAYER */}
         {mode === "player" && (
           <View style={styles.playerBody}>
             <View style={styles.artWrap}>
-              {cover ? (
-                <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
-              ) : (
-                <View style={[styles.art, styles.artFallback]}>
-                  <Ionicons name="musical-notes" size={64} color="rgba(255,255,255,0.45)" />
-                </View>
-              )}
-            </View>
-
-            <View style={styles.titleRow}>
-              <Pressable onPress={openArtist} style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={styles.songTitle}>
-                  {currentSong.title}
-                </Text>
-                <Text numberOfLines={1} style={styles.songArtist}>
-                  {currentSong.artist} ›
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  if (!user) {
-                    setNowPlayingOpen(false);
-                    setTimeout(() => {
-                      showSheet({
-                        title: "Sign in required",
-                        subtitle: "Sign in to save songs to your Favorites.",
-                        actions: [
-                          {
-                            label: "Continue with Google",
-                            icon: "logo-google",
-                            tone: "accent",
-                            onPress: async () => {
-                              const res = await signInWithGoogle();
-                              if (res.ok) toggleFavorite(currentSong);
-                            },
-                          },
-                        ],
-                      });
-                    }, 120);
-                    return;
-                  }
-                  toggleFavorite(currentSong);
-                }}
-                style={styles.favBtn}
-                hitSlop={10}
-              >
-                <Ionicons
-                  name={isFav ? "star" : "star-outline"}
-                  size={24}
-                  color={isFav ? "#f43f5e" : "rgba(255,255,255,0.75)"}
-                />
-              </Pressable>
-            </View>
-
-            <NowPlayingScrubber seekTo={seekTo} />
-
-            <View style={styles.controlsRow}>
-              <Pressable onPress={toggleShuffle} style={styles.ctrlBtn} hitSlop={8}>
-                <Ionicons
-                  name="shuffle"
-                  size={22}
-                  color={shuffle ? "#f43f5e" : "rgba(255,255,255,0.72)"}
-                />
-              </Pressable>
-
-              <Pressable onPress={prevSong} style={styles.ctrlBtn} hitSlop={8}>
-                <Ionicons name="play-skip-back" size={30} color="#ffffff" />
-              </Pressable>
-
-              <Pressable onPress={togglePlayPause} style={styles.bigPlayBtn}>
-                {isBuffering && !isPlaying ? (
-                  <ActivityIndicator size="small" color="#080808" />
+              <View style={styles.artShadow}>
+                {cover ? (
+                  <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
                 ) : (
-                  <Ionicons
-                    name={isPlaying ? "pause" : "play"}
-                    size={30}
-                    color="#080808"
-                    style={!isPlaying ? { marginLeft: 3 } : undefined}
-                  />
+                  <View style={[styles.art, styles.artFallback]}>
+                    <Ionicons name="musical-notes" size={64} color="rgba(255,255,255,0.45)" />
+                  </View>
                 )}
-              </Pressable>
+              </View>
+            </View>
 
-              <Pressable onPress={nextSong} style={styles.ctrlBtn} hitSlop={8}>
-                <Ionicons name="play-skip-forward" size={30} color="#ffffff" />
-              </Pressable>
-
-              <Pressable onPress={cycleRepeat} style={styles.ctrlBtn} hitSlop={8}>
-                <View style={{ position: "relative" }}>
+            <View style={styles.lowerSection}>
+              <View style={styles.titleRow}>
+                <Pressable onPress={openArtist} style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={styles.songTitle}>
+                    {currentSong.title}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.songArtist}>
+                    {currentSong.artist} ›
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (!user) {
+                      setNowPlayingOpen(false);
+                      setTimeout(() => {
+                        showSheet({
+                          title: "Sign in required",
+                          subtitle: "Sign in to save songs to your Favorites.",
+                          actions: [
+                            {
+                              label: "Continue with Google",
+                              icon: "logo-google",
+                              tone: "accent",
+                              onPress: async () => {
+                                const res = await signInWithGoogle();
+                                if (res.ok) toggleFavorite(currentSong);
+                              },
+                            },
+                          ],
+                        });
+                      }, 120);
+                      return;
+                    }
+                    toggleFavorite(currentSong);
+                  }}
+                  style={styles.favBtn}
+                  hitSlop={10}
+                  activeOpacity={0.55}
+                >
                   <Ionicons
-                    name="repeat"
+                    name={isFav ? "star" : "star-outline"}
                     size={22}
-                    color={repeat !== "off" ? "#f43f5e" : "rgba(255,255,255,0.72)"}
+                    color={isFav ? "#8467F2" : "rgba(255,255,255,0.82)"}
                   />
-                  {repeat === "one" && (
-                    <View
-                      style={{
-                        position: "absolute",
-                        top: -4,
-                        right: -6,
-                        width: 13,
-                        height: 13,
-                        borderRadius: 7,
-                        backgroundColor: "#f43f5e",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Text style={{ color: "#ffffff", fontSize: 8, fontWeight: "800" }}>1</Text>
-                    </View>
+                </Pressable>
+              </View>
+
+              <NowPlayingScrubber seekTo={seekTo} />
+
+              <View style={styles.controlsRow}>
+                <Pressable onPress={toggleShuffle} style={styles.ctrlBtn} hitSlop={10} activeOpacity={0.55}>
+                  <Ionicons
+                    name="shuffle"
+                    size={21}
+                    color={shuffle ? "#8467F2" : "rgba(255,255,255,0.62)"}
+                  />
+                </Pressable>
+
+                <Pressable onPress={prevSong} style={styles.ctrlBtn} hitSlop={10} activeOpacity={0.55}>
+                  <Ionicons name="play-skip-back" size={32} color="#ffffff" />
+                </Pressable>
+
+                <Pressable onPress={togglePlayPause} style={styles.bigPlayBtn} hitSlop={10} activeOpacity={0.6}>
+                  {isBuffering && !isPlaying ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Ionicons
+                      name={isPlaying ? "pause" : "play"}
+                      size={44}
+                      color="#ffffff"
+                      style={!isPlaying ? { marginLeft: 4 } : undefined}
+                    />
                   )}
-                </View>
-              </Pressable>
+                </Pressable>
+
+                <Pressable onPress={nextSong} style={styles.ctrlBtn} hitSlop={10} activeOpacity={0.55}>
+                  <Ionicons name="play-skip-forward" size={32} color="#ffffff" />
+                </Pressable>
+
+                <Pressable onPress={cycleRepeat} style={styles.ctrlBtn} hitSlop={10} activeOpacity={0.55}>
+                  <View style={{ position: "relative" }}>
+                    <Ionicons
+                      name="repeat"
+                      size={21}
+                      color={repeat !== "off" ? "#8467F2" : "rgba(255,255,255,0.62)"}
+                    />
+                    {repeat === "one" && (
+                      <View
+                        style={{
+                          position: "absolute",
+                          top: -4,
+                          right: -6,
+                          width: 13,
+                          height: 13,
+                          borderRadius: 7,
+                          backgroundColor: "#8467F2",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Text style={{ color: "#ffffff", fontSize: 8, fontWeight: "800" }}>1</Text>
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
+              </View>
             </View>
           </View>
         )}
@@ -652,7 +760,11 @@ export function NowPlayingModal() {
         {/* MODE 2: SYNCED LYRICS (Apple Music / Desktop Auravibe style) */}
         {mode === "lyrics" && (
           <View style={styles.subBody}>
-            <View style={styles.miniHeader}>
+            <Pressable
+              onPress={() => setMode("player")}
+              activeOpacity={0.7}
+              style={styles.miniHeader}
+            >
               {cover ? <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={styles.miniTitle}>
@@ -662,7 +774,7 @@ export function NowPlayingModal() {
                   {currentSong.artist}
                 </Text>
               </View>
-            </View>
+            </Pressable>
 
             <Animated.View
               style={{
@@ -736,76 +848,335 @@ export function NowPlayingModal() {
           </View>
         )}
 
-        {/* MODE 3: UP NEXT QUEUE */}
+        {/* MODE 3: APPLE MUSIC BORDERLESS UP NEXT QUEUE (Virtualized 60fps FlatList) */}
         {mode === "queue" && (
           <View style={styles.subBody}>
-            <Text style={styles.queueHeading}>UP NEXT · {queue.length} SONGS</Text>
-            <ScrollView
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingVertical: 10, gap: 8 }}
-              showsVerticalScrollIndicator={false}
+            <Pressable
+              onPress={() => setMode("player")}
+              activeOpacity={0.7}
+              style={styles.miniHeader}
             >
-              {queue.map((song, idx) => {
+              {cover ? <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" /> : null}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={styles.miniTitle}>
+                  {currentSong.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.miniArtist}>
+                  {currentSong.artist}
+                </Text>
+              </View>
+            </Pressable>
+
+            <View style={styles.queueHeaderRow}>
+              <Text style={styles.queueHeading}>Playing Next</Text>
+              <Text style={styles.queueCount}>{queue.length} songs</Text>
+            </View>
+
+            <FlatList<Song>
+              data={queue}
+              keyExtractor={(item, idx) => `${item.id}-${idx}`}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingTop: 16, paddingBottom: 32 }}
+              showsVerticalScrollIndicator={false}
+              fadingEdgeLength={20}
+              overScrollMode="never"
+              initialNumToRender={14}
+              maxToRenderPerBatch={14}
+              windowSize={7}
+              getItemLayout={(_data, index) => ({
+                length: 62,
+                offset: 62 * index,
+                index,
+              })}
+              ItemSeparatorComponent={QueueDivider}
+              renderItem={({ item: song, index: idx }) => {
                 const isCurrent = idx === currentIndex;
                 const sCover = resolveUrl(song.coverUrl);
                 return (
                   <Pressable
-                    key={`${song.id}-${idx}`}
+                    activeOpacity={0.55}
                     onPress={() => {
-                      playSong(song, queue);
-                      setMode("player");
+                      if (isCurrent) togglePlayPause();
+                      else playSong(song, queue);
                     }}
-                    style={[
-                      styles.queueItem,
-                      isCurrent && { borderColor: "#f43f5e", backgroundColor: "rgba(244,63,94,0.18)" },
-                    ]}
+                    style={styles.queueItem}
                   >
-                    {sCover ? (
-                      <Image source={{ uri: sCover }} style={styles.miniArt} />
-                    ) : (
-                      <View style={[styles.miniArt, { backgroundColor: "rgba(255,255,255,0.12)" }]} />
-                    )}
+                    <View style={styles.queueArtWrap}>
+                      {sCover ? (
+                        <Image source={{ uri: sCover }} style={styles.queueArt} contentFit="cover" cachePolicy="memory-disk" />
+                      ) : (
+                        <View style={[styles.queueArt, { backgroundColor: "rgba(255,255,255,0.12)" }]} />
+                      )}
+                      {isCurrent && (
+                        <View style={styles.queuePlayingOverlay}>
+                          <PlayingBars playing={isPlaying} color="#ffffff" />
+                        </View>
+                      )}
+                    </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text
                         numberOfLines={1}
-                        style={[styles.miniTitle, isCurrent && { color: "#fb7185" }]}
+                        style={[styles.queueTitle, isCurrent && { color: "#A28AF9" }]}
                       >
                         {song.title}
                       </Text>
-                      <Text numberOfLines={1} style={styles.miniArtist}>
+                      <Text numberOfLines={1} style={styles.queueArtist}>
                         {song.artist}
                       </Text>
                     </View>
                     <Text style={styles.queueDur}>{formatDuration(song.duration)}</Text>
                   </Pressable>
                 );
-              })}
-            </ScrollView>
+              }}
+            />
+          </View>
+        )}
+        </Animated.View>
+
+        {/* Borderless Apple Music Sing Vocal Level Slider (visible whenever Karaoke Sing Mode is ON) */}
+        {karaokeMode && (
+          <View style={styles.singSliderWrap}>
+            <Ionicons name="mic-off-outline" size={15} color="rgba(255,255,255,0.62)" />
+            <Slider
+              style={{ flex: 1, height: 30 }}
+              minimumValue={0}
+              maximumValue={100}
+              step={20}
+              value={dragVocal ?? vocalLevel}
+              tapToSeek
+              minimumTrackTintColor="#ffffff"
+              maximumTrackTintColor="rgba(255,255,255,0.24)"
+              thumbTintColor="#ffffff"
+              onValueChange={(val) => setDragVocal(Math.round(val / 20) * 20)}
+              onSlidingComplete={(val) => {
+                setDragVocal(null);
+                setVocalLevel(val);
+              }}
+            />
+            <Ionicons name="mic" size={15} color="rgba(255,255,255,0.9)" />
           </View>
         )}
 
-        {/* 3-Tab Bottom Dock (Player | Lyrics | Up Next) */}
-        <View style={[styles.dockWrap, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
-          <View style={styles.dock}>
-            {(["player", "lyrics", "queue"] as const).map((tabKey) => {
-              const active = mode === tabKey;
-              const label = tabKey === "player" ? "Player" : tabKey === "lyrics" ? "Lyrics" : "Up Next";
-              return (
-                <Pressable
-                  key={tabKey}
-                  activeOpacity={0.5}
-                  hitSlop={{ top: 10, bottom: 14, left: 2, right: 2 }}
-                  onPress={() => setMode(tabKey)}
-                  style={[styles.dockBtn, active && styles.dockBtnActive]}
-                >
-                  <Text style={[styles.dockLabel, active && styles.dockLabelActive]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+        {/* Apple Music Floating Bottom Icon Bar (Lyrics · Sing/Karaoke · Queue Music) */}
+        <View style={[styles.dockWrap, { paddingBottom: Math.max(18, insets.bottom + 10) }]}>
+          <Pressable
+            activeOpacity={0.5}
+            hitSlop={16}
+            accessibilityLabel="Lyrics"
+            onPress={() => setMode((m) => (m === "lyrics" ? "player" : "lyrics"))}
+            style={[styles.dockIconBtn, mode === "lyrics" && styles.dockIconBtnActive]}
+          >
+            <MaterialIcons
+              name="lyrics"
+              size={22}
+              color={mode === "lyrics" ? "#080808" : "rgba(255,255,255,0.72)"}
+            />
+          </Pressable>
+
+          <Pressable
+            activeOpacity={0.5}
+            hitSlop={16}
+            accessibilityLabel={karaokeMode ? "Turn off Karaoke Sing mode" : "Turn on Karaoke Sing mode"}
+            onPress={toggleKaraoke}
+            style={[styles.dockIconBtn, karaokeMode && styles.dockIconBtnActive]}
+          >
+            <Ionicons
+              name={karaokeMode ? "mic" : "mic-outline"}
+              size={22}
+              color={karaokeMode ? "#080808" : "rgba(255,255,255,0.72)"}
+            />
+          </Pressable>
+
+          <Pressable
+            activeOpacity={0.5}
+            hitSlop={16}
+            accessibilityLabel="Up Next"
+            onPress={() => setMode((m) => (m === "queue" ? "player" : "queue"))}
+            style={[styles.dockIconBtn, mode === "queue" && styles.dockIconBtnActive]}
+          >
+            <MaterialIcons
+              name="queue-music"
+              size={26}
+              color={mode === "queue" ? "#080808" : "rgba(255,255,255,0.72)"}
+            />
+          </Pressable>
         </View>
+
+        {/* In-Modal 60fps Song Action Sheet (opens OVER Now Playing without ever closing it!) */}
+        {menuOpen && (
+          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+            <Animated.View style={[styles.menuBackdrop, { opacity: menuBackdrop }]}>
+              <RNPressable style={StyleSheet.absoluteFill} onPress={closeMenu} />
+            </Animated.View>
+            <Animated.View
+              style={[
+                styles.menuSheet,
+                {
+                  paddingBottom: Math.max(22, insets.bottom + 12),
+                  transform: [{ translateY: menuSlideY }],
+                },
+              ]}
+            >
+              <View style={styles.menuGrabber} />
+              <View style={styles.menuHeader}>
+                {cover ? (
+                  <Image source={{ uri: cover }} style={styles.miniArt} contentFit="cover" />
+                ) : (
+                  <View style={[styles.miniArt, { backgroundColor: "rgba(255,255,255,0.12)" }]} />
+                )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={styles.miniTitle}>
+                    {currentSong.title}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.miniArtist}>
+                    {currentSong.artist}
+                  </Text>
+                </View>
+              </View>
+
+              {!playlistPickerOpen ? (
+                <View style={styles.menuList}>
+                  <Pressable
+                    activeOpacity={0.55}
+                    onPress={() => {
+                      if (!user) {
+                        closeMenu();
+                        setNowPlayingOpen(false);
+                        setTimeout(() => {
+                          showSheet({
+                            title: "Sign in required",
+                            subtitle: "Sign in to save songs to your Favorites.",
+                            actions: [
+                              {
+                                label: "Continue with Google",
+                                icon: "logo-google",
+                                tone: "accent",
+                                onPress: async () => {
+                                  const res = await signInWithGoogle();
+                                  if (res.ok) toggleFavorite(currentSong);
+                                },
+                              },
+                            ],
+                          });
+                        }, 160);
+                        return;
+                      }
+                      toggleFavorite(currentSong);
+                      closeMenu();
+                    }}
+                    style={styles.menuRow}
+                  >
+                    <Ionicons
+                      name={isFav ? "star" : "star-outline"}
+                      size={20}
+                      color={isFav ? "#8467F2" : "#ffffff"}
+                    />
+                    <Text style={styles.menuRowText}>
+                      {isFav ? "Remove from Favorites" : "Add to Favorites"}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    activeOpacity={0.55}
+                    onPress={() => {
+                      if (!user) {
+                        closeMenu();
+                        setNowPlayingOpen(false);
+                        setTimeout(() => {
+                          showSheet({
+                            title: "Sign in required",
+                            subtitle: "Sign in to add songs to your Playlists.",
+                            actions: [
+                              {
+                                label: "Continue with Google",
+                                icon: "logo-google",
+                                tone: "accent",
+                                onPress: async () => {
+                                  await signInWithGoogle();
+                                },
+                              },
+                            ],
+                          });
+                        }, 160);
+                        return;
+                      }
+                      setPlaylistPickerOpen(true);
+                    }}
+                    style={styles.menuRow}
+                  >
+                    <Ionicons name="add-circle-outline" size={20} color="#ffffff" />
+                    <Text style={styles.menuRowText}>Add to Playlist</Text>
+                    <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.45)" />
+                  </Pressable>
+
+                  <Pressable activeOpacity={0.55} onPress={openArtist} style={styles.menuRow}>
+                    <Ionicons name="person-outline" size={20} color="#ffffff" />
+                    <Text style={styles.menuRowText}>Go to Artist</Text>
+                  </Pressable>
+
+                  <Pressable
+                    activeOpacity={0.55}
+                    onPress={() => {
+                      closeMenu();
+                      Share.share({
+                        message: `Listen to "${currentSong.title}" by ${currentSong.artist} on Auravibe: https://auravibe-app.vercel.app`,
+                      }).catch(() => {});
+                    }}
+                    style={styles.menuRow}
+                  >
+                    <Ionicons name="share-social-outline" size={20} color="#ffffff" />
+                    <Text style={styles.menuRowText}>Share Song</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.menuList}>
+                  <Pressable
+                    activeOpacity={0.55}
+                    onPress={() => setPlaylistPickerOpen(false)}
+                    style={styles.menuBackRow}
+                  >
+                    <Ionicons name="chevron-back" size={18} color="rgba(255,255,255,0.8)" />
+                    <Text style={styles.menuBackText}>Select Playlist</Text>
+                  </Pressable>
+                  <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+                    {playlists.length === 0 ? (
+                      <Text style={styles.menuEmpty}>No playlists yet. Create one in Library.</Text>
+                    ) : (
+                      playlists.map((pl) => {
+                        const inPl = (pl.songs || []).some(
+                          (s) => String(s.id) === String(currentSong.id)
+                        );
+                        return (
+                          <Pressable
+                            key={String(pl.id)}
+                            activeOpacity={0.55}
+                            onPress={() => {
+                              if (inPl) removeSongFromPlaylist(pl.id, String(currentSong.id));
+                              else addSongToPlaylist(pl.id, currentSong);
+                            }}
+                            style={styles.menuRow}
+                          >
+                            <Ionicons
+                              name={inPl ? "checkmark-circle" : "musical-notes-outline"}
+                              size={20}
+                              color={inPl ? "#8467F2" : "rgba(255,255,255,0.8)"}
+                            />
+                            <Text numberOfLines={1} style={styles.menuRowText}>
+                              {pl.name}
+                            </Text>
+                            <Text style={styles.menuPlCount}>
+                              {(pl.songs || []).length}
+                            </Text>
+                          </Pressable>
+                        );
+                      })
+                    )}
+                  </ScrollView>
+                </View>
+              )}
+            </Animated.View>
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -826,38 +1197,49 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+    paddingHorizontal: 18,
+    paddingBottom: 6,
   },
-  circleBtn: {
+  headerIconBtn: {
     width: 38,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: "rgba(255,255,255,0.16)",
     alignItems: "center",
     justifyContent: "center",
   },
-  headerTitle: {
-    color: "rgba(255,255,255,0.78)",
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1.6,
-  },
-  spacer: { width: 38, height: 38 },
   playerBody: {
     flex: 1,
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingTop: 8,
-    paddingBottom: 12,
+    paddingHorizontal: 26,
+    paddingTop: 10,
+    paddingBottom: 14,
   },
-  artWrap: { alignItems: "center", justifyContent: "center" },
+  artWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+  },
+  artShadow: {
+    width: "100%",
+    maxWidth: 326,
+    aspectRatio: 1,
+    borderRadius: 14,
+    shadowColor: "#000",
+    shadowOpacity: 0.45,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 14,
+  },
   art: {
-    width: 284,
-    height: 284,
-    borderRadius: 20,
-    borderWidth: 1,
+    width: "100%",
+    height: "100%",
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(255,255,255,0.14)",
+  },
+  lowerSection: {
+    gap: 14,
+    paddingTop: 8,
   },
   artFallback: {
     backgroundColor: "rgba(255,255,255,0.08)",
@@ -880,21 +1262,21 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   favBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
-  scrubberWrap: { marginTop: 4 },
+  scrubberWrap: { marginTop: 0 },
   timeRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingHorizontal: 2,
   },
   timeText: {
-    color: "rgba(255,255,255,0.82)",
+    color: "rgba(255,255,255,0.72)",
     fontSize: 12,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
@@ -903,14 +1285,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   ctrlBtn: { padding: 8 },
   bigPlayBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: "#ffffff",
+    width: 64,
+    height: 64,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -979,49 +1360,163 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 48,
   },
-  queueHeading: {
-    color: "rgba(255,255,255,0.72)",
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 1.1,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.14)",
-  },
-  queueItem: {
+  queueHeaderRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
-    backgroundColor: "rgba(255,255,255,0.08)",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    paddingTop: 4,
+    paddingBottom: 10,
   },
-  queueDur: {
-    color: "rgba(255,255,255,0.68)",
+  queueHeading: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+  queueCount: {
+    color: "rgba(255,255,255,0.58)",
     fontSize: 12,
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
-  dockWrap: { paddingHorizontal: 24, paddingTop: 10 },
-  dock: {
+  queueItem: {
+    height: 62,
     flexDirection: "row",
-    gap: 6,
-    padding: 5,
-    borderRadius: 16,
-    backgroundColor: "rgba(0,0,0,0.42)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 6,
+    borderRadius: 10,
   },
-  dockBtn: {
-    flex: 1,
-    minHeight: 44,
-    paddingVertical: 12,
-    borderRadius: 12,
+  queueItemActive: {
+    backgroundColor: "rgba(255,255,255,0.09)",
+  },
+  queueArtWrap: {
+    position: "relative",
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  queueArt: { width: 46, height: 46, borderRadius: 9 },
+  queuePlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
     alignItems: "center",
     justifyContent: "center",
   },
-  dockBtnActive: { backgroundColor: "#ffffff" },
-  dockLabel: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "700" },
-  dockLabelActive: { color: "#080808" },
+  queueTitle: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
+  queueArtist: { color: "rgba(255,255,255,0.68)", fontSize: 12.5, marginTop: 2 },
+  queueDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    marginLeft: 64,
+  },
+  queueDur: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  dockWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-evenly",
+    paddingHorizontal: 36,
+    paddingTop: 8,
+  },
+  dockIconBtn: {
+    width: 44,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dockIconBtnActive: {
+    backgroundColor: "rgba(255,255,255,0.92)",
+  },
+  singSliderWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 28,
+    paddingTop: 2,
+    paddingBottom: 2,
+  },
+  menuBackdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.56)",
+  },
+  menuSheet: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "#141414",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.14)",
+    paddingHorizontal: 18,
+    paddingTop: 10,
+  },
+  menuGrabber: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.28)",
+    marginBottom: 14,
+  },
+  menuHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "rgba(255,255,255,0.1)",
+  },
+  menuList: {
+    paddingTop: 6,
+  },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 14,
+  },
+  menuRowText: {
+    flex: 1,
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  menuBackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 10,
+  },
+  menuBackText: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  menuPlCount: {
+    color: "rgba(255,255,255,0.5)",
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  menuEmpty: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 13,
+    textAlign: "center",
+    paddingVertical: 18,
+  },
 });

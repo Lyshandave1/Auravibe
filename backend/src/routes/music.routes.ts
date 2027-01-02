@@ -1,5 +1,6 @@
 import { Router } from "express";
 import https from "https";
+import { spawn } from "child_process";
 import {
   getHomeFeed,
   searchCatalog,
@@ -14,6 +15,7 @@ import {
 } from "../services/music.service.js";
 import {
   resolveYoutubeVideos,
+  resolveInstrumentalYoutubeVideo,
   resolveDirectAudioStream,
   prewarmMultipleAudioStreams,
   prewarmCloudMasterTracks,
@@ -31,7 +33,7 @@ const streamHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32 });
 
 // Lightweight LRU RAM cache (12 songs, 15m TTL, max 15MB/song) for proxied MP3/MP4 streams so
 // forwarding/seeking on the progress bar is served in ~30ms from Railway RAM with ZERO upstream CDN stutter!
-const MAX_PROXIED_CACHE_ITEMS = 12;
+const MAX_PROXIED_CACHE_ITEMS = 24;
 const MAX_PROXIED_TRACK_BYTES = 15 * 1024 * 1024;
 const PROXIED_CACHE_TTL_MS = 15 * 60 * 1000;
 const proxiedStreamCache = new Map<
@@ -502,6 +504,137 @@ const prewarmStreamsHandler = (req: any, res: any) => {
 router.post("/music/prewarm", prewarmStreamsHandler);
 router.get("/music/prewarm", prewarmStreamsHandler);
 
+const karaokeInFlight = new Map<string, Promise<Buffer | null>>();
+const instVidCache = new Map<string, { vid: string; expiresAt: number }>();
+
+async function resolveInstrumentalStream(
+  title: string,
+  artist: string,
+  duration: number,
+  forceRefresh: boolean
+): Promise<{
+  kind: "url" | "buffer";
+  url?: string;
+  buffer?: Buffer;
+  contentType?: string;
+  source?: string;
+} | null> {
+  try {
+    const cleanTitle = title.replace(/\s*\(feat\.[^)]*\)/gi, "").trim();
+    const cacheKey = `${artist.toLowerCase().trim()}|${cleanTitle.toLowerCase()}|${Math.round(duration)}`;
+    let vid = !forceRefresh ? instVidCache.get(cacheKey)?.vid : undefined;
+    if (vid && (instVidCache.get(cacheKey)?.expiresAt || 0) < Date.now()) {
+      vid = undefined;
+    }
+
+    if (!vid) {
+      const found = await resolveInstrumentalYoutubeVideo(
+        cleanTitle,
+        artist,
+        duration,
+        forceRefresh
+      );
+      if (!found) return null;
+      vid = found;
+      if (instVidCache.size >= 200) {
+        const oldest = instVidCache.keys().next().value;
+        if (oldest) instVidCache.delete(oldest);
+      }
+      instVidCache.set(cacheKey, { vid, expiresAt: Date.now() + 60 * 60 * 1000 });
+    }
+
+    const stream = await resolveDirectAudioStream(vid, forceRefresh, {
+      title: `${cleanTitle} instrumental`,
+      artist,
+      duration,
+    });
+    if (!stream) return null;
+    return { ...stream, source: "karaoke-instrumental" };
+  } catch {
+    return null;
+  }
+}
+
+function buildKaraokeBuffer(
+  source: { buffer?: Buffer; url?: string },
+  vocalLevel = 0
+): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    // True mathematical M/S phase cancellation:
+    // v=0.0 => c0 = 0.5*L - 0.5*R, c1 = -0.5*L + 0.5*R (-inf dB center vocal removal)
+    // v=1.0 => c0 = L, c1 = R (original untouched)
+    const v = Math.max(0, Math.min(100, Math.round(vocalLevel))) / 100;
+    const a = ((1 + v) / 2).toFixed(3);
+    const b = ((v - 1) / 2).toFixed(3);
+    // Loudness-matched makeup gain so instruments stay full-volume and punchy (never quieter when mic is toggled!)
+    const sideGain = (2.05 - v * 0.95).toFixed(2);
+    // Preserve punchy sub-bass & kick (<130Hz) while cancelling center vocals (130Hz+)
+    const filter = `asplit[low][hi];[low]lowpass=f=130,volume=1.18[b];[hi]highpass=f=130,pan=stereo|c0=${a}*c0+${b}*c1|c1=${b}*c0+${a}*c1,volume=${sideGain}[s];[b][s]amix=inputs=2:normalize=0,alimiter=limit=0.98:attack=5:release=50`;
+    const args: string[] = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      ...(source.buffer ? ["-i", "pipe:0"] : ["-reconnect", "1", "-reconnect_streamed", "1", "-i", source.url!]),
+      "-af",
+      filter,
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "192k",
+      "-compression_level",
+      "0",
+      "-f",
+      "mp3",
+      "pipe:1",
+    ];
+
+    let settled = false;
+    const finish = (val: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+
+    const proc = spawn("ffmpeg", args, { windowsHide: true });
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    const timer = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      finish(null);
+    }, 25000);
+
+    proc.stdout.on("data", (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes <= MAX_PROXIED_TRACK_BYTES) {
+        chunks.push(chunk);
+      } else {
+        try {
+          proc.kill("SIGKILL");
+        } catch {}
+        finish(null);
+      }
+    });
+
+    proc.on("error", () => finish(null));
+    proc.on("close", (code) => {
+      if (code === 0 && chunks.length > 0 && totalBytes <= MAX_PROXIED_TRACK_BYTES) {
+        finish(Buffer.concat(chunks));
+      } else {
+        finish(null);
+      }
+    });
+
+    if (source.buffer) {
+      proc.stdin.on("error", () => {});
+      proc.stdin.end(source.buffer);
+    }
+  });
+}
+
 // 10b. Direct High-Bitrate Studio Master Audio Stream Proxy (supports HTTP 206 Range scrubbing & Web Audio API DSP)
 router.get("/music/stream/:videoId", async (req, res) => {
   try {
@@ -511,6 +644,13 @@ router.get("/music/stream/:videoId", async (req, res) => {
     }
 
     const forceRefresh = req.query.refresh === "true";
+    const isKaraoke = req.query.karaoke === "1" || req.query.karaoke === "true";
+    const isPrewarmOnly = req.query.prewarm === "1";
+    const rawVocals = req.query.vocals !== undefined ? Number(req.query.vocals) : 0;
+    // Quantize vocal level to 20% steps (0, 20, 40, 60, 80) for fast RAM caching
+    const vocalStep = Number.isFinite(rawVocals)
+      ? Math.max(0, Math.min(80, Math.round(rawVocals / 20) * 20))
+      : 0;
     const metaHint = {
       title: typeof req.query.title === "string" ? req.query.title : undefined,
       artist: typeof req.query.artist === "string" ? req.query.artist : undefined,
@@ -518,10 +658,137 @@ router.get("/music/stream/:videoId", async (req, res) => {
       duration: req.query.duration ? Number(req.query.duration) || 0 : undefined,
     };
 
-    let resolved = await resolveDirectAudioStream(videoId, forceRefresh, metaHint);
+    const proxyCacheKey =
+      videoId === "cloudmaster"
+        ? `cm:${(metaHint.artist || "").toLowerCase().trim()}|${(metaHint.title || "").toLowerCase().trim()}|${Math.round(metaHint.duration || 0)}|${(metaHint.album || "").toLowerCase().trim()}`
+        : `vid:${videoId}`;
+
+    // Fast-path RAM hit for pure instrumental before touching any upstream resolver
+    let resolved: Awaited<ReturnType<typeof resolveDirectAudioStream>> | null = null;
+    if (isKaraoke && vocalStep === 0 && metaHint.title) {
+      const instCacheKey = `inst_v1:${proxyCacheKey}`;
+      if (!forceRefresh) {
+        const instRamHit = getProxiedCachedBuffer(instCacheKey);
+        if (instRamHit) {
+          if (isPrewarmOnly) return res.status(204).end();
+          return serveBufferWithRange(
+            req,
+            res,
+            instRamHit.buffer,
+            instRamHit.contentType,
+            instRamHit.source || "karaoke-instrumental"
+          );
+        }
+      }
+      const instStream = await resolveInstrumentalStream(
+        metaHint.title,
+        metaHint.artist || "",
+        metaHint.duration || 0,
+        forceRefresh
+      );
+      if (instStream) {
+        resolved = instStream as Awaited<ReturnType<typeof resolveDirectAudioStream>>;
+        // When prewarming, pull the instrumental into RAM in background so tapping 🎤 is 100% instant (~5ms)
+        if (isPrewarmOnly) {
+          if (instStream.kind === "buffer" && instStream.buffer) {
+            setProxiedCachedBuffer(
+              instCacheKey,
+              instStream.buffer,
+              instStream.contentType || "audio/mp4",
+              "karaoke-instrumental"
+            );
+          } else if (instStream.url) {
+            axios
+              .get<ArrayBuffer>(instStream.url, {
+                responseType: "arraybuffer",
+                httpsAgent: streamHttpsAgent,
+                timeout: 15000,
+                maxContentLength: MAX_PROXIED_TRACK_BYTES,
+                headers: {
+                  "User-Agent":
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                },
+              })
+              .then((dl) => {
+                const buf = Buffer.from(dl.data);
+                if (buf.length > 16 * 1024 && buf.length <= MAX_PROXIED_TRACK_BYTES) {
+                  const ct =
+                    String(dl.headers["content-type"] || "audio/mp4")
+                      .split(";")[0]
+                      .trim() || "audio/mp4";
+                  setProxiedCachedBuffer(instCacheKey, buf, ct, "karaoke-instrumental");
+                }
+              })
+              .catch(() => {});
+          }
+          return res.status(204).end();
+        }
+      }
+    }
+
+    if (!resolved) {
+      resolved = await resolveDirectAudioStream(videoId, forceRefresh, metaHint);
+    }
     if (!resolved) {
       return res.status(404).json({ detail: "Direct master stream unavailable" });
     }
+
+    // Apple Music Sing / Karaoke Mode fallback (20%..80% vocals, or 0% if no instrumental found on YouTube)
+    if (isKaraoke && resolved.source !== "karaoke-instrumental") {
+      const karaokeKey = `karaoke_v2:${vocalStep}:${proxyCacheKey}`;
+      const kHit = !forceRefresh ? getProxiedCachedBuffer(karaokeKey) : null;
+      if (kHit) {
+        return serveBufferWithRange(req, res, kHit.buffer, kHit.contentType, kHit.source);
+      }
+      let pending = karaokeInFlight.get(karaokeKey);
+      if (!pending) {
+        pending = (async () => {
+          // Ensure base track is buffered ONCE in RAM so all vocal steps (20/40/60/80%) transcode in ~250ms instead of re-downloading!
+          let baseBuf: Buffer | undefined =
+            resolved.kind === "buffer" && resolved.buffer
+              ? resolved.buffer
+              : getProxiedCachedBuffer(proxyCacheKey)?.buffer;
+
+          if (!baseBuf && resolved.url) {
+            try {
+              const dl = await axios.get<ArrayBuffer>(resolved.url, {
+                responseType: "arraybuffer",
+                httpsAgent: streamHttpsAgent,
+                timeout: 12000,
+                maxContentLength: MAX_PROXIED_TRACK_BYTES,
+                headers: {
+                  "User-Agent":
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                },
+              });
+              const b = Buffer.from(dl.data);
+              if (b.length > 16 * 1024 && b.length <= MAX_PROXIED_TRACK_BYTES) {
+                baseBuf = b;
+                const ct =
+                  String(dl.headers["content-type"] || "audio/mp4")
+                    .split(";")[0]
+                    .trim() || "audio/mp4";
+                setProxiedCachedBuffer(proxyCacheKey, b, ct, resolved.source || "ram-cache");
+              }
+            } catch {}
+          }
+
+          return buildKaraokeBuffer(baseBuf ? { buffer: baseBuf } : { url: resolved.url }, vocalStep);
+        })().finally(() => {
+          karaokeInFlight.delete(karaokeKey);
+        });
+        karaokeInFlight.set(karaokeKey, pending);
+      }
+      const karaokeBuf = await pending;
+      if (karaokeBuf) {
+        setProxiedCachedBuffer(karaokeKey, karaokeBuf, "audio/mpeg", `karaoke-dsp-v${vocalStep}`);
+        return serveBufferWithRange(req, res, karaokeBuf, "audio/mpeg", `karaoke-dsp-v${vocalStep}`);
+      }
+      // Graceful fallback to normal audio if FFmpeg is unavailable
+    }
+
+    const effectiveProxyCacheKey =
+      resolved.source === "karaoke-instrumental" ? `inst_v1:${proxyCacheKey}` : proxyCacheKey;
 
     const rangeHeader = req.headers.range;
 
@@ -537,12 +804,8 @@ router.get("/music/stream/:videoId", async (req, res) => {
     }
 
     // Case B-Cache: If this upstream URL is already buffered in Railway RAM, serve HTTP 206 seeks in ~30ms with ZERO stutter!
-    const proxyCacheKey =
-      videoId === "cloudmaster"
-        ? `cm:${(metaHint.artist || "").toLowerCase().trim()}|${(metaHint.title || "").toLowerCase().trim()}|${Math.round(metaHint.duration || 0)}|${(metaHint.album || "").toLowerCase().trim()}`
-        : `vid:${videoId}`;
     if (!forceRefresh) {
-      const ramHit = getProxiedCachedBuffer(proxyCacheKey);
+      const ramHit = getProxiedCachedBuffer(effectiveProxyCacheKey);
       if (ramHit) {
         return serveBufferWithRange(
           req,
@@ -658,7 +921,7 @@ router.get("/music/stream/:videoId", async (req, res) => {
         if (!cacheAborted && cacheChunks.length > 0) {
           const fullBuf = Buffer.concat(cacheChunks, cachedBytes);
           if (declaredLen === 0 || fullBuf.length >= declaredLen * 0.98) {
-            setProxiedCachedBuffer(proxyCacheKey, fullBuf, cleanContentType, activeSource);
+            setProxiedCachedBuffer(effectiveProxyCacheKey, fullBuf, cleanContentType, activeSource);
           }
         }
       });

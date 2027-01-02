@@ -34,74 +34,69 @@ interface MixSongRowProps {
   mutedColor: string;
   accentColor: string;
   surfaceAltColor: string;
+  borderColor: string;
   onPress: (song: Song, isCurrent: boolean) => void;
   onMore: (song: Song) => void;
 }
 
 const MixSongRow = React.memo(function MixSongRow({
   song,
-  index,
   isCurrent,
   isPlaying,
   fgColor,
   mutedColor,
   accentColor,
   surfaceAltColor,
+  borderColor,
   onPress,
   onMore,
 }: MixSongRowProps) {
   const cover = resolveUrl(song.coverUrl);
   return (
-    <Pressable
-      onPress={() => onPress(song, isCurrent)}
-      style={[
-        styles.songRow,
-        isCurrent && { backgroundColor: surfaceAltColor },
-      ]}
-    >
-      <View style={styles.rankWrap}>
-        {isCurrent ? (
-          <PlayingBars playing={isPlaying} color={accentColor} />
-        ) : (
-          <Text numberOfLines={1} style={[styles.rank, { color: mutedColor }]}>
-            {index + 1}
+    <View>
+      <Pressable onPress={() => onPress(song, isCurrent)} style={styles.songRow}>
+        <View style={styles.artWrap}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+          ) : (
+            <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
+          )}
+          {isCurrent && (
+            <View style={styles.artPlayingOverlay}>
+              <PlayingBars playing={isPlaying} color="#ffffff" />
+            </View>
+          )}
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={[styles.songTitle, { color: isCurrent ? accentColor : fgColor }]}
+          >
+            {song.title}
           </Text>
-        )}
-      </View>
+          <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
+            {song.artist}
+          </Text>
+        </View>
 
-      {cover ? (
-        <Image source={{ uri: cover }} style={styles.art} contentFit="cover" />
-      ) : (
-        <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
-      )}
+        <Text style={[styles.durText, { color: mutedColor }]}>
+          {formatDuration(song.duration)}
+        </Text>
 
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          numberOfLines={1}
-          style={[styles.songTitle, { color: isCurrent ? accentColor : fgColor }]}
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onMore(song);
+          }}
+          hitSlop={10}
+          style={styles.moreBtn}
         >
-          {song.title}
-        </Text>
-        <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
-          {song.artist}
-        </Text>
-      </View>
-
-      <Text style={[styles.durText, { color: mutedColor }]}>
-        {formatDuration(song.duration)}
-      </Text>
-
-      <Pressable
-        onPress={(e) => {
-          e.stopPropagation();
-          onMore(song);
-        }}
-        hitSlop={10}
-        style={styles.moreBtn}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+          <Ionicons name="ellipsis-horizontal" size={18} color={mutedColor} />
+        </Pressable>
       </Pressable>
-    </Pressable>
+      <View style={[styles.rowDivider, { backgroundColor: borderColor }]} />
+    </View>
   );
 });
 
@@ -199,6 +194,7 @@ export default function MixDetailScreen() {
             mutedColor={colors.muted}
             accentColor={colors.accent}
             surfaceAltColor={colors.surfaceAlt}
+            borderColor={colors.border}
             onPress={handleTrackPress}
             onMore={openActionSheet}
           />
@@ -331,7 +327,7 @@ export default function MixDetailScreen() {
             </Text>
           )
         }
-        contentContainerStyle={{ paddingBottom: 130 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (currentSong ? 84 : 24) }}
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
         keyboardShouldPersistTaps="handled"
@@ -432,7 +428,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     elevation: 6,
-    shadowColor: "#f43f5e",
+    shadowColor: "#8467F2",
     shadowOpacity: 0.35,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
@@ -455,9 +451,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 12,
   },
-  rankWrap: { width: 30, alignItems: "center", justifyContent: "center" },
-  rank: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  art: { width: 44, height: 44, borderRadius: 8 },
+  artWrap: {
+    position: "relative",
+    width: 46,
+    height: 46,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  art: { width: 46, height: 46, borderRadius: 9 },
+  artPlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 74,
+  },
   songTitle: { fontSize: 14, fontWeight: "700" },
   songSub: { fontSize: 12, marginTop: 2 },
   durText: { fontSize: 12, fontVariant: ["tabular-nums"], marginHorizontal: 2 },

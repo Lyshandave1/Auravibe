@@ -8,7 +8,7 @@ interface PlayingBarsProps {
 
 export const PlayingBars = React.memo(function PlayingBars({
   playing = true,
-  color = "#f43f5e",
+  color = "#8467F2",
 }: PlayingBarsProps) {
   const b1 = useRef(new Animated.Value(0.45)).current;
   const b2 = useRef(new Animated.Value(0.9)).current;

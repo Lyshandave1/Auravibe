@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Keyboard,
   Modal,
+  Platform,
   Pressable as RNPressable,
   ScrollView,
   Share,
@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -26,14 +27,80 @@ import { MiniPlayer } from "@/components/mini-player";
 import { Tap as Pressable } from "@/components/tap";
 import { FeedData, Song } from "@/types/api";
 
+const SuggestSongRow = React.memo(function SuggestSongRow({
+  song,
+  inPl,
+  showDivider,
+  fgColor,
+  mutedColor,
+  accentColor,
+  surfaceColor,
+  surfaceAltColor,
+  borderColor,
+  onToggle,
+}: {
+  song: Song;
+  inPl: boolean;
+  showDivider: boolean;
+  fgColor: string;
+  mutedColor: string;
+  accentColor: string;
+  surfaceColor: string;
+  surfaceAltColor: string;
+  borderColor: string;
+  onToggle: (song: Song, inPl: boolean) => void;
+}) {
+  const sCover = resolveUrl(song.coverUrl);
+  return (
+    <View>
+      <View style={styles.suggestRow}>
+        {sCover ? (
+          <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+        ) : (
+          <View style={[styles.art, { backgroundColor: surfaceAltColor }]} />
+        )}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={[styles.songTitle, { color: fgColor }]}>
+            {song.title}
+          </Text>
+          <Text numberOfLines={1} style={[styles.songSub, { color: mutedColor }]}>
+            {song.artist}
+            {song.album ? ` · ${song.album}` : ""}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => onToggle(song, inPl)}
+          hitSlop={10}
+          activeOpacity={0.55}
+          style={[
+            styles.addBtn,
+            {
+              backgroundColor: inPl ? accentColor : surfaceColor,
+              borderColor: inPl ? accentColor : borderColor,
+            },
+          ]}
+        >
+          <Ionicons
+            name={inPl ? "checkmark" : "add"}
+            size={17}
+            color={inPl ? "#ffffff" : fgColor}
+          />
+        </Pressable>
+      </View>
+      {showDivider && <View style={[styles.rowDivider, { backgroundColor: borderColor }]} />}
+    </View>
+  );
+});
+
 export default function PlaylistDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { colors } = useAppTheme();
+  const { colors, mode } = useAppTheme();
   const { showSheet } = useAppSheet();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
     playlists,
+    favorites,
     history,
     addSongToPlaylist,
     removeSongFromPlaylist,
@@ -51,31 +118,63 @@ export default function PlaylistDetailScreen() {
 
   const [addQuery, setAddQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Song[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [searchSettled, setSearchSettled] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [feedSongs, setFeedSongs] = useState<Song[]>(() => {
     const f = getMemCache<FeedData>("home_feed");
-    return [...(f?.popular || []), ...(f?.recommended || [])];
+    return [...(f?.popular || []), ...(f?.recommended || []), ...(f?.new_releases || [])];
   });
+  const [extraSuggestions, setExtraSuggestions] = useState<Song[]>([]);
+  const refillCursorRef = useRef(0);
+  const refillingRef = useRef(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const searchSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const bodyPadYRef = useRef(0);
+  const addSectionYRef = useRef(0);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastResultsRef = useRef<Song[]>([]);
 
-  // Hydrate real suggested songs from cache or live feed so "Find songs" is always populated immediately!
+  useEffect(() => {
+    const showEvt = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const s1 = Keyboard.addListener(showEvt, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const s2 = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
+
+  // Hydrate real suggested songs from cache or live feed so "Add Songs" is always populated immediately!
   useEffect(() => {
     if (feedSongs.length > 0) return;
     let cancelled = false;
     readCache<FeedData>("home_feed").then((cached) => {
       if (!cancelled && cached) {
-        setFeedSongs([...(cached.popular || []), ...(cached.recommended || [])]);
+        setFeedSongs([
+          ...(cached.popular || []),
+          ...(cached.recommended || []),
+          ...(cached.new_releases || []),
+        ]);
       }
     });
     api
       .get<FeedData>("/content/feed", { timeout: 8000 })
       .then((res) => {
         if (!cancelled && res.data) {
-          setFeedSongs([...(res.data.popular || []), ...(res.data.recommended || [])]);
+          setFeedSongs([
+            ...(res.data.popular || []),
+            ...(res.data.recommended || []),
+            ...(res.data.new_releases || []),
+          ]);
         }
       })
       .catch(() => {});
@@ -85,24 +184,36 @@ export default function PlaylistDetailScreen() {
   }, [feedSongs.length]);
 
   const suggestedSongs = useMemo(() => {
-    const seen = new Set<string>();
+    const seenId = new Set<string>();
+    const seenKey = new Set<string>();
     const out: Song[] = [];
-    const pool = [...history.map((h) => h.song).filter(Boolean), ...feedSongs];
+    const pool = [
+      ...feedSongs,
+      ...extraSuggestions,
+      ...favorites,
+      ...history.map((h) => h.song).filter(Boolean),
+    ];
     for (const s of pool) {
-      if (!s?.id || seen.has(String(s.id))) continue;
-      seen.add(String(s.id));
+      if (!s?.id) continue;
+      const idKey = String(s.id);
+      const nameKey = `${(s.title || "").trim().toLowerCase()}::${(s.artist || "").trim().toLowerCase()}`;
+      if (seenId.has(idKey) || seenKey.has(nameKey)) continue;
+      seenId.add(idKey);
+      seenKey.add(nameKey);
       out.push(s);
-      if (out.length >= 12) break;
     }
     return out;
-  }, [history, feedSongs]);
+  }, [feedSongs, extraSuggestions, favorites, history]);
 
   const suggestedRef = useRef<Song[]>(suggestedSongs);
   suggestedRef.current = suggestedSongs;
+  const plSongsRef = useRef<Song[]>(plSongs);
+  plSongsRef.current = plSongs;
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
     };
   }, []);
 
@@ -112,43 +223,75 @@ export default function PlaylistDetailScreen() {
       abortRef.current?.abort();
       searchSeqRef.current += 1;
       setSearchResults([]);
-      setSearching(false);
+      lastResultsRef.current = [];
+      setSearchSettled(false);
       return;
     }
 
     const qLower = clean.toLowerCase();
     const cacheKey = `search_v1_${qLower}`;
     const memHit = getMemCache<{ songs: Song[] }>(cacheKey);
+    const mySeq = ++searchSeqRef.current;
+    let liveResolved = false;
+
     if (memHit?.songs?.length) {
       setSearchResults(memHit.songs);
-      setSearching(false);
+      lastResultsRef.current = memHit.songs;
+      setSearchSettled(true);
     } else {
-      // Instant 0ms local matches from already-cached songs while live API fetches
-      const localMatches = suggestedRef.current.filter(
-        (s) =>
+      setSearchSettled(false);
+      // 0ms instant local match across cached songs + previous search results (never blanks out mid-typing)
+      const localPool = [...lastResultsRef.current, ...suggestedRef.current, ...plSongsRef.current];
+      const seen = new Set<string>();
+      const localMatches: Song[] = [];
+      for (const s of localPool) {
+        if (!s?.id || seen.has(String(s.id))) continue;
+        if (
           s.title.toLowerCase().includes(qLower) ||
           s.artist.toLowerCase().includes(qLower) ||
           (s.album || "").toLowerCase().includes(qLower)
-      );
-      if (localMatches.length > 0) setSearchResults(localMatches);
+        ) {
+          seen.add(String(s.id));
+          localMatches.push(s);
+        }
+      }
+      if (localMatches.length > 0) {
+        setSearchResults(localMatches);
+      }
+
+      // Fast persistent AsyncStorage cache check (~5ms), never overwrites a faster live API response
+      readCache<{ songs: Song[] }>(cacheKey).then((diskHit) => {
+        if (liveResolved || mySeq !== searchSeqRef.current) return;
+        if (diskHit?.songs?.length) {
+          setSearchResults(diskHit.songs);
+          lastResultsRef.current = diskHit.songs;
+          setSearchSettled(true);
+        }
+      });
     }
 
     const timer = setTimeout(async () => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      const mySeq = ++searchSeqRef.current;
 
-      if (!memHit) setSearching(true);
       try {
         const res = await api.get<{ songs?: Song[]; artists?: any[] }>("/music/search", {
           params: { q: clean, limit: 20 },
           signal: controller.signal,
         });
         if (mySeq !== searchSeqRef.current) return;
+        liveResolved = true;
         const rawSongs = Array.isArray(res.data?.songs) ? res.data.songs : [];
-        // Sort so exact/prefix title or artist matches always appear at the top
-        const ranked = [...rawSongs].sort((a, b) => {
+        const seenIds = new Set<string>();
+        const uniqueSongs = rawSongs.filter((s) => {
+          if (!s?.id) return false;
+          const k = String(s.id);
+          if (seenIds.has(k)) return false;
+          seenIds.add(k);
+          return true;
+        });
+        const ranked = [...uniqueSongs].sort((a, b) => {
           const score = (s: Song) => {
             const t = (s.title || "").toLowerCase();
             const ar = (s.artist || "").toLowerCase();
@@ -160,13 +303,16 @@ export default function PlaylistDetailScreen() {
           return score(b) - score(a);
         });
         setSearchResults(ranked);
+        lastResultsRef.current = ranked;
+        setSearchSettled(true);
         writeCache(cacheKey, { songs: ranked, artists: res.data?.artists || [] });
+        if (ranked.length > 0) prewarmTracks(ranked, 4);
       } catch {
         if (mySeq !== searchSeqRef.current || controller.signal.aborted) return;
-      } finally {
-        if (mySeq === searchSeqRef.current) setSearching(false);
+        liveResolved = true;
+        setSearchSettled(true);
       }
-    }, 160);
+    }, 100);
 
     return () => clearTimeout(timer);
   }, [addQuery]);
@@ -180,6 +326,13 @@ export default function PlaylistDetailScreen() {
     setEditName(playlist.name);
     setEditDesc(playlist.description || "");
     setRenameOpen(true);
+  }, [playlist]);
+
+  const handleSharePlaylist = useCallback(() => {
+    if (!playlist) return;
+    Share.share({
+      message: `Check out my playlist "${playlist.name}" on Auravibe: https://auravibe-app.vercel.app/playlist/${encodeURIComponent(playlist.id)}`,
+    }).catch(() => {});
   }, [playlist]);
 
   const handlePlaylistOptions = () => {
@@ -207,11 +360,7 @@ export default function PlaylistDetailScreen() {
         {
           label: "Share Playlist",
           icon: "share-social-outline",
-          onPress: () => {
-            Share.share({
-              message: `Check out my playlist "${playlist.name}" on Auravibe: https://auravibe-app.vercel.app/playlist/${encodeURIComponent(playlist.id)}`,
-            }).catch(() => {});
-          },
+          onPress: handleSharePlaylist,
         },
         {
           label: "Delete Playlist",
@@ -253,296 +402,409 @@ export default function PlaylistDetailScreen() {
       ? resolveUrl(playlist?.coverUrl || playlist?.cover_url || plSongs[0]?.coverUrl)
       : "";
   const plSongIds = useMemo(() => new Set(plSongs.map((s) => String(s.id))), [plSongs]);
-  const discoveryList = addQuery.trim().length > 0 ? searchResults : suggestedSongs;
+  const plSongKeys = useMemo(
+    () =>
+      new Set(
+        plSongs.map(
+          (s) => `${(s.title || "").trim().toLowerCase()}::${(s.artist || "").trim().toLowerCase()}`
+        )
+      ),
+    [plSongs]
+  );
+
+  const handleToggleSuggestSong = useCallback(
+    (song: Song, inPl: boolean) => {
+      if (!playlist) return;
+      if (inPl) removeSongFromPlaylist(playlist.id, String(song.id));
+      else addSongToPlaylist(playlist.id, song);
+    },
+    [playlist, addSongToPlaylist, removeSongFromPlaylist]
+  );
+
+  const totalDurationLabel = useMemo(() => {
+    const totalSec = plSongs.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+    if (totalSec <= 0) return "";
+    const mins = Math.max(1, Math.round(totalSec / 60));
+    if (mins >= 60) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+    }
+    return `${mins} min`;
+  }, [plSongs]);
+
+  // Filter out songs already in the playlist from default recommendations (with stable keys so siblings never blink)
+  const availableSuggestions = useMemo(() => {
+    return suggestedSongs.filter((s) => {
+      if (plSongIds.has(String(s.id))) return false;
+      const k = `${(s.title || "").trim().toLowerCase()}::${(s.artist || "").trim().toLowerCase()}`;
+      return !plSongKeys.has(k);
+    });
+  }, [suggestedSongs, plSongIds, plSongKeys]);
+
+  // Auto-refill recommendation pool silently whenever remaining suggestions drop below 10
+  useEffect(() => {
+    if (addQuery.trim().length > 0) return;
+    if (availableSuggestions.length >= 10 || refillingRef.current) return;
+
+    const artistSeeds = Array.from(
+      new Set(
+        plSongs
+          .map((s) => (s.artist || "").split(",")[0].trim())
+          .filter(Boolean)
+      )
+    );
+    const fallbackSeeds = ["Pop", "OPM", "R&B", "Indie", "Chill", "Acoustic", "Hip-Hop"];
+    const seeds = [...artistSeeds, ...fallbackSeeds];
+    const seed = seeds[refillCursorRef.current % seeds.length];
+    if (!seed) return;
+
+    refillCursorRef.current += 1;
+    refillingRef.current = true;
+    api
+      .get<{ songs?: Song[] }>("/music/search", { params: { q: seed, limit: 20 } })
+      .then((res) => {
+        const fetched = Array.isArray(res.data?.songs) ? res.data.songs : [];
+        if (fetched.length > 0) {
+          setExtraSuggestions((prev) => [...prev, ...fetched]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        refillingRef.current = false;
+      });
+  }, [availableSuggestions.length, addQuery, plSongs]);
+
+  const discoveryList = useMemo(() => {
+    if (addQuery.trim().length > 0) return searchResults;
+    return availableSuggestions.slice(0, 12);
+  }, [addQuery, searchResults, availableSuggestions]);
+
+  const glassBtnBg =
+    mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.07)";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView
+        ref={scrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + 14,
-          paddingHorizontal: 16,
-          paddingBottom: 140,
+          paddingBottom:
+            keyboardHeight > 0
+              ? keyboardHeight + 24
+              : insets.bottom + (currentSong ? 84 : 24),
         }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Bar */}
-        <View style={styles.topBar}>
-          <Pressable
-            onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/library"))}
-            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <Ionicons name="arrow-back" size={18} color={colors.fg} />
-          </Pressable>
-          <Text style={[styles.topLabel, { color: colors.muted }]}>PLAYLIST</Text>
-          <Pressable
-            onPress={handlePlaylistOptions}
-            style={[styles.backBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <Ionicons name="ellipsis-horizontal" size={18} color={colors.fg} />
-          </Pressable>
-        </View>
-
-        {/* Desktop-Matched Side-by-Side Playlist Hero */}
-        <View style={styles.heroRow}>
+        {/* Apple Music Ambient Hero Header */}
+        <View style={[styles.heroWrap, { paddingTop: insets.top + 10 }]}>
           {cover ? (
-            <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" />
-          ) : (
+            <Image
+              source={{ uri: cover }}
+              style={[styles.heroBgBlur, { opacity: mode === "dark" ? 0.36 : 0.22 }]}
+              contentFit="cover"
+              blurRadius={55}
+            />
+          ) : null}
+          <LinearGradient
+            colors={
+              mode === "dark"
+                ? ["rgba(8,8,8,0.18)", "rgba(8,8,8,0.68)", colors.bg]
+                : ["rgba(231,234,239,0.22)", "rgba(231,234,239,0.78)", colors.bg]
+            }
+            locations={[0, 0.62, 1]}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+
+          {/* Minimal Top Bar */}
+          <View style={styles.topBar}>
+            <Pressable
+              onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/library"))}
+              hitSlop={10}
+              activeOpacity={0.55}
+              style={[styles.topCircleBtn, { backgroundColor: glassBtnBg }]}
+            >
+              <Ionicons name="chevron-back" size={20} color={colors.fg} style={{ marginRight: 1 }} />
+            </Pressable>
+
+            <Pressable
+              onPress={handlePlaylistOptions}
+              hitSlop={10}
+              activeOpacity={0.55}
+              style={[styles.topCircleBtn, { backgroundColor: glassBtnBg }]}
+            >
+              <Ionicons name="ellipsis-horizontal" size={18} color={colors.fg} />
+            </Pressable>
+          </View>
+
+          {/* Centered Big Cover Art */}
+          <View style={styles.heroCenter}>
             <View
               style={[
-                styles.cover,
+                styles.coverShadow,
                 {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  borderWidth: 1,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
+                  shadowColor: "#000",
+                  elevation: mode === "dark" ? 14 : 8,
                 },
               ]}
             >
-              <Ionicons name="musical-notes-outline" size={34} color={colors.muted} />
-              <Text style={{ color: colors.muted, fontSize: 9, fontWeight: "700", letterSpacing: 1 }}>
-                EMPTY COVER
-              </Text>
+              {cover ? (
+                <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" />
+              ) : (
+                <View
+                  style={[
+                    styles.cover,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                    },
+                  ]}
+                >
+                  <Ionicons name="musical-notes-outline" size={48} color={colors.muted} />
+                </View>
+              )}
             </View>
-          )}
 
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.heroTag, { color: colors.muted }]}>PLAYLIST</Text>
             <Text numberOfLines={2} style={[styles.title, { color: colors.fg }]}>
               {playlist?.name || "Playlist"}
             </Text>
+
             {playlist?.description ? (
               <Text numberOfLines={2} style={[styles.desc, { color: colors.muted }]}>
                 {playlist.description}
               </Text>
             ) : null}
+
             <Text style={[styles.meta, { color: colors.muted }]}>
               {plSongs.length} {plSongs.length === 1 ? "song" : "songs"}
+              {totalDurationLabel ? ` · ${totalDurationLabel}` : ""}
             </Text>
+          </View>
+
+          {/* Centered Symmetric 3-Icon Controls: Edit · Play · Shuffle */}
+          <View style={styles.controlsRow}>
+            <Pressable
+              onPress={openRenameModal}
+              hitSlop={10}
+              activeOpacity={0.6}
+              accessibilityLabel="Edit Playlist"
+              style={[
+                styles.secondaryCircleBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="pencil-outline" size={18} color={colors.fg} />
+            </Pressable>
+
+            <Pressable
+              disabled={plSongs.length === 0}
+              onPress={() => {
+                if (!plSongs.length) return;
+                if (isPlayingThisPlaylist) togglePlayPause();
+                else playSong(plSongs[0], plSongs);
+              }}
+              hitSlop={8}
+              activeOpacity={0.75}
+              accessibilityLabel={isPlayingThisPlaylist && isPlaying ? "Pause" : "Play"}
+              style={[
+                styles.playCircleBtn,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: plSongs.length === 0 ? 0.45 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name={isPlayingThisPlaylist && isPlaying ? "pause" : "play"}
+                size={25}
+                color="#ffffff"
+                style={!(isPlayingThisPlaylist && isPlaying) ? { marginLeft: 3 } : undefined}
+              />
+            </Pressable>
+
+            <Pressable
+              disabled={plSongs.length === 0}
+              onPress={() => {
+                if (!plSongs.length) return;
+                const shuffled = [...plSongs];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                  const j = Math.floor(Math.random() * (i + 1));
+                  [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                playSong(shuffled[0], shuffled);
+              }}
+              hitSlop={10}
+              activeOpacity={0.6}
+              accessibilityLabel="Shuffle"
+              style={[
+                styles.secondaryCircleBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  opacity: plSongs.length === 0 ? 0.45 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="shuffle" size={19} color={colors.fg} />
+            </Pressable>
           </View>
         </View>
 
-        {/* Sleek Controls Row (Matches Desktop: Play + Shuffle + Edit + ⋯) */}
-        <View style={styles.controlsRow}>
-          <Pressable
-            disabled={plSongs.length === 0}
-            onPress={() => {
-              if (!plSongs.length) return;
-              if (isPlayingThisPlaylist) togglePlayPause();
-              else playSong(plSongs[0], plSongs);
-            }}
-            style={[
-              styles.compactPill,
-              {
-                backgroundColor: colors.accent,
-                opacity: plSongs.length === 0 ? 0.45 : 1,
-              },
-            ]}
-          >
-            <Ionicons
-              name={isPlayingThisPlaylist && isPlaying ? "pause" : "play"}
-              size={13}
-              color="#ffffff"
-              style={!(isPlayingThisPlaylist && isPlaying) ? { marginLeft: 1 } : undefined}
-            />
-            <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "700" }}>
-              {isPlayingThisPlaylist && isPlaying ? "Pause" : "Play"}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            disabled={plSongs.length === 0}
-            onPress={() => {
-              if (!plSongs.length) return;
-              const shuffled = [...plSongs];
-              for (let i = shuffled.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-              }
-              playSong(shuffled[0], shuffled);
-            }}
-            style={[
-              styles.compactPill,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderWidth: 1,
-                opacity: plSongs.length === 0 ? 0.45 : 1,
-              },
-            ]}
-          >
-            <Ionicons name="shuffle" size={14} color={colors.fg} />
-            <Text style={{ color: colors.fg, fontSize: 13, fontWeight: "700" }}>Shuffle</Text>
-          </Pressable>
-
-          <Pressable onPress={openRenameModal} hitSlop={10} style={styles.plainIconBtn}>
-            <Ionicons name="pencil-outline" size={18} color={colors.muted} />
-          </Pressable>
-        </View>
-
-        {/* Playlist Tracks OR Desktop-Matched Dashed Empty Box */}
-        {plSongs.length > 0 ? (
-          <View style={{ gap: 2, marginBottom: 24 }}>
-            {plSongs.map((song, idx) => {
-              const sCover = resolveUrl(song.coverUrl);
-              const isCurrent = Boolean(currentSong && String(currentSong.id) === String(song.id));
-              return (
-                <Pressable
-                  key={`${song.id}-${idx}`}
-                  onPress={() => {
-                    if (isCurrent) togglePlayPause();
-                    else playSong(song, plSongs);
-                  }}
-                  style={[
-                    styles.trackRow,
-                    isCurrent && { backgroundColor: colors.surfaceAlt },
-                  ]}
-                >
-                  <View style={styles.rankWrap}>
-                    {isCurrent ? (
-                      <PlayingBars playing={isPlaying} color={colors.accent} />
-                    ) : (
-                      <Text numberOfLines={1} style={[styles.rank, { color: colors.muted }]}>
-                        {idx + 1}
+        <View
+          style={styles.bodyPad}
+          onLayout={(e) => {
+            bodyPadYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
+          {/* Apple Music Clean Tracklist (No Track Numbers, Inset Separators) */}
+          {plSongs.length > 0 ? (
+            <View style={{ marginBottom: 24 }}>
+              {plSongs.map((song, idx) => {
+                const sCover = resolveUrl(song.coverUrl);
+                const isCurrent = Boolean(currentSong && String(currentSong.id) === String(song.id));
+                return (
+                  <View key={String(song.id)}>
+                    <Pressable
+                      onPress={() => {
+                        if (isCurrent) togglePlayPause();
+                        else playSong(song, plSongs);
+                      }}
+                      style={styles.trackRow}
+                    >
+                      <View style={styles.artWrap}>
+                        {sCover ? (
+                          <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" cachePolicy="memory-disk" />
+                        ) : (
+                          <View style={[styles.art, { backgroundColor: colors.surfaceAlt }]} />
+                        )}
+                        {isCurrent && (
+                          <View style={styles.artPlayingOverlay}>
+                            <PlayingBars playing={isPlaying} color="#ffffff" />
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.songTitle, { color: isCurrent ? colors.accent : colors.fg }]}
+                        >
+                          {song.title}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.songSub, { color: colors.muted }]}>
+                          {song.artist}
+                        </Text>
+                      </View>
+                      <Text style={[styles.durText, { color: colors.muted }]}>
+                        {formatDuration(song.duration)}
                       </Text>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          openActionSheet(song, {
+                            playlistId: playlist?.id,
+                            playlistName: playlist?.name,
+                          });
+                        }}
+                        hitSlop={10}
+                        style={styles.moreBtn}
+                      >
+                        <Ionicons name="ellipsis-horizontal" size={18} color={colors.muted} />
+                      </Pressable>
+                    </Pressable>
+                    {idx < plSongs.length - 1 && (
+                      <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
                     )}
                   </View>
-                  {sCover ? (
-                    <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" />
-                  ) : (
-                    <View style={[styles.art, { backgroundColor: colors.surfaceAlt }]} />
-                  )}
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.songTitle, { color: isCurrent ? colors.accent : colors.fg }]}
-                    >
-                      {song.title}
-                    </Text>
-                    <Text numberOfLines={1} style={[styles.songSub, { color: colors.muted }]}>
-                      {song.artist}
-                    </Text>
-                  </View>
-                  <Text style={[styles.durText, { color: colors.muted }]}>
-                    {formatDuration(song.duration)}
-                  </Text>
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      openActionSheet(song, {
-                        playlistId: playlist?.id,
-                        playlistName: playlist?.name,
-                      });
-                    }}
-                    hitSlop={10}
-                    style={styles.moreBtn}
-                  >
-                    <Ionicons name="ellipsis-horizontal" size={18} color={colors.muted} />
-                  </Pressable>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : (
-          <View style={styles.emptyBox}>
-            <Ionicons name="list-outline" size={32} color={colors.accent} />
-            <Text style={[styles.emptyTitle, { color: colors.fg }]}>This playlist is empty</Text>
-            <Text style={[styles.emptySub, { color: colors.muted }]}>
-              Find and add your favorite songs below to start building your custom playlist.
-            </Text>
-          </View>
-        )}
-
-        {/* Find Songs for Your Playlist (Matches Desktop: Auto-populated suggestions + live search!) */}
-        <View style={styles.addSection}>
-          <Text style={[styles.addTitle, { color: colors.fg }]}>
-            <Text style={{ color: colors.accent }}>✦ </Text>Find songs for your playlist
-          </Text>
-          <Text style={[styles.addSub, { color: colors.muted }]}>
-            Search for artists or songs to add directly to this playlist.
-          </Text>
-
-          <View
-            style={[
-              styles.searchWrap,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name="search" size={16} color={colors.muted} />
-            <TextInput
-              value={addQuery}
-              onChangeText={setAddQuery}
-              onSubmitEditing={() => Keyboard.dismiss()}
-              placeholder="Search songs or artists..."
-              placeholderTextColor={colors.muted}
-              returnKeyType="search"
-              style={[styles.searchInput, { color: colors.fg }]}
-            />
-            {searching ? (
-              <ActivityIndicator size="small" color={colors.accent} />
-            ) : addQuery.length > 0 ? (
-              <Pressable onPress={() => setAddQuery("")} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color={colors.muted} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          <View style={{ gap: 2 }}>
-            {discoveryList.map((song, idx) => {
-              const inPl = plSongIds.has(String(song.id));
-              const sCover = resolveUrl(song.coverUrl);
-              return (
-                <View key={`${song.id}-${idx}`} style={styles.suggestRow}>
-                  {sCover ? (
-                    <Image source={{ uri: sCover }} style={styles.art} contentFit="cover" />
-                  ) : (
-                    <View style={[styles.art, { backgroundColor: colors.surfaceAlt }]} />
-                  )}
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={[styles.songTitle, { color: colors.fg }]}>
-                      {song.title}
-                    </Text>
-                    <Text numberOfLines={1} style={[styles.songSub, { color: colors.muted }]}>
-                      {song.artist}
-                      {song.album ? ` · ${song.album}` : ""}
-                    </Text>
-                  </View>
-                  <Text style={[styles.durText, { color: colors.muted }]}>
-                    {formatDuration(song.duration)}
-                  </Text>
-                  <Pressable
-                    onPress={() => {
-                      if (!playlist) return;
-                      if (inPl) removeSongFromPlaylist(playlist.id, String(song.id));
-                      else addSongToPlaylist(playlist.id, song);
-                    }}
-                    hitSlop={8}
-                    style={[
-                      styles.addBtn,
-                      {
-                        backgroundColor: inPl ? colors.accent : "transparent",
-                        borderColor: inPl ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={inPl ? "checkmark" : "add"}
-                      size={17}
-                      color={inPl ? "#ffffff" : colors.fg}
-                    />
-                  </Pressable>
-                </View>
-              );
-            })}
-            {discoveryList.length === 0 && !searching && addQuery.trim().length > 0 && (
-              <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 12 }}>
-                No songs found for &ldquo;{addQuery}&rdquo;.
+                );
+              })}
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Ionicons name="musical-notes-outline" size={30} color={colors.muted} />
+              <Text style={[styles.emptyTitle, { color: colors.fg }]}>No songs yet</Text>
+              <Text style={[styles.emptySub, { color: colors.muted }]}>
+                Search below or tap + on any recommendation to add songs.
               </Text>
-            )}
+            </View>
+          )}
+
+          {/* Clean Add Songs / Recommendations Section */}
+          <View
+            style={styles.addSection}
+            onLayout={(e) => {
+              addSectionYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={[styles.addTitle, { color: colors.fg }]}>Add Songs</Text>
+            <Text style={[styles.addSub, { color: colors.muted }]}>
+              Search tracks or pick from recommendations
+            </Text>
+
+            <View
+              style={[
+                styles.searchWrap,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="search" size={16} color={colors.muted} />
+              <TextInput
+                value={addQuery}
+                onChangeText={setAddQuery}
+                onFocus={() => {
+                  if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+                  focusTimerRef.current = setTimeout(() => {
+                    const targetY = bodyPadYRef.current + addSectionYRef.current;
+                    if (targetY > 0) {
+                      scrollRef.current?.scrollTo({
+                        y: Math.max(0, targetY - insets.top - 12),
+                        animated: true,
+                      });
+                    }
+                  }, 120);
+                }}
+                onSubmitEditing={() => Keyboard.dismiss()}
+                placeholder="Search songs or artists..."
+                placeholderTextColor={colors.muted}
+                returnKeyType="search"
+                style={[styles.searchInput, { color: colors.fg }]}
+              />
+              {addQuery.length > 0 ? (
+                <Pressable onPress={() => setAddQuery("")} hitSlop={8}>
+                  <Ionicons name="close-circle" size={16} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            <View style={{ minHeight: keyboardHeight > 0 || addQuery.trim().length > 0 ? 320 : 0 }}>
+              {discoveryList.map((song, idx) => (
+                <SuggestSongRow
+                  key={String(song.id)}
+                  song={song}
+                  inPl={plSongIds.has(String(song.id))}
+                  showDivider={idx < discoveryList.length - 1}
+                  fgColor={colors.fg}
+                  mutedColor={colors.muted}
+                  accentColor={colors.accent}
+                  surfaceColor={colors.surface}
+                  surfaceAltColor={colors.surfaceAlt}
+                  borderColor={colors.border}
+                  onToggle={handleToggleSuggestSong}
+                />
+              ))}
+              {discoveryList.length === 0 && searchSettled && addQuery.trim().length > 0 && (
+                <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 14 }}>
+                  No songs found for &ldquo;{addQuery}&rdquo;.
+                </Text>
+              )}
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -642,84 +904,164 @@ export default function PlaylistDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 22 },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  heroWrap: {
+    position: "relative",
+    paddingHorizontal: 16,
+    paddingBottom: 18,
+    overflow: "hidden",
+  },
+  heroBgBlur: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    transform: [{ scale: 1.15 }],
+  },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 18,
+  },
+  topRightRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  topCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroCenter: {
+    alignItems: "center",
+    paddingHorizontal: 16,
+  },
+  coverShadow: {
+    borderRadius: 14,
+    shadowOpacity: 0.42,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    marginBottom: 16,
+  },
+  cover: {
+    width: 204,
+    height: 204,
+    borderRadius: 14,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: "800",
+    textAlign: "center",
+    letterSpacing: -0.3,
+  },
+  desc: {
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  meta: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    marginTop: 5,
+    fontVariant: ["tabular-nums"],
+  },
+  controlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 20,
+    marginTop: 18,
+  },
+  playCircleBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  secondaryCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  topLabel: { fontSize: 12, fontWeight: "700", letterSpacing: 1.2 },
-  heroRow: { flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 16 },
-  cover: { width: 112, height: 112, borderRadius: 16 },
-  heroTag: { fontSize: 10, fontWeight: "700", letterSpacing: 1.1 },
-  title: { fontSize: 26, fontWeight: "800", marginTop: 2 },
-  desc: { fontSize: 12, marginTop: 3, lineHeight: 17 },
-  meta: { fontSize: 12, marginTop: 4, fontVariant: ["tabular-nums"] },
-  controlsRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 18 },
-  compactPill: {
-    height: 36,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  plainIconBtn: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
+  bodyPad: {
+    paddingHorizontal: 16,
   },
   emptyBox: {
-    paddingTop: 34,
-    paddingBottom: 24,
+    paddingTop: 28,
+    paddingBottom: 22,
     paddingHorizontal: 20,
     alignItems: "center",
     gap: 6,
     marginBottom: 14,
   },
   emptyTitle: { fontSize: 16, fontWeight: "800" },
-  emptySub: { fontSize: 12, textAlign: "center", lineHeight: 18 },
+  emptySub: { fontSize: 12.5, textAlign: "center", lineHeight: 18 },
   trackRow: {
-    height: 60,
+    height: 62,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    gap: 12,
+    paddingVertical: 6,
   },
-  rankWrap: { width: 28, alignItems: "center", justifyContent: "center" },
-  rank: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  art: { width: 42, height: 42, borderRadius: 8 },
-  songTitle: { fontSize: 13, fontWeight: "700" },
-  songSub: { fontSize: 12, marginTop: 2 },
+  artWrap: {
+    position: "relative",
+    width: 48,
+    height: 48,
+    borderRadius: 9,
+    overflow: "hidden",
+  },
+  art: { width: 48, height: 48, borderRadius: 9 },
+  artPlayingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.62)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  songTitle: { fontSize: 14, fontWeight: "700" },
+  songSub: { fontSize: 12.5, marginTop: 2 },
   durText: { fontSize: 12, fontVariant: ["tabular-nums"], marginHorizontal: 2 },
   moreBtn: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
-  addSection: { paddingTop: 14 },
-  addTitle: { fontSize: 16, fontWeight: "800" },
-  addSub: { fontSize: 12, marginTop: 3, marginBottom: 12 },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 60,
+  },
+  addSection: { paddingTop: 10 },
+  addTitle: { fontSize: 17, fontWeight: "800" },
+  addSub: { fontSize: 12.5, marginTop: 3, marginBottom: 12 },
   searchWrap: {
     height: 42,
-    borderRadius: 999,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 12,
+    marginBottom: 10,
   },
-  searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
+  searchInput: { flex: 1, fontSize: 13.5, paddingVertical: 0 },
   suggestRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 6,
+    gap: 12,
     paddingVertical: 8,
-    borderRadius: 12,
   },
   addBtn: {
     width: 32,

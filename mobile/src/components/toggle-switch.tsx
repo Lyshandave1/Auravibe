@@ -13,7 +13,7 @@ interface ToggleSwitchProps {
 export const ToggleSwitch = React.memo(function ToggleSwitch({
   value,
   onValueChange,
-  activeColor = "#f43f5e",
+  activeColor = "#8467F2",
   inactiveColor = "rgba(128, 128, 128, 0.34)",
   interactive = true,
 }: ToggleSwitchProps) {
