@@ -284,11 +284,6 @@ export default function ArtistScreen() {
               if (res.ok) toggleFollowArtist(targetName, heroImg);
             },
           },
-          {
-            label: "Go to Profile",
-            icon: "person-outline",
-            onPress: () => router.push("/(tabs)/profile"),
-          },
         ],
       });
       return;
