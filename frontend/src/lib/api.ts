@@ -85,7 +85,10 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (config.headers) {
     const t = localStorage.getItem("av_token");
     if (t) config.headers.Authorization = `Bearer ${t}`;
-    if (CLIENT_TIMEZONE) config.headers["X-Client-Timezone"] = CLIENT_TIMEZONE;
+    const isGeoLookup = typeof config.url === "string" && config.url.includes("/geo/location");
+    if (CLIENT_TIMEZONE && !isGeoLookup) {
+      config.headers["X-Client-Timezone"] = CLIENT_TIMEZONE;
+    }
   }
   if (typeof window !== "undefined") {
     const urlParams = new URLSearchParams(window.location.search);
