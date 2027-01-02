@@ -286,11 +286,19 @@ export function NowPlayingModal() {
   const [mode, setMode] = useState<"player" | "lyrics" | "queue">("player");
   const [preciseLyricTime, setPreciseLyricTime] = useState(0);
   const [lyricsReady, setLyricsReady] = useState(true);
+  const [tappedLyricOverride, setTappedLyricOverride] = useState<{
+    idx: number;
+    until: number;
+  } | null>(null);
   const lyricsScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const lineOffsetsRef = useRef<Record<number, number>>({});
   const lyricsViewportHRef = useRef(420);
   const userScrollingUntilRef = useRef(0);
   const needsInstantSnapRef = useRef(false);
+  const pendingSongTransitionRef = useRef(false);
+  const isTransitioningRef = useRef(false);
+  const transitionAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const prevActiveIdxRef = useRef(-1);
 
   // Studio Master Zero-Offset Lock + Audio Output Latency (-0.22s) + Record-Label Intro-Bumper Compensation (exact match with desktop Lyrics.tsx)
   const effectiveSyncOffset = useMemo(() => {
@@ -318,6 +326,9 @@ export function NowPlayingModal() {
 
   const activeLyricIndex = useMemo(() => {
     if (!nowPlayingOpen || mode !== "lyrics" || !lyrics.length) return -1;
+    if (tappedLyricOverride && Date.now() < tappedLyricOverride.until) {
+      return Math.min(tappedLyricOverride.idx, lyrics.length - 1);
+    }
     const effectiveTime = preciseLyricTime + effectiveSyncOffset;
     let active = -1;
     for (let i = 0; i < lyrics.length; i++) {
@@ -326,59 +337,101 @@ export function NowPlayingModal() {
       else break;
     }
     return active;
-  }, [lyrics, mode, nowPlayingOpen, preciseLyricTime, effectiveSyncOffset]);
+  }, [lyrics, mode, nowPlayingOpen, preciseLyricTime, effectiveSyncOffset, tappedLyricOverride]);
 
   const prevLyricsSongIdRef = useRef<string | undefined>(undefined);
   const wasLyricsVisibleRef = useRef(false);
   const lyricsFadeAnim = useRef(new Animated.Value(1)).current;
   const lyricsSlideAnim = useRef(new Animated.Value(0)).current;
 
-  // Reset measured offsets when song changes
+  // Reset measured offsets & tap override when song changes
   useEffect(() => {
     lineOffsetsRef.current = {};
     needsInstantSnapRef.current = false;
+    prevActiveIdxRef.current = -1;
+    setTappedLyricOverride(null);
     setLyricsReady(true);
     lyricsScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [currentSong?.id]);
 
-  // Arm instant (non-animated) snap when entering Lyrics mid-song, or smooth GPU rise on song auto-next
+  // Stop any in-flight lyrics transition on unmount
+  useEffect(() => {
+    return () => {
+      transitionAnimRef.current?.stop();
+      transitionAnimRef.current = null;
+      isTransitioningRef.current = false;
+    };
+  }, []);
+
+  // Arm instant (non-animated) snap when entering Lyrics mid-song, or uninterrupted silky GPU rise on song auto-next
   useEffect(() => {
     const isLyricsVisible = Boolean(nowPlayingOpen && mode === "lyrics");
     const wasVisible = wasLyricsVisibleRef.current;
     wasLyricsVisibleRef.current = isLyricsVisible;
-    if (!isLyricsVisible) return;
+    if (!isLyricsVisible) {
+      pendingSongTransitionRef.current = false;
+      transitionAnimRef.current?.stop();
+      transitionAnimRef.current = null;
+      isTransitioningRef.current = false;
+      return;
+    }
 
     const songId = currentSong?.id ? String(currentSong.id) : undefined;
     const songChangedWhileViewingLyrics =
       wasVisible && Boolean(prevLyricsSongIdRef.current) && songId !== prevLyricsSongIdRef.current;
     prevLyricsSongIdRef.current = songId;
-    userScrollingUntilRef.current = 0;
 
-    // If the song just auto-advanced while Lyrics was already open, glide smoothly into the new song's top lyrics
     if (songChangedWhileViewingLyrics) {
+      pendingSongTransitionRef.current = true;
+      transitionAnimRef.current?.stop();
+      transitionAnimRef.current = null;
+      isTransitioningRef.current = false;
+      userScrollingUntilRef.current = 0;
       needsInstantSnapRef.current = false;
       setLyricsReady(true);
       lyricsScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+
+    // Run uninterrupted 420ms GPU ease-out glide once the new song's lyrics are ready
+    if (pendingSongTransitionRef.current) {
+      if (lyricsLoading) {
+        lyricsFadeAnim.setValue(0);
+        lyricsSlideAnim.setValue(38);
+        return;
+      }
+      pendingSongTransitionRef.current = false;
+      isTransitioningRef.current = true;
+      lyricsScrollRef.current?.scrollTo({ y: 0, animated: false });
       lyricsFadeAnim.setValue(0);
-      lyricsSlideAnim.setValue(28);
+      lyricsSlideAnim.setValue(40);
       const anim = Animated.parallel([
         Animated.timing(lyricsFadeAnim, {
           toValue: 1,
-          duration: 280,
+          duration: 360,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
         Animated.timing(lyricsSlideAnim, {
           toValue: 0,
-          duration: 320,
+          duration: 420,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
       ]);
-      anim.start();
-      return () => anim.stop();
+      transitionAnimRef.current = anim;
+      anim.start(() => {
+        if (transitionAnimRef.current === anim) {
+          transitionAnimRef.current = null;
+          isTransitioningRef.current = false;
+        }
+      });
+      return;
     }
 
+    // Don't stomp an in-flight song-change glide when lyrics state settles
+    if (isTransitioningRef.current) return;
+
+    userScrollingUntilRef.current = 0;
     lyricsFadeAnim.setValue(1);
     lyricsSlideAnim.setValue(0);
 
@@ -410,12 +463,22 @@ export function NowPlayingModal() {
       setLyricsReady(true);
     }, 120);
     return () => clearTimeout(safety);
-  }, [nowPlayingOpen, mode, currentSong?.id, lyrics, effectiveSyncOffset, getPreciseTime]);
+  }, [nowPlayingOpen, mode, currentSong?.id, lyrics, lyricsLoading, effectiveSyncOffset, getPreciseTime, lyricsFadeAnim, lyricsSlideAnim]);
 
-  // Auto-scroll: instant snap (animated: false) on entry, smooth glide (animated: true) during playback
+  // Auto-scroll: instant snap (animated: false) on entry, smooth glide (animated: true) during playback & song restart
   useEffect(() => {
-    if (!nowPlayingOpen || mode !== "lyrics" || activeLyricIndex < 0) return;
+    const prevIdx = prevActiveIdxRef.current;
+    prevActiveIdxRef.current = activeLyricIndex;
+    if (!nowPlayingOpen || mode !== "lyrics") return;
     if (Date.now() < userScrollingUntilRef.current) return;
+
+    // Smoothly glide back to top when a song restarts (e.g. Repeat One or seeking to intro from near the end)
+    if (activeLyricIndex < 0 && prevIdx > 2) {
+      lyricsScrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    if (activeLyricIndex < 0) return;
+
     const y = lineOffsetsRef.current[activeLyricIndex];
     if (typeof y === "number") {
       const centerOffset = Math.round(lyricsViewportHRef.current * 0.34);
@@ -540,7 +603,7 @@ export function NowPlayingModal() {
               </Pressable>
 
               <Pressable onPress={togglePlayPause} style={styles.bigPlayBtn}>
-                {isBuffering ? (
+                {isBuffering && !isPlaying ? (
                   <ActivityIndicator size="small" color="#080808" />
                 ) : (
                   <Ionicons
@@ -640,8 +703,13 @@ export function NowPlayingModal() {
                         text={line.text}
                         state={state}
                         onPress={() => {
+                          const rawTarget = Math.max(0, t - effectiveSyncOffset + 0.04);
+                          const targetAudioSec =
+                            durationSec > 2 ? Math.min(rawTarget, durationSec - 0.5) : rawTarget;
                           userScrollingUntilRef.current = 0;
-                          seekTo(t);
+                          setTappedLyricOverride({ idx: i, until: Date.now() + 650 });
+                          setPreciseLyricTime(targetAudioSec);
+                          seekTo(targetAudioSec);
                         }}
                         onMeasure={(y) => {
                           lineOffsetsRef.current[i] = y;
