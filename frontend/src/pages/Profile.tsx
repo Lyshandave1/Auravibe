@@ -22,7 +22,6 @@ import {
   Settings,
   RefreshCw,
   LogOut,
-  Crown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Song } from "@/types";
@@ -316,11 +315,6 @@ export default function Profile() {
                 <h1 className="font-display text-xl sm:text-3xl md:text-5xl font-bold tracking-tight">
                   {user.name}
                 </h1>
-                {(user.isPro || user.plan === "premium") && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black tracking-wide bg-primary text-primary-foreground shadow-xs shadow-primary/20">
-                    <Crown size={12} className="fill-current text-primary-foreground" /> PRO
-                  </span>
-                )}
               </div>
               <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 break-all">{user.email}</p>
             </div>
