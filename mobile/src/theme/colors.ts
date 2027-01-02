@@ -15,15 +15,15 @@ export interface ThemePalette {
 
 export const DARK_PALETTE: ThemePalette = {
   mode: "dark",
-  bg: "#0b0c10",
-  surface: "#14161d",
-  surfaceAlt: "#1d202b",
-  border: "rgba(255, 255, 255, 0.10)",
-  fg: "#f4f5f8",
-  muted: "#a6adbe",
+  bg: "#080808",
+  surface: "#111111",
+  surfaceAlt: "#1a1a1a",
+  border: "rgba(255, 255, 255, 0.08)",
+  fg: "#ffffff",
+  muted: "#a1a1aa",
   accent: "#f43f5e",
   accentSoft: "rgba(244, 63, 94, 0.16)",
-  navBg: "#101218",
+  navBg: "#0e0e0e",
   danger: "#fb7185",
   success: "#34d399",
 };
