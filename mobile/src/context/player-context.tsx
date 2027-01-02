@@ -157,7 +157,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playReqRef = useRef(0);
   const lockScreenActiveRef = useRef(false);
-  const lockScreenHydratedKeyRef = useRef<string>("");
   const positionRef = useRef(0);
   const fallbackAttemptedRef = useRef<string | null>(null);
   const resolvedIdCacheRef = useRef<Map<string, string>>(new Map());
@@ -169,6 +168,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [optimisticPlaying, setOptimisticPlaying] = useState<boolean | null>(null);
+  const optimisticPlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setOptimisticPlayState = useCallback((next: boolean | null) => {
+    if (optimisticPlayTimerRef.current) {
+      clearTimeout(optimisticPlayTimerRef.current);
+      optimisticPlayTimerRef.current = null;
+    }
+    setOptimisticPlaying(next);
+    if (next !== null) {
+      optimisticPlayTimerRef.current = setTimeout(() => {
+        setOptimisticPlaying(null);
+        optimisticPlayTimerRef.current = null;
+      }, 2200);
+    }
+  }, []);
 
   const queueRef = useRef<Song[]>([]);
   const currentIndexRef = useRef(-1);
@@ -188,8 +203,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const lyricsCacheRef = useRef<Map<string, LyricsResponse>>(new Map());
 
   const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
-  const isPlaying = Boolean(status?.playing);
-  const isBuffering = Boolean(status?.isBuffering) && !isPlaying;
+  const nativePlaying = Boolean(status?.playing);
+  const isPlaying = optimisticPlaying !== null ? optimisticPlaying : nativePlaying;
+  const isBuffering = Boolean(status?.isBuffering) && !isPlaying && optimisticPlaying === null;
+
+  useEffect(() => {
+    if (optimisticPlaying !== null && nativePlaying === optimisticPlaying) {
+      setOptimisticPlayState(null);
+    }
+  }, [nativePlaying, optimisticPlaying, setOptimisticPlayState]);
+
+  useEffect(() => {
+    return () => {
+      if (optimisticPlayTimerRef.current) {
+        clearTimeout(optimisticPlayTimerRef.current);
+      }
+    };
+  }, []);
 
   // Respect optimistic seek position until ExoPlayer catches up so progress bar NEVER snaps back
   const rawPos = Number(status?.currentTime || 0);
@@ -272,6 +302,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, [playlist, repeat]);
 
+  const tryFallbackStreamRef = useRef<((song: Song, idx: number, reqId: number) => void) | null>(null);
+
   // Native ExoPlayer trackChanged listener: fires automatically when the user taps |< or >| on the
   // Lock Screen / Control Center OR when ExoPlayer auto-advances to the next track while locked!
   useEffect(() => {
@@ -296,9 +328,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }, 350);
 
-      const upcoming = [list[idx + 1], list[idx + 2], list[idx + 3]].filter(Boolean) as Song[];
-      if (upcoming.length > 0) {
-        prewarmTracks(upcoming);
+      // Fast fallback watchdog (4.5s) if Lock Screen Next/Prev or auto-next stalls on a stream
+      if (!isDirectTrack(nextTrack)) {
+        setTimeout(() => {
+          if (reqId !== playReqRef.current) return;
+          if (!playlist.playing && Number(playlist.currentTime || 0) < 0.2) {
+            tryFallbackStreamRef.current?.(nextTrack, idx, reqId);
+          }
+        }, 4500);
+      }
+
+      const n = list.length;
+      if (n > 1) {
+        const neighbors = [
+          list[(idx + 1) % n],
+          list[(idx - 1 + n) % n],
+          n > 2 ? list[(idx + 2) % n] : null,
+          n > 3 ? list[(idx + 3) % n] : null,
+        ].filter(Boolean) as Song[];
+        if (neighbors.length > 0) {
+          prewarmTracks(neighbors);
+        }
       }
     });
     return () => {
@@ -307,20 +357,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       } catch {}
     };
   }, [playlist, recordPlay, syncLockScreen]);
-
-  // Once ExoPlayer finishes loading the track's real Content-Length/duration, ensure MediaSession
-  // publishes duration & COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM so Lock Screen seek bar & timestamps activate!
-  const loadedDurationKey =
-    currentSong && status?.isLoaded && Number(status?.duration || 0) > 1
-      ? `${currentSong.id}::${Math.round(Number(status.duration))}`
-      : "";
-
-  useEffect(() => {
-    if (!currentSong || !loadedDurationKey) return;
-    if (lockScreenHydratedKeyRef.current === loadedDurationKey) return;
-    lockScreenHydratedKeyRef.current = loadedDurationKey;
-    syncLockScreen(currentSong, true);
-  }, [loadedDurationKey, currentSong, syncLockScreen]);
 
   // Fetch real synced lyrics with memory cache + full metadata (matching desktop Lyrics.tsx)
   useEffect(() => {
@@ -473,12 +509,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [playlist]
   );
 
+  tryFallbackStreamRef.current = tryFallbackStream;
+
   const loadAndPlayIndex = useCallback(
     async (list: Song[], idx: number) => {
       const target = list[idx];
       if (!target) return;
 
       const reqId = ++playReqRef.current;
+      setOptimisticPlayState(true);
       fallbackAttemptedRef.current = null;
       pendingSeekRef.current = null;
       setOptimisticSeek(null);
@@ -518,9 +557,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Pre-warm the next 3 tracks in Railway RAM so Next/Skip is instant!
-      const upcoming = [list[idx + 1], list[idx + 2], list[idx + 3]].filter(Boolean) as Song[];
-      if (upcoming.length > 0) {
-        prewarmTracks(upcoming);
+      const n = list.length;
+      if (n > 1) {
+        const neighbors = [
+          list[(idx + 1) % n],
+          list[(idx - 1 + n) % n],
+          n > 2 ? list[(idx + 2) % n] : null,
+          n > 3 ? list[(idx + 3) % n] : null,
+        ].filter(Boolean) as Song[];
+        if (neighbors.length > 0) {
+          prewarmTracks(neighbors);
+        }
       }
 
       // Fast fallback watchdog (4.5s) if stream hasn't started playing
@@ -533,7 +580,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }, 4500);
       }
     },
-    [playlist, resolveTrackUri, syncLockScreen, recordPlay, tryFallbackStream]
+    [playlist, resolveTrackUri, syncLockScreen, recordPlay, tryFallbackStream, setOptimisticPlayState]
   );
 
   const playSong = useCallback(
@@ -557,9 +604,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const togglePlayPause = useCallback(async () => {
     if (!currentSong) return;
-    if (isPlaying) playlist.pause();
-    else playlist.play();
-  }, [currentSong, isPlaying, playlist]);
+    if (isPlaying) {
+      setOptimisticPlayState(false);
+      playlist.pause();
+    } else {
+      setOptimisticPlayState(true);
+      playlist.play();
+    }
+  }, [currentSong, isPlaying, playlist, setOptimisticPlayState]);
 
   const nextSong = useCallback(async () => {
     const list = queueRef.current;
