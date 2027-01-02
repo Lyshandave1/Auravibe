@@ -503,9 +503,6 @@ export async function resolveArtistImage(
     const info = dbProfile?.artistInfo as any;
     if (info?.coverUrl) {
       l1Cache.set(officialKey, info.coverUrl, 86400);
-      if (typeof info.monthlyListeners === "number" && info.monthlyListeners > 0) {
-        l1Cache.set(`artist_fans_v4_${compact}`, Math.max(500, Math.round(info.monthlyListeners / 45)), 3600);
-      }
       return info.coverUrl;
     }
   } catch {}
@@ -533,7 +530,7 @@ export async function resolveArtistImage(
       (topDz.nb_fan || 0) >= 25000 &&
       (!secondDz || (secondDz.nb_fan || 0) < (topDz.nb_fan || 0) * 0.15)
     ) {
-      l1Cache.set(`artist_fans_v4_${compact}`, topDz.nb_fan, 3600);
+      l1Cache.set(`artist_fans_v5_${compact}`, topDz.nb_fan, 3600);
       l1Cache.set(officialKey, topDzImg, 86400);
       return topDzImg;
     }
@@ -573,7 +570,7 @@ export async function resolveArtistImage(
 
       if (appleTitles.size === 0) {
         if (typeof candidate.nb_fan === "number") {
-          l1Cache.set(`artist_fans_v4_${compact}`, candidate.nb_fan, 3600);
+          l1Cache.set(`artist_fans_v5_${compact}`, candidate.nb_fan, 3600);
         }
         l1Cache.set(officialKey, img, 86400);
         return img;
@@ -610,7 +607,7 @@ export async function resolveArtistImage(
 
       if (verifiedSame) {
         if (typeof candidate.nb_fan === "number") {
-          l1Cache.set(`artist_fans_v4_${compact}`, candidate.nb_fan, 3600);
+          l1Cache.set(`artist_fans_v5_${compact}`, candidate.nb_fan, 3600);
         }
         l1Cache.set(officialKey, img, 86400);
         return img;
@@ -674,7 +671,7 @@ export async function getDynamicArtistFans(artistName: string): Promise<number> 
   const cleanName = (artistName || "").trim();
   if (!cleanName) return 0;
   const compact = compactArtistKey(cleanName) || cleanName.toLowerCase();
-  const cacheKey = `artist_fans_v4_${compact}`;
+  const cacheKey = `artist_fans_v5_${compact}`;
   const cached = l1Cache.get<number>(cacheKey);
   if (typeof cached === "number") return cached;
 
@@ -710,10 +707,10 @@ export function computeArtistMonthlyListeners(
 
   const listenersFormatted =
     realCount >= 1000000
-      ? `${(realCount / 1000000).toFixed(1)}M fans`
+      ? `${(realCount / 1000000).toFixed(1)}M listeners`
       : realCount >= 1000
-        ? `${Math.round(realCount / 1000)}K fans`
-        : `${realCount} fans`;
+        ? `${Math.round(realCount / 1000)}K listeners`
+        : `${realCount} listeners`;
 
   return { monthlyListeners: realCount, listenersFormatted };
 }
@@ -1074,7 +1071,7 @@ async function buildDynamicCategoriesFresh(region: RegionInfo): Promise<any[]> {
     const prioritized = [
       ...pool.filter((s) => {
         const k = compactArtistKey(extractPrimaryArtistName(s.artist));
-        const fans = l1Cache.get<number>(`artist_fans_v4_${k}`) || 0;
+        const fans = l1Cache.get<number>(`artist_fans_v5_${k}`) || 0;
         return topArtistKeySet.has(k) || fans >= 1500;
       }),
       ...pool,
@@ -1114,13 +1111,13 @@ async function buildDynamicCategoriesFresh(region: RegionInfo): Promise<any[]> {
     const unusedPopular = pool.filter((s) => {
       const pKey = compactArtistKey(extractPrimaryArtistName(s.artist));
       if (pKey.length < 2 || usedLeadArtists.has(pKey)) return false;
-      const fans = l1Cache.get<number>(`artist_fans_v4_${pKey}`) || 0;
+      const fans = l1Cache.get<number>(`artist_fans_v5_${pKey}`) || 0;
       return topArtistKeySet.has(pKey) || fans >= 1500;
     });
     const unusedOther = pool.filter((s) => {
       const pKey = compactArtistKey(extractPrimaryArtistName(s.artist));
       if (pKey.length < 2 || usedLeadArtists.has(pKey)) return false;
-      const fans = l1Cache.get<number>(`artist_fans_v4_${pKey}`) || 0;
+      const fans = l1Cache.get<number>(`artist_fans_v5_${pKey}`) || 0;
       return !topArtistKeySet.has(pKey) && fans < 1500;
     });
     const candidateSongs = [...unusedPopular, ...unusedOther, ...pool];
@@ -2212,7 +2209,7 @@ async function computeSearchCatalogFresh(
     if (a.imageUrl && seenCovers.has(a.imageUrl)) continue;
     if (a.imageUrl) seenCovers.add(a.imageUrl);
 
-    const verifiedFans = l1Cache.get<number>(`artist_fans_v4_${compactArtistKey(a.name)}`) || 0;
+    const verifiedFans = l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(a.name)}`) || 0;
     const stats = computeArtistMonthlyListeners(a.name, verifiedFans);
     artists.push({
       id: a.id,
@@ -2376,7 +2373,7 @@ async function buildFreshHomeFeed(region: RegionInfo): Promise<any> {
   const scoredPopular = rawPopularCandidates.map((s, idx) => {
     const pKey = compactArtistKey(extractPrimaryArtistName(s.artist));
     const sKey = `${normalizeSongTitle(s.title)}::${pKey}`;
-    const fans = l1Cache.get<number>(`artist_fans_v4_${pKey}`) || 0;
+    const fans = l1Cache.get<number>(`artist_fans_v5_${pKey}`) || 0;
     const onBothCharts = appleSongKeySet.has(sKey);
     const isMajorPopular = topArtistKeySet.has(pKey) || fans >= 1500;
     let priority = 1000 - idx * 4;
@@ -2608,7 +2605,7 @@ export async function getTopArtists(
 ): Promise<any[]> {
   const region = normalizeRegion(regionInput);
   const cc = region.countryCode;
-  const cacheId = `top_artists_v12:${cc}`;
+  const cacheId = `top_artists_v14:${cc}`;
   const cached = l1Cache.get<any[]>(cacheId);
   if (!forceRefresh && cached && cached.length > 0) return cached;
 
@@ -2625,7 +2622,7 @@ export async function getTopArtists(
           const img = a?.coverUrl || a?.image;
           if (k && img) l1Cache.set(`artist_official_img_v5_${cc}_${k}`, img, 86400);
           if (k && typeof a?.nb_fan === "number" && a.nb_fan > 0) {
-            l1Cache.set(`artist_fans_v4_${k}`, a.nb_fan, 3600);
+            l1Cache.set(`artist_fans_v5_${k}`, a.nb_fan, 3600);
           }
         }
         return list;
@@ -2707,7 +2704,7 @@ export async function getTopArtists(
         batch.map(async (art) => {
           const photo = await resolveArtistImage(art.name, cc);
           const compact = compactArtistKey(art.name) || art.name.toLowerCase();
-          let fans = l1Cache.get<number>(`artist_fans_v4_${compact}`);
+          let fans = l1Cache.get<number>(`artist_fans_v5_${compact}`);
           if (typeof fans !== "number") fans = await getDynamicArtistFans(art.name);
           const stats = computeArtistMonthlyListeners(art.name, fans);
           const cleanImg = (photo || art.image || "").replace(/\/\d+x\d+bb\./, "/600x600bb.");
@@ -2867,7 +2864,7 @@ export async function searchArtistsCatalog(
         if (!img) img = await resolveArtistImage(c.name, cc);
         if (fans <= 0) {
           fans =
-            l1Cache.get<number>(`artist_fans_v4_${compactArtistKey(c.name)}`) ??
+            l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(c.name)}`) ??
             (await getDynamicArtistFans(c.name));
         }
         const stats = computeArtistMonthlyListeners(c.name, fans);
