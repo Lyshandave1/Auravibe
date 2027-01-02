@@ -51,25 +51,27 @@
   - **Repo Cleanup & 16 Additional Atomic Commits Pushed to GitHub `main` (`205f259..5173d95`, 73 total)**: Removed unused `frontend/src/components/MobileNav.tsx`, `design_guidelines.json`, root `local.properties`, `mobile/.claude/`, `backend/dist/`, `.vercel/`, and unused `expo-web-browser` plugin; pushed 16 clean logical commits to `origin/main` (strictly excluding local-only `backend/.env` and `docker-compose.yml`).
   - Built & verified standalone `arm64-v8a` Release APK (`v1.1.4`, `39.43 MB`, `HTTP 200` on LAN `:8088`).
 
-- [x] **Universal Mobile APK (`v1.1.8`), Native Media3/ExoPlayer Patches, Ko-fi \$1 Donation & Desktop Scale Polish (2027-01-02)**
+- [x] **Universal Mobile APK (`v1.1.9`, `versionCode 11`), Native Media3/ExoPlayer Patches, Ko-fi \$1 Donation, Desktop Scale Polish & 33 Commits Pushed (`8e886f9`, 106 Total) (2027-01-02)**
   - **Universal Phone ABIs**: Updated `mobile/android/gradle.properties` to `reactNativeArchitectures=armeabi-v7a,arm64-v8a` (supports 100% of 64-bit & 32-bit Android phones, Android 7–17).
   - **Media3 Control Center & Lock Screen Perfection (`mobile/scripts/patch-expo-audio.mjs` + `postinstall`)**: Disabled `expo-audio` precompiled AAR to build patched `AudioControlsService.kt`, `MetadataInjectingPlayer.kt`, and `AudioPlaylist.kt` from source — empty `customLayout`/`mediaButtonPreferences` for standard `|<`/`||`/`>|` (preserving `ACTION_SKIP_TO_PREVIOUS`/`ACTION_SKIP_TO_NEXT` in `MediaSessionLegacyStub`), `C.WAKE_MODE_NETWORK`, `128 MB` local `SimpleCache`, `100ms`/`150ms` fast resume, rock-solid `||` during seek/skip, and exact `onPositionDiscontinuity`/`onMediaItemTransition` Lock Screen bar sync.
-  - **0ms First-Play & Clean Auth UI**: Added `optimisticPlaying` in `mobile/src/context/player-context.tsx`, replaced fake Guest account on signed-out Profile with clean `Not signed in` + single `Continue with Google` CTA, and removed redundant `Go to Profile` from all 5 sign-in sheets.
-  - **Replaced Subscription/PRO with Ko-fi \$1 One-Time Donation (`Support Auravibe`)**: Renamed `subscription.routes.ts` → `donation.routes.ts`, `subscription.tsx` → `support.tsx` (rounded in-app Ko-fi bottom sheet), `Upgrade.tsx` → `Support.tsx`, `PremiumModal.tsx` → `SupportModal.tsx`; wired Ko-fi `$1` donation across Mobile & Desktop.
+  - **0ms First-Play & Clean Auth UI**: Added `optimisticPlaying` in `mobile/src/context/player-context.tsx`, replaced fake Guest account on signed-out Profile with clean `Not signed in` + single `Continue with Google` CTA (hiding `Switch Account` / `Sign Out` until signed in), and removed redundant `Go to Profile` from all 5 sign-in sheets.
+  - **Replaced Subscription/PRO with Ko-fi \$1 One-Time Donation (`Support Auravibe`)**: Renamed `subscription.routes.ts` → `donation.routes.ts`, `subscription.tsx` → `support.tsx` (rounded in-app Ko-fi bottom sheet), `Upgrade.tsx` → `Support.tsx`, `PremiumModal.tsx` → `SupportModal.tsx`; wired Ko-fi `$1` donation (`https://ko-fi.com/lyshandave`) across Mobile (in-app bottom sheet) & Desktop (clean new tab); uninstalled unused `@stripe/stripe-react-native`.
   - **Desktop Layout Polish**: Balanced `14.5px` root proportion on `1024px–1600px` laptops (`index.css`), sleek `64px` / `max-w-[680px]` dead-centered floating `MusicPlayer`, and compact `Support` card.
+  - **Pushed & Built**: Pushed 33 logical commits to GitHub `origin/main` (`5173d95..8e886f9`, 106 total, strictly excluding `backend/.env` and `docker-compose.yml`), and built & published universal Release APK `v1.1.9` (`versionCode 11`, `51.55 MiB` / `54.05 MB`, `arm64-v8a` + `armeabi-v7a`, `HTTP 200` on LAN `http://192.168.100.6:8088/auravibe-mobile.apk`).
 
 ## Verification Status (2027-01-02)
 - Backend `npx tsc --noEmit` & `npm run build`: PASS (exit 0)
 - Frontend `npx tsc --noEmit` & `CI=true npm run build`: PASS (`Compiled successfully.`, 0 warnings)
-- Mobile `npx tsc --noEmit`: PASS (exit 0)
-- Source JS/JSX check (`frontend/src`, `backend/src`, `mobile/src`): PASS (`0` files)
-- Demo token removal & external URL check (`mobile/src`): PASS (`DEMO_HITS=0`, `MOBILE_EXT_OPEN=0`)
-- Standalone `arm64-v8a` Release APK (`v1.1.4`, `versionCode 6`): PASS (`39.43 MB`, `HTTP 200` on LAN `:8088`)
+- Mobile `npx tsc --noEmit` & `node scripts/patch-expo-audio.mjs`: PASS (`MOBILE_TSC=0`, `PATCH_EXIT=0`)
+- Source JS/JSX & cleanup checks (`frontend/src`, `backend/src`, `mobile/src`): PASS (`JS_FILES=0`, `DEMO_HITS=0`, `OLD_SUB_FILES=0`)
+- Standalone Universal Release APK (`v1.1.9`, `versionCode 11`, `arm64-v8a` + `armeabi-v7a`): PASS (`51.55 MiB` / `54.05 MB`, `HTTP 200` on LAN `:8088`)
+- GitHub `origin/main`: PASS (`8e886f9`, 106 atomic commits pushed)
 - Vercel Live Frontend (`https://auravibe-app.vercel.app`): PASS (`HTTP 200`)
 - Railway Live Backend (`https://auravibe-production-3bb1.up.railway.app`): PASS (`5107e31b`, `50ms–85ms` warm streams, `24` active YT cookies)
 
 ## Pending / Next
-- [ ] User verifies `v1.1.4` APK on phone (Notification Allow prompt, Lock Screen `|<`/`⏸/▶`/`>|` + seek bar, native Google Sign-In)
+- [ ] User verifies `v1.1.9` universal Release APK on phone (Control Center & Lock Screen sync, 0ms first play, Ko-fi `$1` bottom sheet, clean signed-out Profile)
+- [ ] Push `v1.1.9` version bump (`mobile/app.json`, `mobile/android/app/build.gradle`) & `memory-bank/` updates when user asks
 
 ## Known Issues
 | ID | Issue | Priority |
