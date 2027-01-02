@@ -12,6 +12,10 @@ export const stripe = new Stripe(secretKey, {
   apiVersion: "2025-01-27.acacia" as any,
 });
 
+export const STRIPE_PUBLISHABLE_KEY =
+  process.env.STRIPE_PUBLISHABLE_KEY ||
+  "pk_test_51URqluATvXCOF872rlMfafzSU7nrg11lSXGaQlVHSpboTbC48UUe7SFv84a44xdlQBwlhVRoSRbGh0cxu42HliyV002r7kJtZ2";
+
 export const STRIPE_PRICE_ID =
   process.env.STRIPE_PRICE_ID || "price_1UTelwATvXCOF872dhhjOEj9";
 
@@ -127,6 +131,94 @@ export async function createCheckoutSession(
   return {
     url: session.url,
     sessionId: session.id,
+  };
+}
+
+/**
+ * Create a one-time Stripe Checkout Session for a $1+ Support Donation (no recurring charges)
+ */
+export async function createDonationCheckoutSession(
+  amountCents = 100,
+  user?: { userId: string; email: string; name?: string }
+) {
+  const safeAmount = Math.max(100, Math.min(50000, Math.round(Number(amountCents) || 100)));
+  let customerId: string | undefined;
+  if (user?.userId && user?.email) {
+    customerId = await getOrCreateStripeCustomer(user.userId, user.email, user.name);
+  }
+
+  const session = await stripe.checkout.sessions.create({
+    ...(customerId ? { customer: customerId } : {}),
+    line_items: [
+      {
+        price_data: {
+          currency: "usd",
+          unit_amount: safeAmount,
+          product_data: {
+            name: "Support Auravibe",
+            description: "One-time donation to help keep Auravibe free, fast, and ad-free.",
+          },
+        },
+        quantity: 1,
+      },
+    ],
+    mode: "payment",
+    submit_type: "donate",
+    success_url: `${CLIENT_URL}/settings?tab=support&donation=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${CLIENT_URL}/settings?tab=support&donation=cancelled`,
+    metadata: {
+      type: "donation",
+      userId: user?.userId || "guest",
+      amountCents: String(safeAmount),
+    },
+  });
+
+  return {
+    url: session.url,
+    sessionId: session.id,
+  };
+}
+
+/**
+ * Create a Stripe PaymentIntent + EphemeralKey for the native mobile half-screen PaymentSheet
+ * (supports Google Pay, Visa, Mastercard, Maya — one-time $1 donation, no recurring charges)
+ */
+export async function createDonationPaymentSheet(
+  amountCents = 100,
+  user?: { userId: string; email: string; name?: string }
+) {
+  const safeAmount = Math.max(100, Math.min(50000, Math.round(Number(amountCents) || 100)));
+  let customerId: string | undefined;
+  let ephemeralKeySecret: string | undefined;
+
+  if (user?.userId && user?.email) {
+    customerId = await getOrCreateStripeCustomer(user.userId, user.email, user.name);
+    const ephemeralKey = await stripe.ephemeralKeys.create(
+      { customer: customerId },
+      { apiVersion: "2025-01-27.acacia" as any }
+    );
+    ephemeralKeySecret = ephemeralKey.secret;
+  }
+
+  const paymentIntent = await stripe.paymentIntents.create({
+    amount: safeAmount,
+    currency: "usd",
+    ...(customerId ? { customer: customerId } : {}),
+    automatic_payment_methods: { enabled: true },
+    description: "Support Auravibe — $1 One-Time Donation",
+    metadata: {
+      type: "donation",
+      userId: user?.userId || "guest",
+      amountCents: String(safeAmount),
+    },
+  });
+
+  return {
+    paymentIntent: paymentIntent.client_secret,
+    customer: customerId || null,
+    ephemeralKey: ephemeralKeySecret || null,
+    publishableKey: STRIPE_PUBLISHABLE_KEY,
+    isLive: STRIPE_PUBLISHABLE_KEY.startsWith("pk_live_"),
   };
 }
 
