@@ -543,18 +543,8 @@ export default function ArtistScreen() {
         removeClippedSubviews
       />
 
-      {/* Floating Mini Player on Artist Screen */}
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: 14,
-          right: 14,
-          bottom: Math.max(14, insets.bottom + 8),
-        }}
-      >
-        <MiniPlayer inline />
-      </View>
+      {/* Docked Mini Player on Artist Screen (opaque bottom shield — zero track peek-through) */}
+      <MiniPlayer docked />
     </View>
   );
 }
