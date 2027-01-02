@@ -793,6 +793,8 @@ export function NowPlayingModal() {
               return (
                 <Pressable
                   key={tabKey}
+                  activeOpacity={0.5}
+                  hitSlop={{ top: 10, bottom: 14, left: 2, right: 2 }}
                   onPress={() => setMode(tabKey)}
                   style={[styles.dockBtn, active && styles.dockBtnActive]}
                 >
@@ -1013,11 +1015,13 @@ const styles = StyleSheet.create({
   },
   dockBtn: {
     flex: 1,
-    paddingVertical: 10,
+    minHeight: 44,
+    paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
+    justifyContent: "center",
   },
   dockBtnActive: { backgroundColor: "#ffffff" },
-  dockLabel: { color: "rgba(255,255,255,0.82)", fontSize: 12, fontWeight: "700" },
+  dockLabel: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "700" },
   dockLabelActive: { color: "#080808" },
 });
