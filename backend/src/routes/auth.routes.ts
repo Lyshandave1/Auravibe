@@ -69,7 +69,7 @@ router.post("/auth/google", authRateLimiter, async (req, res) => {
     return res.json({ ...user, session_token: sessionToken });
   } catch (error: any) {
     console.error("Google auth error:", error);
-    return res.status(401).json({ detail: error.message || "Invalid Google token" });
+    return res.status(401).json({ detail: "Invalid Google token" });
   }
 });
 
@@ -109,7 +109,7 @@ router.post("/auth/session", authRateLimiter, async (req, res) => {
 
     return res.json({ ...user, session_token: sessionToken });
   } catch (error: any) {
-    return res.status(401).json({ detail: error.message || "Invalid session" });
+    return res.status(401).json({ detail: "Invalid session" });
   }
 });
 
