@@ -12,7 +12,6 @@ import {
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
 import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { usePlayer, usePlayerProgress } from "@/context/player-context";
@@ -35,11 +34,16 @@ const MiniProgressBar = React.memo(function MiniProgressBar({
   );
 });
 
-export function MiniPlayer({ inline = false }: { inline?: boolean }) {
+export function MiniPlayer({
+  inline = false,
+  docked = false,
+}: {
+  inline?: boolean;
+  docked?: boolean;
+}) {
   const { colors, mode } = useAppTheme();
   const { showSheet } = useAppSheet();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const { user, signInWithGoogle } = useAuth();
   const {
     currentSong,
@@ -99,18 +103,17 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
   const isFav = favoriteIds.has(String(currentSong.id));
   const cover = resolveUrl(currentSong.coverUrl);
 
-  return (
+  const card = (
     <Animated.View
       {...panResponder.panHandlers}
       style={[
-        inline ? styles.inlineWrapper : styles.wrapper,
-        !inline && { bottom: Math.max(10, insets.bottom + 4) + 70 },
+        inline || docked ? styles.inlineWrapper : styles.wrapper,
+        !inline && !docked && { bottom: Math.max(10, insets.bottom + 4) },
         {
           opacity: barOpacity,
-          backgroundColor:
-            mode === "dark" ? "rgba(14, 14, 14, 0.96)" : "rgba(246, 247, 250, 0.97)",
+          backgroundColor: mode === "dark" ? "#141414" : "#f6f7fa",
           borderColor:
-            mode === "dark" ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.12)",
+            mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 23, 42, 0.12)",
         },
       ]}
     >
@@ -178,7 +181,7 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
             { backgroundColor: mode === "dark" ? "#ffffff" : "#161a22" },
           ]}
         >
-          {isBuffering ? (
+          {isBuffering && !isPlaying ? (
             <ActivityIndicator size="small" color={mode === "dark" ? "#080808" : "#ffffff"} />
           ) : (
             <Ionicons
@@ -194,9 +197,38 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
       <MiniProgressBar accentColor={colors.accent} />
     </Animated.View>
   );
+
+  if (docked) {
+    return (
+      <View
+        style={[
+          styles.dockedShell,
+          {
+            backgroundColor: colors.bg,
+            borderTopColor:
+              mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.08)",
+            paddingBottom: Math.max(insets.bottom, 10) + 4,
+          },
+        ]}
+      >
+        {card}
+      </View>
+    );
+  }
+
+  return card;
 }
 
 const styles = StyleSheet.create({
+  dockedShell: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   inlineWrapper: {
     width: "100%",
     borderRadius: 16,
