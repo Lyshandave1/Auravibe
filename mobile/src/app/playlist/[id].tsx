@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   Keyboard,
   Modal,
   Platform,
@@ -21,6 +23,7 @@ import { getMemCache, readCache, writeCache } from "@/lib/cache";
 import { useAppTheme } from "@/context/theme-context";
 import { useAppSheet } from "@/context/sheet-context";
 import { useData } from "@/context/data-context";
+import { useOffline } from "@/context/offline-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
 import { PlayingBars } from "@/components/playing-bars";
 import { MiniPlayer } from "@/components/mini-player";
@@ -113,6 +116,7 @@ export default function PlaylistDetailScreen() {
     renamePlaylist,
     deletePlaylist,
   } = useData();
+  const { downloadedIds, downloadingMap, downloadPlaylist, removePlaylistDownloads } = useOffline();
   const { currentSong, isPlaying, playSong, togglePlayPause, openActionSheet, addToQueue } = usePlayer();
 
   const playlist = playlists.find((p) => String(p.id) === String(id));
@@ -427,6 +431,89 @@ export default function PlaylistDetailScreen() {
     [playlist, addSongToPlaylist, removeSongFromPlaylist]
   );
 
+  const allDownloaded =
+    plSongs.length > 0 && plSongs.every((s) => downloadedIds.has(String(s.id)));
+  const isDownloadingAny = plSongs.some((s) => typeof downloadingMap[String(s.id)] === "number");
+
+  // Luxury 60fps GPU download animations:
+  // 1. Smooth orbital ring rotation
+  // 2. Soft expanding violet sonar pulse halo
+  // 3. Gentle downward floating arrow ("flowing into device")
+  // 4. Crisp Apple-style spring pop when all songs finish downloading
+  const dlSpinAnim = useRef(new Animated.Value(0)).current;
+  const dlPulseAnim = useRef(new Animated.Value(0)).current;
+  const dlArrowAnim = useRef(new Animated.Value(0)).current;
+  const dlPopAnim = useRef(new Animated.Value(1)).current;
+  const prevAllDownloadedRef = useRef(allDownloaded);
+
+  useEffect(() => {
+    if (allDownloaded && !prevAllDownloadedRef.current) {
+      dlPopAnim.setValue(0.72);
+      Animated.spring(dlPopAnim, {
+        toValue: 1,
+        friction: 5,
+        tension: 180,
+        useNativeDriver: true,
+      }).start();
+    }
+    prevAllDownloadedRef.current = allDownloaded;
+  }, [allDownloaded, dlPopAnim]);
+
+  useEffect(() => {
+    if (!isDownloadingAny || allDownloaded) {
+      dlSpinAnim.stopAnimation();
+      dlPulseAnim.stopAnimation();
+      dlArrowAnim.stopAnimation();
+      dlSpinAnim.setValue(0);
+      dlPulseAnim.setValue(0);
+      dlArrowAnim.setValue(0);
+      return;
+    }
+    const spinLoop = Animated.loop(
+      Animated.timing(dlSpinAnim, {
+        toValue: 1,
+        duration: 900,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    const pulseLoop = Animated.loop(
+      Animated.timing(dlPulseAnim, {
+        toValue: 1,
+        duration: 1450,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      })
+    );
+    const arrowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(dlArrowAnim, {
+          toValue: 1,
+          duration: 550,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(dlArrowAnim, {
+          toValue: 0,
+          duration: 550,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    spinLoop.start();
+    pulseLoop.start();
+    arrowLoop.start();
+    return () => {
+      spinLoop.stop();
+      pulseLoop.stop();
+      arrowLoop.stop();
+      dlSpinAnim.setValue(0);
+      dlPulseAnim.setValue(0);
+      dlArrowAnim.setValue(0);
+    };
+  }, [isDownloadingAny, allDownloaded, dlSpinAnim, dlPulseAnim, dlArrowAnim]);
+
   const totalDurationLabel = useMemo(() => {
     const totalSec = plSongs.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
     if (totalSec <= 0) return "";
@@ -604,19 +691,115 @@ export default function PlaylistDetailScreen() {
             </Text>
           </View>
 
-          {/* Centered Symmetric 3-Icon Controls: Edit · Play · Shuffle */}
+          {/* Centered Symmetric 3-Icon Controls: Download · Play (Dead-Center) · Shuffle */}
           <View style={styles.controlsRow}>
             <Pressable
-              onPress={openRenameModal}
+              disabled={plSongs.length === 0 || isDownloadingAny}
+              onPress={() => {
+                if (!plSongs.length) return;
+                if (allDownloaded) {
+                  showSheet({
+                    title: "Remove Downloads",
+                    subtitle: `Remove ${plSongs.length} downloaded ${plSongs.length === 1 ? "song" : "songs"} from offline storage?`,
+                    actions: [
+                      {
+                        label: "Remove Downloads",
+                        icon: "trash-outline",
+                        tone: "destructive",
+                        onPress: () => {
+                          void removePlaylistDownloads(plSongs);
+                        },
+                      },
+                    ],
+                  });
+                } else {
+                  void downloadPlaylist(plSongs);
+                }
+              }}
               hitSlop={10}
               activeOpacity={0.6}
-              accessibilityLabel="Edit Playlist"
+              accessibilityLabel={allDownloaded ? "Downloaded" : "Download Playlist"}
               style={[
                 styles.secondaryCircleBtn,
-                { backgroundColor: colors.surface, borderColor: colors.border },
+                {
+                  backgroundColor: allDownloaded
+                    ? "rgba(132, 103, 242, 0.16)"
+                    : colors.surface,
+                  borderColor: allDownloaded
+                    ? colors.accent
+                    : isDownloadingAny
+                      ? "rgba(132, 103, 242, 0.25)"
+                      : colors.border,
+                  opacity: plSongs.length === 0 ? 0.45 : 1,
+                  position: "relative",
+                },
               ]}
             >
-              <Ionicons name="pencil-outline" size={18} color={colors.fg} />
+              {isDownloadingAny && !allDownloaded && (
+                <>
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.dlSonarHalo,
+                      {
+                        borderColor: colors.accent,
+                        opacity: dlPulseAnim.interpolate({
+                          inputRange: [0, 0.7, 1],
+                          outputRange: [0.55, 0.18, 0],
+                        }),
+                        transform: [
+                          {
+                            scale: dlPulseAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 1.38],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.dlRingOverlay,
+                      {
+                        borderTopColor: colors.accent,
+                        borderRightColor: colors.accent,
+                        transform: [
+                          {
+                            rotate: dlSpinAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: ["0deg", "360deg"],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                </>
+              )}
+              <Animated.View
+                style={{
+                  transform: [
+                    { scale: dlPopAnim },
+                    {
+                      translateY:
+                        isDownloadingAny && !allDownloaded
+                          ? dlArrowAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [-2.2, 2.2],
+                            })
+                          : 0,
+                    },
+                  ],
+                }}
+              >
+                <Ionicons
+                  name={allDownloaded ? "cloud-done" : "cloud-download-outline"}
+                  size={allDownloaded ? 21 : 20}
+                  color={allDownloaded || isDownloadingAny ? colors.accent : colors.fg}
+                />
+              </Animated.View>
             </Pressable>
 
             <Pressable
@@ -723,6 +906,21 @@ export default function PlaylistDetailScreen() {
                           {song.artist}
                         </Text>
                       </View>
+                      {typeof downloadingMap[String(song.id)] === "number" ? (
+                        <Ionicons
+                          name="cloud-download-outline"
+                          size={14}
+                          color={colors.muted}
+                          style={{ marginRight: 2, opacity: 0.7 }}
+                        />
+                      ) : downloadedIds.has(String(song.id)) ? (
+                        <Ionicons
+                          name="cloud-done"
+                          size={14}
+                          color={colors.accent}
+                          style={{ marginRight: 2 }}
+                        />
+                      ) : null}
                       <Text style={[styles.durText, { color: colors.muted }]}>
                         {formatDuration(song.duration)}
                       </Text>
@@ -1023,6 +1221,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  dlRingOverlay: {
+    position: "absolute",
+    top: -1,
+    left: -1,
+    right: -1,
+    bottom: -1,
+    borderRadius: 23,
+    borderWidth: 2.2,
+    borderBottomColor: "transparent",
+    borderLeftColor: "transparent",
+  },
+  dlSonarHalo: {
+    position: "absolute",
+    top: -1,
+    left: -1,
+    right: -1,
+    bottom: -1,
+    borderRadius: 23,
+    borderWidth: 1.5,
   },
   bodyPad: {
     paddingHorizontal: 16,

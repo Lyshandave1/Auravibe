@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
@@ -15,9 +9,12 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, formatDuration, resolveUrl } from "@/lib/api";
 import { getMemCache, readCache, writeCache } from "@/lib/cache";
 import { useAppTheme } from "@/context/theme-context";
+import { useAppSheet } from "@/context/sheet-context";
+import { useOffline } from "@/context/offline-context";
 import { prewarmTracks, usePlayer } from "@/context/player-context";
 import { PlayingBars } from "@/components/playing-bars";
 import { MiniPlayer } from "@/components/mini-player";
+import { DownloadCircleButton } from "@/components/download-circle-button";
 import { Tap as Pressable } from "@/components/tap";
 import { FeedData, Song } from "@/types/api";
 
@@ -27,9 +24,10 @@ const ROW_HEIGHT = 62;
 
 interface MixSongRowProps {
   song: Song;
-  index: number;
   isCurrent: boolean;
   isPlaying: boolean;
+  isDownloaded: boolean;
+  isDownloading: boolean;
   fgColor: string;
   mutedColor: string;
   accentColor: string;
@@ -43,6 +41,8 @@ const MixSongRow = React.memo(function MixSongRow({
   song,
   isCurrent,
   isPlaying,
+  isDownloaded,
+  isDownloading,
   fgColor,
   mutedColor,
   accentColor,
@@ -86,6 +86,22 @@ const MixSongRow = React.memo(function MixSongRow({
           </Text>
         </View>
 
+        {isDownloading ? (
+          <Ionicons
+            name="cloud-download-outline"
+            size={14}
+            color={mutedColor}
+            style={{ marginRight: 2, opacity: 0.7 }}
+          />
+        ) : isDownloaded ? (
+          <Ionicons
+            name="cloud-done"
+            size={14}
+            color={accentColor}
+            style={{ marginRight: 2 }}
+          />
+        ) : null}
+
         <Text style={[styles.durText, { color: mutedColor }]}>
           {formatDuration(song.duration)}
         </Text>
@@ -109,20 +125,18 @@ const MixSongRow = React.memo(function MixSongRow({
 export default function MixDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, mode } = useAppTheme();
+  const { showSheet } = useAppSheet();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { currentSong, isPlaying, playSong, togglePlayPause, openActionSheet } = usePlayer();
+  const { downloadedIds, downloadingMap, downloadPlaylist, removePlaylistDownloads } = useOffline();
 
   const [feed, setFeed] = useState<FeedData | null>(() => getMemCache<FeedData>("home_feed"));
-  const [loading, setLoading] = useState(() => !getMemCache<FeedData>("home_feed"));
 
   useEffect(() => {
     let cancelled = false;
     readCache<FeedData>("home_feed").then((cached) => {
-      if (!cancelled && cached) {
-        setFeed(cached);
-        setLoading(false);
-      }
+      if (!cancelled && cached) setFeed(cached);
     });
     api
       .get<FeedData>("/content/feed", { timeout: 8000 })
@@ -132,10 +146,7 @@ export default function MixDetailScreen() {
           writeCache("home_feed", res.data);
         }
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -154,13 +165,29 @@ export default function MixDetailScreen() {
     if (songs.length > 0) prewarmTracks(songs, 8);
   }, [songs]);
 
-  const cover = resolveUrl(mix?.cover || songs[0]?.coverUrl);
+  const cover = resolveUrl(mix?.cover || songs[0]?.coverUrl, "full");
   const currentSongId = currentSong ? String(currentSong.id) : "";
 
   const isPlayingThisMix = useMemo(
     () => Boolean(currentSongId && songs.some((s) => String(s.id) === currentSongId)),
     [currentSongId, songs]
   );
+
+  const allDownloaded =
+    songs.length > 0 && songs.every((s) => downloadedIds.has(String(s.id)));
+  const isDownloadingAny = songs.some((s) => typeof downloadingMap[String(s.id)] === "number");
+
+  const totalDurationLabel = useMemo(() => {
+    const totalSec = songs.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+    if (totalSec <= 0) return "";
+    const mins = Math.max(1, Math.round(totalSec / 60));
+    if (mins >= 60) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+    }
+    return `${mins} min`;
+  }, [songs]);
 
   const handleTrackPress = useCallback(
     (song: Song, isCurrent: boolean) => {
@@ -186,34 +213,59 @@ export default function MixDetailScreen() {
     playSong(shuffled[0], shuffled);
   }, [songs, playSong]);
 
+  const handleDownloadPress = useCallback(() => {
+    if (!songs.length) return;
+    if (allDownloaded) {
+      showSheet({
+        title: "Remove Downloads",
+        subtitle: `Remove ${songs.length} downloaded ${songs.length === 1 ? "song" : "songs"} from offline storage?`,
+        actions: [
+          {
+            label: "Remove Downloads",
+            icon: "trash-outline",
+            tone: "destructive",
+            onPress: () => {
+              void removePlaylistDownloads(songs);
+            },
+          },
+        ],
+      });
+    } else {
+      void downloadPlaylist(songs);
+    }
+  }, [songs, allDownloaded, showSheet, removePlaylistDownloads, downloadPlaylist]);
+
   const renderItem = useCallback(
-    ({ item, index }: { item: Song; index: number }) => {
-      const isCurrent = Boolean(currentSongId && String(item.id) === currentSongId);
+    ({ item }: { item: Song }) => {
+      const sid = String(item.id);
+      const isCurrent = Boolean(currentSongId && sid === currentSongId);
       return (
-        <View style={{ paddingHorizontal: 16 }}>
-          <MixSongRow
-            song={item}
-            index={index}
-            isCurrent={isCurrent}
-            isPlaying={isCurrent && isPlaying}
-            fgColor={colors.fg}
-            mutedColor={colors.muted}
-            accentColor={colors.accent}
-            surfaceAltColor={colors.surfaceAlt}
-            borderColor={colors.border}
-            onPress={handleTrackPress}
-            onMore={openActionSheet}
-          />
-        </View>
+        <MixSongRow
+          song={item}
+          isCurrent={isCurrent}
+          isPlaying={isCurrent && isPlaying}
+          isDownloaded={downloadedIds.has(sid)}
+          isDownloading={typeof downloadingMap[sid] === "number"}
+          fgColor={colors.fg}
+          mutedColor={colors.muted}
+          accentColor={colors.accent}
+          surfaceAltColor={colors.surfaceAlt}
+          borderColor={colors.border}
+          onPress={handleTrackPress}
+          onMore={openActionSheet}
+        />
       );
     },
     [
       currentSongId,
       isPlaying,
+      downloadedIds,
+      downloadingMap,
       colors.fg,
       colors.muted,
       colors.accent,
       colors.surfaceAlt,
+      colors.border,
       handleTrackPress,
       openActionSheet,
     ]
@@ -221,126 +273,138 @@ export default function MixDetailScreen() {
 
   const keyExtractor = useCallback((item: Song, idx: number) => `${item.id}-${idx}`, []);
 
+  const glassBtnBg =
+    mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.07)";
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <StatusBar style="light" />
+      <StatusBar style={mode === "dark" ? "light" : "dark"} />
       <FlatList
-        data={loading ? [] : songs}
+        data={songs}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={
-          <View>
-            {/* Curved Cinematic Mix Hero Header */}
-            <View
-              style={[
-                styles.hero,
-                styles.heroCard,
-                { paddingTop: insets.top + 12 },
-                mode === "dark" && {
-                  borderBottomWidth: StyleSheet.hairlineWidth,
-                  borderColor: "rgba(255,255,255,0.12)",
-                },
-              ]}
-            >
-              {cover ? (
-                <Image
-                  source={{ uri: cover }}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={0}
-                  blurRadius={22}
-                />
-              ) : null}
-              <LinearGradient
-                colors={["rgba(0,0,0,0.36)", "rgba(0,0,0,0.48)", "rgba(8,8,8,0.90)"]}
-                style={StyleSheet.absoluteFill}
+          <View style={[styles.heroWrap, { paddingTop: insets.top + 10 }]}>
+            {cover ? (
+              <Image
+                source={{ uri: cover }}
+                style={[styles.heroBgBlur, { opacity: mode === "dark" ? 0.36 : 0.22 }]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
+                blurRadius={55}
               />
+            ) : null}
+            <LinearGradient
+              colors={
+                mode === "dark"
+                  ? ["rgba(8,8,8,0.18)", "rgba(8,8,8,0.68)", colors.bg]
+                  : ["rgba(231,234,239,0.22)", "rgba(231,234,239,0.78)", colors.bg]
+              }
+              locations={[0, 0.62, 1]}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
 
-              <View style={styles.heroTop}>
-                <Pressable
-                  onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
-                  style={styles.circleTopBtn}
-                  hitSlop={12}
-                >
-                  <Ionicons name="chevron-back" size={22} color="#ffffff" />
-                </Pressable>
-                <View style={styles.mixTag}>
-                  <Text style={styles.mixTagText}>MADE FOR YOU</Text>
-                </View>
-                <View style={{ width: 36 }} />
-              </View>
+            {/* Minimal Top Bar */}
+            <View style={styles.topBar}>
+              <Pressable
+                onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
+                hitSlop={10}
+                activeOpacity={0.55}
+                style={[styles.topCircleBtn, { backgroundColor: glassBtnBg }]}
+              >
+                <Ionicons name="chevron-back" size={20} color={colors.fg} style={{ marginRight: 1 }} />
+              </Pressable>
+              <Text style={[styles.kicker, { color: colors.accent }]}>MADE FOR YOU</Text>
+              <View style={{ width: 38 }} />
+            </View>
 
-              <View style={styles.heroRow}>
+            {/* Centered Big Cover Art */}
+            <View style={styles.heroCenter}>
+              <View
+                style={[
+                  styles.coverShadow,
+                  { shadowColor: "#000", elevation: mode === "dark" ? 14 : 8 },
+                ]}
+              >
                 {cover ? (
                   <Image
                     source={{ uri: cover }}
-                    style={[styles.heroCover, { backgroundColor: "#161616" }]}
+                    style={[styles.cover, { backgroundColor: colors.surfaceAlt }]}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     priority="high"
                     transition={0}
                   />
                 ) : (
-                  <View style={[styles.heroCover, { backgroundColor: "#161616" }]} />
+                  <View style={[styles.cover, { backgroundColor: colors.surfaceAlt }]} />
                 )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={2} style={styles.mixTitle}>
-                    {mix?.title || "Daily Mix"}
-                  </Text>
-                  {mix?.description ? (
-                    <Text numberOfLines={2} style={styles.mixDesc}>
-                      {mix.description}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.mixCount}>{songs.length} songs</Text>
-                </View>
               </View>
+
+              <Text numberOfLines={2} style={[styles.title, { color: colors.fg }]}>
+                {mix?.title || "Daily Mix"}
+              </Text>
+
+              {mix?.description ? (
+                <Text numberOfLines={2} style={[styles.desc, { color: colors.muted }]}>
+                  {mix.description}
+                </Text>
+              ) : null}
+
+              <Text style={[styles.meta, { color: colors.muted }]}>
+                {songs.length} {songs.length === 1 ? "song" : "songs"}
+                {totalDurationLabel ? ` · ${totalDurationLabel}` : ""}
+              </Text>
             </View>
 
-            {/* Controls Row */}
-            <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
-              {songs.length > 0 && (
-                <View style={styles.controlsRow}>
-                  <Pressable
-                    onPress={handlePlayAll}
-                    style={[styles.playCircle, { backgroundColor: colors.accent }]}
-                  >
-                    <Ionicons
-                      name={isPlayingThisMix && isPlaying ? "pause" : "play"}
-                      size={24}
-                      color="#ffffff"
-                      style={!(isPlayingThisMix && isPlaying) ? { marginLeft: 3 } : undefined}
-                    />
-                  </Pressable>
+            {/* Centered Symmetric 3-Icon Controls: Download · Play (Dead-Center) · Shuffle */}
+            {songs.length > 0 && (
+              <View style={styles.controlsRow}>
+                <DownloadCircleButton
+                  allDownloaded={allDownloaded}
+                  isDownloading={isDownloadingAny}
+                  disabled={songs.length === 0}
+                  accentColor={colors.accent}
+                  fgColor={colors.fg}
+                  surfaceColor={colors.surface}
+                  borderColor={colors.border}
+                  onPress={handleDownloadPress}
+                />
 
-                  <Pressable
-                    onPress={handleShuffle}
-                    style={[
-                      styles.shufflePill,
-                      { backgroundColor: colors.surface, borderColor: colors.border },
-                    ]}
-                  >
-                    <Ionicons name="shuffle" size={16} color={colors.fg} />
-                    <Text style={{ color: colors.fg, fontSize: 13, fontWeight: "700" }}>
-                      Shuffle
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
+                <Pressable
+                  onPress={handlePlayAll}
+                  hitSlop={8}
+                  activeOpacity={0.78}
+                  style={[styles.playCircleBtn, { backgroundColor: colors.accent }]}
+                >
+                  <Ionicons
+                    name={isPlayingThisMix && isPlaying ? "pause" : "play"}
+                    size={26}
+                    color="#ffffff"
+                    style={!(isPlayingThisMix && isPlaying) ? { marginLeft: 3 } : undefined}
+                  />
+                </Pressable>
 
-              <Text style={[styles.sectionTitle, { color: colors.fg }]}>Tracks</Text>
-            </View>
+                <Pressable
+                  onPress={handleShuffle}
+                  hitSlop={10}
+                  activeOpacity={0.6}
+                  style={[
+                    styles.secondaryCircleBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <Ionicons name="shuffle" size={20} color={colors.fg} />
+                </Pressable>
+              </View>
+            )}
           </View>
         }
         ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 40 }} />
-          ) : (
-            <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 32 }}>
-              No songs in this mix yet.
-            </Text>
-          )
+          <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 32 }}>
+            No songs in this mix yet.
+          </Text>
         }
         contentContainerStyle={{ paddingBottom: insets.bottom + (currentSong ? 84 : 24) }}
         showsVerticalScrollIndicator={false}
@@ -358,113 +422,104 @@ export default function MixDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: {
-    paddingHorizontal: 16,
-    paddingBottom: 22,
+  heroWrap: {
+    position: "relative",
     overflow: "hidden",
+    paddingBottom: 22,
   },
-  heroCard: {
-    backgroundColor: "#111111",
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    elevation: 6,
-    shadowColor: "#000",
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
+  heroBgBlur: {
+    position: "absolute",
+    top: -40,
+    left: -40,
+    right: -40,
+    height: 360,
   },
-  heroTop: {
+  topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 18,
+    paddingHorizontal: 16,
+    marginBottom: 14,
   },
-  circleTopBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(0,0,0,0.45)",
+  topCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
   },
-  mixTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.14)",
-  },
-  mixTagText: {
-    color: "#ffffff",
-    fontSize: 10,
+  kicker: {
+    fontSize: 11,
     fontWeight: "800",
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
   },
-  heroRow: {
-    flexDirection: "row",
+  heroCenter: {
     alignItems: "center",
-    gap: 14,
+    paddingHorizontal: 28,
   },
-  heroCover: {
-    width: 104,
-    height: 104,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+  coverShadow: {
+    borderRadius: 18,
+    shadowOpacity: 0.36,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    marginBottom: 16,
   },
-  mixTitle: {
-    color: "#ffffff",
-    fontSize: 22,
+  cover: {
+    width: 196,
+    height: 196,
+    borderRadius: 18,
+  },
+  title: {
+    fontSize: 23,
     fontWeight: "800",
-    lineHeight: 26,
+    letterSpacing: -0.4,
+    textAlign: "center",
   },
-  mixDesc: {
-    color: "rgba(255,255,255,0.8)",
-    fontSize: 12,
-    marginTop: 4,
-    lineHeight: 17,
+  desc: {
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 5,
+    lineHeight: 18,
   },
-  mixCount: {
-    color: "#fda4af",
+  meta: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "600",
     marginTop: 6,
     fontVariant: ["tabular-nums"],
   },
   controlsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    marginBottom: 16,
+    justifyContent: "center",
+    gap: 20,
+    marginTop: 18,
   },
-  playCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+  playCircleBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: "center",
     justifyContent: "center",
-    elevation: 6,
-    shadowColor: "#8467F2",
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
+    shadowColor: "#000",
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  shufflePill: {
-    height: 40,
-    paddingHorizontal: 18,
-    borderRadius: 999,
+  secondaryCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-    flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
   },
-  sectionTitle: { fontSize: 18, fontWeight: "800" },
   songRow: {
     height: ROW_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 8,
-    borderRadius: 12,
+    gap: 12,
+    paddingHorizontal: 16,
   },
   artWrap: {
     position: "relative",
