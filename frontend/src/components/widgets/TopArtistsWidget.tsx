@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Star, ChevronRight, User } from "lucide-react";
-import { getWithRetry } from "@/lib/api";
+import { getCachedTopArtistsSync, fetchStableTopArtists } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useData } from "@/context/DataContext";
 import {
@@ -20,27 +20,15 @@ export function TopArtistsWidget({ feed }: TopArtistsWidgetProps) {
   const { t } = useLanguage();
   const { history, favorites, isFollowingArtist, toggleFollowArtist } = useData();
   const navigate = useNavigate();
-  const [backendArtists, setBackendArtists] = useState<any[]>(() => {
-    try {
-      const cached = sessionStorage.getItem("av_top_artists_v2");
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return [];
-  });
+  const [backendArtists, setBackendArtists] = useState<any[]>(() => getCachedTopArtistsSync());
   const [loading, setLoading] = useState(() => backendArtists.length === 0);
 
   useEffect(() => {
     let alive = true;
-    getWithRetry("/music/top-artists")
-      .then((res) => {
-        if (alive && res && Array.isArray(res.data) && res.data.length > 0) {
-          setBackendArtists(res.data);
-          try {
-            sessionStorage.setItem("av_top_artists_v2", JSON.stringify(res.data));
-          } catch {}
+    fetchStableTopArtists()
+      .then((list) => {
+        if (alive && Array.isArray(list) && list.length > 0) {
+          setBackendArtists(list);
         }
       })
       .finally(() => {
