@@ -85,10 +85,6 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (config.headers) {
     const t = localStorage.getItem("av_token");
     if (t) config.headers.Authorization = `Bearer ${t}`;
-    const isGeoLookup = typeof config.url === "string" && config.url.includes("/geo/location");
-    if (CLIENT_TIMEZONE && !isGeoLookup) {
-      config.headers["X-Client-Timezone"] = CLIENT_TIMEZONE;
-    }
   }
   if (typeof window !== "undefined") {
     const urlParams = new URLSearchParams(window.location.search);
@@ -115,6 +111,30 @@ const CATEGORY_REVALIDATE_MS = 10 * 60 * 1000;
 const memoryCategoriesByRegion = new Map<string, { items: any[]; fetchedAt: number }>();
 const inFlightCategoriesByRegion = new Map<string, Promise<any[]>>();
 
+const TOP_ARTISTS_STORAGE_KEY = "av_top_artists_v3";
+let memoryTopArtists: { items: any[]; fetchedAt: number } | null = null;
+let inFlightTopArtists: Promise<any[]> | null = null;
+
+const memoryHomeFeedByRegion = new Map<string, { data: any; fetchedAt: number }>();
+const inFlightHomeFeedByRegion = new Map<string, Promise<any | null>>();
+
+function getBootSync<T = any>(key: "feed" | "topArtists" | "categories"): T | null {
+  if (typeof window === "undefined") return null;
+  const bootData = (window as any).__AV_BOOT_DATA__;
+  return bootData && bootData[key] ? (bootData[key] as T) : null;
+}
+
+function consumeBootPromise<T = any>(key: "feed" | "topArtists" | "categories"): Promise<T | null> | null {
+  if (typeof window === "undefined") return null;
+  const boot = (window as any).__AV_BOOT__;
+  if (boot && boot[key]) {
+    const p = boot[key] as Promise<T | null>;
+    delete boot[key];
+    return p;
+  }
+  return null;
+}
+
 function purgeLegacyCategoryStorage(cc: string): void {
   try {
     localStorage.removeItem("av_categories");
@@ -131,6 +151,17 @@ export function getCachedCategoriesSync(): any[] {
   const cc = getActiveRegionCode();
   const mem = memoryCategoriesByRegion.get(cc);
   if (mem && mem.items.length > 0) return mem.items;
+  const bootCats = getBootSync<any[]>("categories");
+  if (Array.isArray(bootCats) && bootCats.length > 0) {
+    const valid = bootCats.filter((c: any) => c && c.name);
+    if (valid.length > 0) {
+      memoryCategoriesByRegion.set(cc, { items: valid, fetchedAt: Date.now() });
+      try {
+        localStorage.setItem(`${CATEGORY_STORAGE_PREFIX}${cc}`, JSON.stringify(valid));
+      } catch {}
+      return valid;
+    }
+  }
   try {
     purgeLegacyCategoryStorage(cc);
     const saved = localStorage.getItem(`${CATEGORY_STORAGE_PREFIX}${cc}`);
@@ -184,9 +215,14 @@ export function fetchStableCategories(forceRefresh = false): Promise<any[]> {
   const active = inFlightCategoriesByRegion.get(cc);
   if (active && !forceRefresh) return active;
 
-  const req = getWithRetry("/music/categories", {
-    params: forceRefresh ? { refresh: "true" } : undefined,
-  })
+  const bootReq = !forceRefresh ? consumeBootPromise<any[]>("categories") : null;
+  const req = (
+    bootReq
+      ? bootReq.then((data) => (Array.isArray(data) && data.length > 0 ? { data } : getWithRetry("/music/categories")))
+      : getWithRetry("/music/categories", {
+          params: forceRefresh ? { refresh: "true" } : undefined,
+        })
+  )
     .then((res) => {
       const valid = Array.isArray(res?.data) ? res!.data.filter((c: any) => c && c.name) : [];
       if (valid.length > 0) {
@@ -208,7 +244,159 @@ export function fetchStableCategories(forceRefresh = false): Promise<any[]> {
   return req;
 }
 
-// Eagerly kick off category prefetch at module boot so Home & Search render immediately on first visit
+export function getCachedTopArtistsSync(): any[] {
+  if (memoryTopArtists && memoryTopArtists.items.length > 0) return memoryTopArtists.items;
+  const bootList = getBootSync<any[]>("topArtists");
+  if (Array.isArray(bootList) && bootList.length > 0) {
+    memoryTopArtists = { items: bootList, fetchedAt: Date.now() };
+    try {
+      localStorage.setItem(TOP_ARTISTS_STORAGE_KEY, JSON.stringify(bootList));
+    } catch {}
+    return bootList;
+  }
+  try {
+    const saved =
+      localStorage.getItem(TOP_ARTISTS_STORAGE_KEY) ||
+      sessionStorage.getItem("av_top_artists_v2");
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        memoryTopArtists = { items: parsed, fetchedAt: 0 };
+        return parsed;
+      }
+    }
+  } catch {}
+  return [];
+}
+
+export function fetchStableTopArtists(forceRefresh = false): Promise<any[]> {
+  if (
+    !forceRefresh &&
+    memoryTopArtists &&
+    memoryTopArtists.items.length > 0 &&
+    memoryTopArtists.fetchedAt > 0 &&
+    Date.now() - memoryTopArtists.fetchedAt < CATEGORY_REVALIDATE_MS
+  ) {
+    return Promise.resolve(memoryTopArtists.items);
+  }
+  if (inFlightTopArtists && !forceRefresh) return inFlightTopArtists;
+
+  const bootReq = !forceRefresh ? consumeBootPromise<any[]>("topArtists") : null;
+  const req = (
+    bootReq
+      ? bootReq.then((data) => (Array.isArray(data) && data.length > 0 ? { data } : getWithRetry("/music/top-artists")))
+      : getWithRetry("/music/top-artists")
+  )
+    .then((res) => {
+      if (res && Array.isArray(res.data) && res.data.length > 0) {
+        memoryTopArtists = { items: res.data, fetchedAt: Date.now() };
+        try {
+          localStorage.setItem(TOP_ARTISTS_STORAGE_KEY, JSON.stringify(res.data));
+        } catch {}
+        return res.data;
+      }
+      return getCachedTopArtistsSync();
+    })
+    .catch(() => getCachedTopArtistsSync())
+    .finally(() => {
+      inFlightTopArtists = null;
+    });
+
+  inFlightTopArtists = req;
+  return req;
+}
+
+function normalizeHomeFeedPayload(raw: any): any | null {
+  if (!raw) return null;
+  const feedData = raw?.popular ? raw : raw?.mixes?.popular ? raw.mixes : raw;
+  if (feedData && Array.isArray(feedData.popular) && feedData.popular.length >= 10) {
+    return feedData;
+  }
+  return null;
+}
+
+export function getCachedHomeFeedSync(): any | null {
+  const cc = getActiveRegionCode();
+  const mem = memoryHomeFeedByRegion.get(cc);
+  if (mem?.data) return mem.data;
+  const bootFeed = normalizeHomeFeedPayload(getBootSync("feed"));
+  if (bootFeed) {
+    const resolvedCc = bootFeed?.region?.countryCode || cc;
+    if (bootFeed?.region?.countryCode) {
+      setActiveRegionCode(bootFeed.region.countryCode, bootFeed.region.countryName);
+    }
+    memoryHomeFeedByRegion.set(resolvedCc, { data: bootFeed, fetchedAt: Date.now() });
+    try {
+      localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(bootFeed));
+    } catch {}
+    return bootFeed;
+  }
+  try {
+    localStorage.removeItem("av_home_feed");
+    localStorage.removeItem("av_home_feed_v11");
+    localStorage.removeItem("av_home_feed_v12");
+    localStorage.removeItem(`av_home_feed_v13_${cc}`);
+    localStorage.removeItem(`av_home_feed_v14_${cc}`);
+    localStorage.removeItem(`av_home_feed_v15_${cc}`);
+    localStorage.removeItem(`av_home_feed_v16_${cc}`);
+    localStorage.removeItem(`av_home_feed_v17_${cc}`);
+    const stored = localStorage.getItem(`av_home_feed_v18_${cc}`);
+    if (stored) {
+      const parsed = normalizeHomeFeedPayload(JSON.parse(stored));
+      if (parsed) {
+        memoryHomeFeedByRegion.set(cc, { data: parsed, fetchedAt: 0 });
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export function fetchStableHomeFeed(forceRefresh = false): Promise<any | null> {
+  const cc = getActiveRegionCode();
+  const mem = memoryHomeFeedByRegion.get(cc);
+  if (
+    !forceRefresh &&
+    mem?.data &&
+    mem.fetchedAt > 0 &&
+    Date.now() - mem.fetchedAt < CATEGORY_REVALIDATE_MS
+  ) {
+    return Promise.resolve(mem.data);
+  }
+  const active = inFlightHomeFeedByRegion.get(cc);
+  if (active && !forceRefresh) return active;
+
+  const bootReq = !forceRefresh ? consumeBootPromise("feed") : null;
+  const req = (
+    bootReq
+      ? bootReq.then((data) => (normalizeHomeFeedPayload(data) ? { data } : getWithRetry("/music/feed")))
+      : getWithRetry("/music/feed")
+  )
+    .then((r) => {
+      const feedData = normalizeHomeFeedPayload(r?.data);
+      if (!feedData) return getCachedHomeFeedSync();
+      const resolvedCc = feedData?.region?.countryCode || getActiveRegionCode();
+      if (feedData?.region?.countryCode) {
+        setActiveRegionCode(feedData.region.countryCode, feedData.region.countryName);
+      }
+      memoryHomeFeedByRegion.set(resolvedCc, { data: feedData, fetchedAt: Date.now() });
+      try {
+        localStorage.setItem(`av_home_feed_v18_${resolvedCc}`, JSON.stringify(feedData));
+      } catch {}
+      return feedData;
+    })
+    .catch(() => getCachedHomeFeedSync())
+    .finally(() => {
+      inFlightHomeFeedByRegion.delete(cc);
+    });
+
+  inFlightHomeFeedByRegion.set(cc, req);
+  return req;
+}
+
+// Eagerly kick off Home feed, Top Artists, and Categories at module boot (consuming index.html pre-fetch)
 if (typeof window !== "undefined") {
+  fetchStableHomeFeed().catch(() => {});
+  fetchStableTopArtists().catch(() => {});
   fetchStableCategories().catch(() => {});
 }
