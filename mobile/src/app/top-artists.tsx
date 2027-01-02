@@ -120,17 +120,7 @@ export default function TopArtistsScreen() {
         </View>
       )}
     </ScrollView>
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: "absolute",
-          left: 14,
-          right: 14,
-          bottom: Math.max(14, insets.bottom + 8),
-        }}
-      >
-        <MiniPlayer inline />
-      </View>
+      <MiniPlayer docked />
     </View>
   );
 }
