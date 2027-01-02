@@ -269,10 +269,11 @@ router.get("/music/search", async (req, res) => {
   try {
     const q = ((req.query.q as string) || (req.query.query as string) || "").trim();
     const limit = parseInt(req.query.limit as string, 10) || 50;
+    const fast = req.query.fast === "1" || req.query.fast === "true";
     if (!q) return res.json({ songs: [], artists: [], albums: [] });
 
     const region = await resolveRequestRegion(req);
-    const results = await searchCatalog(q, limit, region);
+    const results = await searchCatalog(q, limit, region, fast);
     return res.json(results);
   } catch (error: any) {
     return res.status(500).json({ detail: sanitizeErrorDetail(error) });

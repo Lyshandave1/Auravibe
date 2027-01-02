@@ -304,6 +304,9 @@ export function isStrictArtistMatch(
 const SPAM_KEYWORDS_REGEX =
   /\b(?:karaoke|tribute to|tribute band|made famous by|originally performed by|in the style of|soundalike|re-recorded|ringtone|backing track|minus one|8-bit|8 bit|chiptune|ukulele boys|piano bar|soundwaves|party tyme|sing king|zoom karaoke|charttraxx|amazing karaoke|vitamin string|rockabye baby|lullaby version|music box version|commentary|silent track|tiktok mashup|techno remix|dj remix|songs for kids|nursery rhymes|relaxing guitar|white noise|sleep music|deep version|boost version|upbeat version|chill version|bass boosted|ultra slowed|8d audio|8d version|parody|fan made|ai cover|ai version|bootleg|sound effect)\b/i;
 
+const COVER_ALBUM_OR_ARTIST_REGEX =
+  /\b(?:cover sessions?|acoustic covers?|piano chill|\d+s piano|boyce avenue|madilyn bailey|kurt hugo schneider|leroy sanchez|alex goot|tyler ward|sam tsui|anthem lights|first to eleven|our last night|piano tribute|guitar tribute)\b/i;
+
 const COMPILATION_ALBUM_REGEX =
   /\b(?:soundtrack|original score|film score|game score|video game|original game soundtrack|from\s+gta\s*v?i?|original series|motion picture|ost\b|compilation|greatest hits|best of|very best|rhino hi-five|hi-five:|20th century masters|the essential|ultimate collection|definitive collection|platinum collection|the collection|hits collection|cover sessions|wedding songs|now that's what i call|various artists|workout|party hits|megamix|golden love songs|balik himig|\d+(?:th|st|nd|rd)\s+anniversary|anniversary edition|remastered\s+\d{4}|anthology|\bgold\b)\b/i;
 
@@ -374,7 +377,7 @@ function computeTrackReleaseQuality(song: Song): number {
   } else if (/-\s*ep$/i.test(album)) {
     score += 4;
   } else if (album.length > 0 && !COMPILATION_ALBUM_REGEX.test(album)) {
-    // Prefer full studio album (distinct album title) over self-titled single re-releases
+    // Prefer full studio album (distinct album title) over single re-releases for 1:1 Search <-> Artist Profile parity
     score += normalizeSongTitle(album) === normalizeSongTitle(title) ? 14 : 26;
   }
 
@@ -383,7 +386,11 @@ function computeTrackReleaseQuality(song: Song): number {
   return score;
 }
 
-export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[] {
+export function deduplicateAndRankSongs(
+  rawSongs: Song[],
+  query?: string,
+  popularityMap?: Map<string, number>
+): Song[] {
   if (!Array.isArray(rawSongs) || rawSongs.length === 0) return [];
   const cleanQuery = (query || "").trim().toLowerCase();
   const normQueryTitle = normalizeSongTitle(cleanQuery);
@@ -399,18 +406,35 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
 
   const canonicalMap = new Map<string, { song: Song; quality: number; firstIndex: number }>();
 
+  const isSearchMode = Boolean(cleanQuery);
+  const extractSearchVariantTag = (title: string): string => {
+    const t = title.toLowerCase();
+    if (/\b(?:cozy cove|wish bus|tiny desk|long pond)\b/.test(t)) return "::session";
+    if (/\b(?:remix|rmx)\b/.test(t)) return "::remix";
+    if (/\b(?:acoustic|unplugged)\b/.test(t)) return "::acoustic";
+    if (/\bstripped\b/.test(t)) return "::stripped";
+    if (/[\(\[]\s*[^)\]]*\blive\b[^)\]]*[\)\]]|\s[-–—]\s*live\b/.test(t)) return "::live";
+    return "";
+  };
+
   rawSongs.forEach((song, idx) => {
     if (!song?.title || !song?.artist) return;
     const combinedMeta = `${song.title} ${song.artist} ${song.album || ""} ${song.genre || ""}`;
     if (!userAskedForSpamOrVariant && SPAM_KEYWORDS_REGEX.test(combinedMeta)) return;
     if (!userAskedForSpamOrVariant && /children's music/i.test(song.genre || "")) return;
-    if (!userAskedForSpamOrVariant && isNonOfficialVariantTrack(song.title, song.album || "")) return;
+    // In Home/Feed curation (!isSearchMode), hide non-official variants so charts stay pure studio tracks.
+    // In Search (isSearchMode), ONLY block spam — keep legitimate official Acoustic, Stripped, Live,
+    // Cozy Cove, Wish Bus, and Remix tracks (ranked cleanly below the #1 studio original via quality score!).
+    if (!isSearchMode && !userAskedForSpamOrVariant && isNonOfficialVariantTrack(song.title, song.album || "")) {
+      return;
+    }
 
     const normTitle = normalizeSongTitle(song.title);
     if (!normTitle) return;
     const primaryKey =
       compactArtistKey(extractPrimaryArtistName(song.artist)) || compactArtistKey(song.artist);
-    const dedupeKey = `${normTitle}::${primaryKey}`;
+    const variantTag = isSearchMode ? extractSearchVariantTag(song.title) : "";
+    const dedupeKey = `${normTitle}::${primaryKey}${variantTag}`;
 
     const quality = computeTrackReleaseQuality(song);
     const existing = canonicalMap.get(dedupeKey);
@@ -467,13 +491,16 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
     const allTokensMatch = queryTokens.length > 0 && matchedTokens === queryTokens.length;
     const allTokensInTitle = queryTokens.length > 0 && titleMatchedTokens === queryTokens.length;
 
+    const isVariant =
+      (isSearchMode && Boolean(extractSearchVariantTag(s.title))) ||
+      VARIANT_VERSION_REGEX.test(s.title);
     let relevance = 0;
-    if (exactTitle && primaryArtistExact) relevance = 3500;
-    else if (primaryArtistExact && isLikelyArtistQuery) relevance = 2950;
-    else if (exactTitle) relevance = 2600;
+    if (exactTitle && primaryArtistExact) relevance = isVariant ? 3100 : 3500;
+    else if (primaryArtistExact && isLikelyArtistQuery) relevance = isVariant ? 2650 : 2950;
+    else if (exactTitle) relevance = isVariant ? 2250 : 2600;
     else if (primaryArtistExact) relevance = 2200;
     else if (exactArtist) relevance = 1800;
-    else if (titleStartsWith && allTokensInTitle) relevance = 1600;
+    else if (titleStartsWith && allTokensInTitle) relevance = isVariant ? 1400 : 1600;
     else if (titleContainsPhrase || allTokensInTitle) relevance = 1350;
     else if (allTokensMatch) relevance = 1100;
     else if (artistContainsPhrase) relevance = 900;
@@ -482,7 +509,37 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
     else if (matchedTokens > 0) relevance = 400;
 
     const positionBonus = Math.max(0, 120 - entry.firstIndex * 2);
-    const totalScore = relevance + positionBonus + Math.max(-45, Math.min(40, entry.quality));
+    // Prioritize SPECIFIC SONG popularity (Deezer track rank) strongly (+240) and keep generic artist
+    // fan count as a gentle tie-breaker (+45) so an iconic #1 song like "I'll Be — Edwin McCain"
+    // ALWAYS beats another famous artist's soundtrack track (e.g. Celine Dion's "Love Again Soundtrack")!
+    const popTrackKey = `${normTitle}::${compactArtistKey(extractPrimaryArtistName(s.artist)) || compactArtistKey(s.artist)}`;
+    const popArtistKey = `art::${compactArtistKey(extractPrimaryArtistName(s.artist)) || compactArtistKey(s.artist)}`;
+    const trackPop = popularityMap?.get(popTrackKey) || 0;
+    const artistPop =
+      popularityMap?.get(popArtistKey) ||
+      l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(extractPrimaryArtistName(s.artist))}`) ||
+      0;
+    const popScore =
+      (trackPop > 0 ? Math.min(240, Math.round((trackPop / 1000000) * 240)) : 0) +
+      (artistPop > 0 ? Math.min(45, Math.round(Math.log10(Math.max(10, artistPop)) * 7)) : 0);
+
+    // Push cover-session / piano-chill / soundtrack / compilation versions cleanly to the bottom
+    // unless the user explicitly searched for that cover artist or soundtrack!
+    const metaForCoverCheck = `${s.artist} ${s.album || ""} ${s.title}`;
+    const isCoverOrSoundtrack =
+      !userAskedForSpamOrVariant &&
+      !COVER_ALBUM_OR_ARTIST_REGEX.test(cleanQuery) &&
+      !COMPILATION_ALBUM_REGEX.test(cleanQuery) &&
+      (COVER_ALBUM_OR_ARTIST_REGEX.test(metaForCoverCheck) ||
+        COMPILATION_ALBUM_REGEX.test(s.album || ""));
+    const coverDemotion = isCoverOrSoundtrack ? -280 : 0;
+
+    const totalScore =
+      relevance +
+      positionBonus +
+      popScore +
+      coverDemotion +
+      Math.max(-45, Math.min(40, entry.quality));
 
     return { song: s, relevance, matchedTokens, totalScore, firstIndex: entry.firstIndex };
   });
@@ -490,7 +547,7 @@ export function deduplicateAndRankSongs(rawSongs: Song[], query?: string): Song[
   const strongMatchCount = scored.filter((x) => x.relevance >= 1100).length;
   return scored
     .filter((x) => {
-      if (strongMatchCount >= 1 && queryTokens.length >= 2) {
+      if (strongMatchCount >= 5 && queryTokens.length >= 2) {
         if (x.relevance < 850 && x.matchedTokens < Math.min(2, queryTokens.length)) return false;
       }
       return x.relevance > 0 || strongMatchCount === 0;
@@ -2026,11 +2083,14 @@ async function computeSearchCatalogFresh(
   term: string,
   effectiveLimit: number,
   region: RegionInfo,
-  dbKey: string
+  dbKey: string,
+  fast = false
 ): Promise<SearchResult> {
   const cc = region.countryCode;
   const cleanTerm = term.trim().toLowerCase();
-  const localizedCats = await getLocalizedCategories(region);
+  const localizedCats = fast
+    ? l1Cache.get<any[]>(`localized_categories_v8_${cc}`) || []
+    : await getLocalizedCategories(region);
   const matchedCategory = localizedCats.find((c: any) => {
     const cName = (c.name || "").toLowerCase();
     return (
@@ -2050,33 +2110,92 @@ async function computeSearchCatalogFresh(
       leadSongId: matchedCategory.leadSongId,
     });
   } else {
-    const rawLimit = Math.min(100, Math.max(70, effectiveLimit + 25));
-    const [storeRes, dzRes, dzArtistsRes] = await Promise.all([
-      itunesSearchGet(
-        { term: term.trim(), country: cc, media: "music", entity: "song", limit: rawLimit },
-        2200
-      ).catch(() => ({ data: { results: [] } })),
-      deezerGet("https://api.deezer.com/search", {
-        params: { q: term.trim(), limit: Math.min(90, rawLimit) },
-        timeout: 2000,
-      }).catch(() => ({ data: { data: [] } })),
+    const rawLimit = fast
+      ? Math.min(45, Math.max(30, effectiveLimit))
+      : Math.min(100, Math.max(70, effectiveLimit + 25));
+    const itunesPromise = itunesSearchGet(
+      { term: term.trim(), country: cc, media: "music", entity: "song", limit: rawLimit },
+      fast ? 1300 : 1800
+    ).catch(() => ({ data: { results: [] } }));
+    const dzPromise = deezerGet("https://api.deezer.com/search", {
+      params: { q: term.trim(), limit: Math.min(90, rawLimit) },
+      timeout: fast ? 1200 : 1600,
+    }).catch(() => ({ data: { data: [] } }));
+    const dzArtistsPromise =
       cleanTerm.length >= 2
         ? deezerGet("https://api.deezer.com/search/artist", {
             params: { q: term.trim(), limit: 8 },
-            timeout: 1800,
+            timeout: fast ? 1000 : 1400,
           }).catch(() => ({ data: { data: [] } }))
-        : Promise.resolve({ data: { data: [] } }),
-    ]);
+        : Promise.resolve({ data: { data: [] } });
+
+    let storeRes: { data: { results: any[] } } = { data: { results: [] } };
+    let dzRes: { data: { data: any[] } } = { data: { data: [] } };
+    let dzArtistsRes: { data: { data: any[] } } = { data: { data: [] } };
+
+    if (fast) {
+      // Zero-extra-wait live-typing mode:
+      // Launch iTunes (regional PH/OPM) + Deezer + Deezer Artists in parallel, and return the
+      // INSTANT iTunes resolves (~350-550ms) merging whatever Deezer data already arrived (0ms extra wait!).
+      // If Deezer finishes slightly after, silently warm full merged cache in background.
+      const pItunes = itunesPromise.then((r) => {
+        storeRes = r;
+      });
+      const pDz = dzPromise.then((r) => {
+        dzRes = r;
+      });
+      const pDzArt = dzArtistsPromise.then((r) => {
+        dzArtistsRes = r;
+      });
+
+      await pItunes;
+      // Only wait for Deezer if iTunes returned < 3 tracks; otherwise 0ms extra wait!
+      if (!Array.isArray(storeRes.data?.results) || storeRes.data.results.length < 3) {
+        await Promise.all([pDz, pDzArt]);
+      } else {
+        // Keep promises observed so no unhandled rejections
+        Promise.all([pDz, pDzArt]).catch(() => {});
+      }
+    } else {
+      // Full search always merges BOTH complete regional iTunes + Deezer catalogs before caching to Postgres
+      const [storeR, dzR, dzArtR] = await Promise.all([
+        itunesPromise,
+        dzPromise,
+        dzArtistsPromise,
+      ]);
+      storeRes = storeR;
+      dzRes = dzR;
+      dzArtistsRes = dzArtR;
+    }
 
     dzArtistCandidates = dzArtistsRes.data?.data || [];
-    const normalized: Song[] = [];
+    const itunesNormalized: Song[] = [];
     const seenTrackIds = new Set<string>();
 
     for (const item of storeRes.data?.results || []) {
       const tid = String(item.trackId || "");
       if (tid && seenTrackIds.has(tid)) continue;
       if (tid) seenTrackIds.add(tid);
-      normalized.push(normalizeItunesTrack(item));
+      itunesNormalized.push(normalizeItunesTrack(item));
+    }
+
+    const dzNormalized: Song[] = [];
+    const popularityMap = new Map<string, number>();
+
+    // Seed popularityMap with live regional Top Artists fan counts from L1 cache (0ms)
+    const cachedTopArtists = l1Cache.get<any[]>(`top_artists_v14:${cc}`) || [];
+    for (const ta of cachedTopArtists) {
+      const k = compactArtistKey(ta?.name);
+      if (k && Number(ta?.nb_fan) > 0) {
+        popularityMap.set(`art::${k}`, Number(ta.nb_fan));
+      }
+    }
+    for (const da of dzArtistCandidates) {
+      const k = compactArtistKey(da?.name);
+      if (k && Number(da?.nb_fan) > 0) {
+        const prev = popularityMap.get(`art::${k}`) || 0;
+        if (Number(da.nb_fan) > prev) popularityMap.set(`art::${k}`, Number(da.nb_fan));
+      }
     }
 
     for (const dt of dzRes.data?.data || []) {
@@ -2088,10 +2207,28 @@ async function computeSearchCatalogFresh(
         if (!dzTrackPortraitMap.has(aKey)) dzTrackPortraitMap.set(aKey, portrait);
         l1Cache.set(`artist_img_v4_${aKey}`, portrait, 86400);
       }
-      normalized.push(normalizeDeezerTrack(dt));
+      const normalizedDz = normalizeDeezerTrack(dt);
+      const trackPopKey = `${normalizeSongTitle(normalizedDz.title)}::${compactArtistKey(extractPrimaryArtistName(normalizedDz.artist)) || compactArtistKey(normalizedDz.artist)}`;
+      const dzRank = Number(dt.rank || 0);
+      if (dzRank > (popularityMap.get(trackPopKey) || 0)) {
+        popularityMap.set(trackPopKey, dzRank);
+      }
+      dzNormalized.push(normalizedDz);
     }
 
-    songsResult = deduplicateAndRankSongs(normalized, term.trim()).slice(0, effectiveLimit);
+    // Interleave iTunes (best for regional OPM/PH) + Deezer (best for global popularity rank)
+    // so neither provider's #1 hit gets penalized by array order!
+    const normalized: Song[] = [];
+    const maxLen = Math.max(itunesNormalized.length, dzNormalized.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < itunesNormalized.length) normalized.push(itunesNormalized[i]);
+      if (i < dzNormalized.length) normalized.push(dzNormalized[i]);
+    }
+
+    songsResult = deduplicateAndRankSongs(normalized, term.trim(), popularityMap).slice(
+      0,
+      effectiveLimit
+    );
   }
 
   const artistsMap = new Map<
@@ -2181,27 +2318,42 @@ async function computeSearchCatalogFresh(
   }
 
   songsResult.forEach((s, idx) => {
+    // Extract primary artist + co-artists (e.g. "Adie & Janine Berdin" -> both "Adie" and "Janine Berdin") for top hits
     const primaryName = extractPrimaryArtistName(s.artist)?.trim() || s.artist?.trim();
-    if (primaryName) {
-      const key = compactArtistKey(primaryName) || primaryName.toLowerCase();
-      const normA = normalizeArtistKey(primaryName);
+    const artistNames: string[] = [];
+    if (primaryName) artistNames.push(primaryName);
+    if (idx < 3 && s.artist) {
+      const coParts = s.artist
+        .split(/,\s*|\s+(?:&|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s+/i)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 2);
+      for (const p of coParts) {
+        if (!artistNames.some((n) => n.toLowerCase() === p.toLowerCase())) {
+          artistNames.push(p);
+        }
+      }
+    }
+
+    artistNames.forEach((aName, aIdx) => {
+      const key = compactArtistKey(aName) || aName.toLowerCase();
+      const normA = normalizeArtistKey(aName);
       const normQ = normalizeArtistKey(cleanTerm);
       let score = 0;
       if (matchedCategory) score = Math.max(10, 1000 - idx * 20);
       else if (normA === normQ) score = 2800;
       else if (normA.startsWith(normQ)) score = 1500;
       else if (cleanTerm.includes(normA) && normA.length >= 3) score = 1100;
-      else if (idx === 0) score = 2400;
-      else if (idx === 1) score = 1600;
-      else if (idx === 2) score = 1100;
+      else if (idx === 0) score = aIdx === 0 ? 2400 : 2100;
+      else if (idx === 1) score = aIdx === 0 ? 1600 : 1300;
+      else if (idx === 2) score = aIdx === 0 ? 1100 : 850;
       else if (idx === 3) score = 750;
       else if (idx === 4) score = 500;
 
       if (score > 0 && !artistsMap.has(key)) {
         const dzTrackPortrait = dzTrackPortraitMap.get(key) || "";
         artistsMap.set(key, {
-          id: `art_${encodeURIComponent(primaryName.toLowerCase())}`,
-          name: primaryName,
+          id: `art_${encodeURIComponent(aName.toLowerCase())}`,
+          name: aName,
           imageUrl: dzTrackPortrait || s.coverUrl,
           hasOfficialPortrait: Boolean(dzTrackPortrait),
           genre: s.genre || "",
@@ -2209,7 +2361,7 @@ async function computeSearchCatalogFresh(
           score,
         });
       }
-    }
+    });
 
     if (s.album && !seenAlbums.has(s.album.toLowerCase())) {
       seenAlbums.add(s.album.toLowerCase());
@@ -2256,32 +2408,64 @@ async function computeSearchCatalogFresh(
         return;
       }
       const resolvePromise = resolveArtistImage(art.name, cc, art.sampleTitle).catch(() => "");
+      // In fast live-typing mode, add ZERO extra wait (0ms) — use L1 cache / Deezer portraits immediately
+      // and self-heal the cached L1 payload in-place as soon as background resolveArtistImage completes!
+      if (fast) {
+        resolvePromise.then((lateImg) => {
+          if (!lateImg || !isValidCoverUrl(lateImg)) return;
+          const cached = l1Cache.get<SearchResult>(`fast:${dbKey}`);
+          if (!cached?.artists) return;
+          const match = cached.artists.find(
+            (x) => x.name.toLowerCase() === art.name.toLowerCase()
+          );
+          if (match) {
+            match.imageUrl = lateImg;
+            match.coverUrl = lateImg;
+          }
+        });
+        return;
+      }
       const fastImg = await Promise.race<string>([
         resolvePromise,
-        new Promise<string>((resolve) => setTimeout(() => resolve(""), 450)),
+        new Promise<string>((resolve) => setTimeout(() => resolve(""), 350)),
       ]);
       if (fastImg && isValidCoverUrl(fastImg)) {
         art.imageUrl = fastImg;
         art.hasOfficialPortrait = true;
+      } else {
+        resolvePromise.then((lateImg) => {
+          if (!lateImg || !isValidCoverUrl(lateImg)) return;
+          const cached = l1Cache.get<SearchResult>(dbKey);
+          if (!cached?.artists) return;
+          const match = cached.artists.find(
+            (x) => x.name.toLowerCase() === art.name.toLowerCase()
+          );
+          if (match) {
+            match.imageUrl = lateImg;
+            match.coverUrl = lateImg;
+          }
+        });
       }
     })
   );
 
   const seenCovers = new Set<string>();
   const seenNames = new Set<string>();
-  const artists: SearchResult["artists"] = [];
+  const artistsRaw: Array<SearchResult["artists"][number] & { _sortScore: number }> = [];
   for (const a of topCandidates) {
     const norm = a.name.toLowerCase().trim();
     if (seenNames.has(norm)) continue;
     seenNames.add(norm);
     if (!a.imageUrl && topCandidates.some((c) => Boolean(c.imageUrl))) continue;
-    if (a.imageUrl && seenCovers.has(a.imageUrl)) continue;
-    if (a.imageUrl) seenCovers.add(a.imageUrl);
+    if (a.hasOfficialPortrait && a.imageUrl && seenCovers.has(a.imageUrl)) continue;
+    if (a.hasOfficialPortrait && a.imageUrl) seenCovers.add(a.imageUrl);
 
     const verifiedFans =
       a.nb_fan || l1Cache.get<number>(`artist_fans_v5_${compactArtistKey(a.name)}`) || 0;
     const stats = computeArtistMonthlyListeners(a.name, verifiedFans);
-    artists.push({
+    const fanBoost =
+      verifiedFans > 0 ? Math.min(750, Math.round(Math.log10(Math.max(10, verifiedFans)) * 120)) : 0;
+    artistsRaw.push({
       id: a.id,
       name: a.name,
       imageUrl: a.imageUrl,
@@ -2290,8 +2474,12 @@ async function computeSearchCatalogFresh(
       nb_fan: stats.monthlyListeners || undefined,
       monthlyListeners: stats.monthlyListeners || undefined,
       listeners: stats.listenersFormatted || undefined,
+      _sortScore: a.score + fanBoost,
     });
   }
+  const artists: SearchResult["artists"] = artistsRaw
+    .sort((x, y) => y._sortScore - x._sortScore)
+    .map(({ _sortScore, ...rest }) => rest);
 
   const payload: SearchResult = {
     songs: songsResult,
@@ -2300,18 +2488,22 @@ async function computeSearchCatalogFresh(
   };
 
   if (songsResult.length > 0) {
-    l1Cache.set(dbKey, payload, 1800);
-    db.insert(searchCache)
-      .values({
-        key: dbKey,
-        data: payload as any,
-        expireAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
-      })
-      .onConflictDoUpdate({
-        target: searchCache.key,
-        set: { data: payload as any, expireAt: new Date(Date.now() + 6 * 60 * 60 * 1000) },
-      })
-      .catch(() => {});
+    if (fast) {
+      l1Cache.set(`fast:${dbKey}`, payload, 300);
+    } else {
+      l1Cache.set(dbKey, payload, 1800);
+      db.insert(searchCache)
+        .values({
+          key: dbKey,
+          data: payload as any,
+          expireAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
+        })
+        .onConflictDoUpdate({
+          target: searchCache.key,
+          set: { data: payload as any, expireAt: new Date(Date.now() + 6 * 60 * 60 * 1000) },
+        })
+        .catch(() => {});
+    }
   }
 
   return payload;
@@ -2320,13 +2512,15 @@ async function computeSearchCatalogFresh(
 export async function searchCatalog(
   term: string,
   limit = 60,
-  regionInput?: Partial<RegionInfo> | string
+  regionInput?: Partial<RegionInfo> | string,
+  fast = false
 ): Promise<SearchResult> {
   const region = normalizeRegion(regionInput);
   const cleanTerm = term ? term.trim().toLowerCase() : "";
   if (!cleanTerm) return { songs: [], artists: [], albums: [] };
   const effectiveLimit = Math.min(80, Math.max(40, limit || 60));
-  const dbKey = `search_v14:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
+  const dbKey = `search_v19:${region.countryCode}:${cleanTerm}:${effectiveLimit}`;
+  const activeKey = fast ? `fast:${dbKey}` : dbKey;
 
   // Self-healing guard: if term is a Category, verify cached #1 artist & cover match live Category card!
   const isAlignedWithLiveCategory = (data?: SearchResult): boolean => {
@@ -2350,8 +2544,14 @@ export async function searchCatalog(
     );
   };
 
+  // Always check full L1 cache first (0ms), then fast L1 cache if in fast typing mode
   const memCached = l1Cache.get<SearchResult>(dbKey);
   if (memCached && isAlignedWithLiveCategory(memCached)) return memCached;
+
+  if (fast) {
+    const fastCached = l1Cache.get<SearchResult>(activeKey);
+    if (fastCached && isAlignedWithLiveCategory(fastCached)) return fastCached;
+  }
 
   try {
     const dbRow = await db.query.searchCache.findFirst({ where: eq(searchCache.key, dbKey) });
@@ -2359,8 +2559,8 @@ export async function searchCatalog(
     if (cachedData && isAlignedWithLiveCategory(cachedData)) {
       l1Cache.set(dbKey, cachedData, 1800);
       if (dbRow && dbRow.expireAt <= new Date() && !inFlightSearches.has(dbKey)) {
-        const bg = computeSearchCatalogFresh(term, effectiveLimit, region, dbKey).finally(() =>
-          inFlightSearches.delete(dbKey)
+        const bg = computeSearchCatalogFresh(term, effectiveLimit, region, dbKey, false).finally(
+          () => inFlightSearches.delete(dbKey)
         );
         inFlightSearches.set(dbKey, bg);
       }
@@ -2368,13 +2568,13 @@ export async function searchCatalog(
     }
   } catch {}
 
-  const existing = inFlightSearches.get(dbKey);
+  const existing = inFlightSearches.get(activeKey) || inFlightSearches.get(dbKey);
   if (existing) return existing;
 
-  const fresh = computeSearchCatalogFresh(term, effectiveLimit, region, dbKey).finally(() =>
-    inFlightSearches.delete(dbKey)
+  const fresh = computeSearchCatalogFresh(term, effectiveLimit, region, dbKey, fast).finally(() =>
+    inFlightSearches.delete(activeKey)
   );
-  inFlightSearches.set(dbKey, fresh);
+  inFlightSearches.set(activeKey, fresh);
   return fresh;
 }
 

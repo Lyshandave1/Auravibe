@@ -350,7 +350,7 @@ export async function seedInitialData() {
   await Promise.all([
     db.execute(sql`DELETE FROM lyrics_cache WHERE key NOT LIKE 'v9:%'`).catch(() => {}),
     db.execute(sql`DELETE FROM youtube_cache WHERE key NOT LIKE 'v9:%'`).catch(() => {}),
-    db.execute(sql`DELETE FROM search_cache WHERE key NOT LIKE 'search_v14:%'`).catch(() => {}),
+    db.execute(sql`DELETE FROM search_cache WHERE key NOT LIKE 'search_v19:%'`).catch(() => {}),
     db.execute(sql`DELETE FROM artist_cache WHERE name_key NOT LIKE 'artist_v10:%' AND name_key NOT LIKE 'artist_v12:%'`).catch(() => {}),
     db
       .execute(
