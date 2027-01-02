@@ -159,7 +159,7 @@ export function SidebarContent({
 
       {!hideAccount && (
         <div className="p-3">
-          <div className="p-3.5 mb-2 rounded-2xl bg-primary/5 border border-primary/15 dark:bg-white/[0.04] dark:border-white/[0.08]">
+          <div className="p-3.5 mb-2 rounded-2xl bg-secondary/60 border border-border/60 dark:bg-white/[0.04] dark:border-white/[0.08]">
             <div className="mb-1.5 flex items-center gap-1.5">
               <span className="font-display font-bold text-sm tracking-tight text-primary">
                 Support Auravibe
