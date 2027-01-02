@@ -420,11 +420,6 @@ export function NowPlayingModal() {
                               if (res.ok) toggleFavorite(currentSong);
                             },
                           },
-                          {
-                            label: "Go to Profile",
-                            icon: "person-outline",
-                            onPress: () => router.push("/(tabs)/profile"),
-                          },
                         ],
                       });
                     }, 120);
