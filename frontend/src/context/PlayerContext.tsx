@@ -11,7 +11,6 @@ import {
 import { api, resolveUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
-import { useUI } from "@/context/UIContext";
 import { toast } from "sonner";
 import { Song } from "@/types";
 import { prefetchLyricsForSong } from "@/components/Lyrics";
@@ -97,12 +96,11 @@ export const usePlayer = (): PlayerContextType => {
 
 // HTML audio is routed through a transparent Hi-Fi Studio Mastering DSP chain:
 // Sub-24Hz High-Pass -> Rich Hi-Fi EQ (80Hz +1.6 dB, 3.2kHz +1.4 dB, 11kHz +1.5 dB)
-// -> Slow Track-Level RMS Loudness Normalizer (1.0x..1.90x steady per-track lift, never attenuates, zero beat pumping)
-// -> Clean Studio Gain Stage (+2.35x base) -> -0.3 dBFS Soft-Knee Safety Peak Limiter.
-const DIRECT_AUDIO_BOOST = 2.35;
+// -> Clean Rock-Steady Studio Gain Stage (1.45x, zero dynamic RMS pumping) -> Transparent Soft-Knee Limiter.
+const DIRECT_AUDIO_BOOST = 1.45;
 const TARGET_TRACK_RMS = 0.30; // ~ -10.5 dBFS RMS full studio reference
 const MIN_LOUDNESS_TRIM = 1.0;
-const MAX_LOUDNESS_TRIM = 1.9;
+const MAX_LOUDNESS_TRIM = 1.0;
 const YOUTUBE_RESOLVER_VERSION = 12;
 const STREAM_ENGINE_VERSION = "4";
 const DIRECT_TRACK_SOURCES = new Set(["upload", "audius", "jamendo", "navidrome"]);
@@ -191,7 +189,6 @@ const save = <T,>(k: string, v: T): void => {
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const { promptSignIn } = useUI();
   const { addHistoryEntry, settings } = useData();
 
   // Dual-Deck A/B Gapless Audio Engine:
@@ -513,13 +510,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const initialVol = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
         gain.gain.value = initialVol * DIRECT_AUDIO_BOOST * trackLoudnessTrimRef.current;
 
-        // 7. Transparent Soft-Knee Safety Peak Limiter (@ -0.3 dBFS, 4 dB knee, 12:1 ratio — zero clipping, zero pumping!)
+        // 7. Transparent Soft-Knee Mastering Safety Limiter (@ -1.0 dBFS, 12 dB knee, 4:1 ratio, 250ms release — zero clipping, zero pumping!)
         const safetyLimiter = context.createDynamicsCompressor();
-        safetyLimiter.threshold.value = -0.3;
-        safetyLimiter.knee.value = 4.0;
-        safetyLimiter.ratio.value = 12;
-        safetyLimiter.attack.value = 0.002;
-        safetyLimiter.release.value = 0.09;
+        safetyLimiter.threshold.value = -1.0;
+        safetyLimiter.knee.value = 12.0;
+        safetyLimiter.ratio.value = 4;
+        safetyLimiter.attack.value = 0.005;
+        safetyLimiter.release.value = 0.25;
 
         sourceA.connect(highpass);
         if (sourceB) sourceB.connect(highpass);
@@ -688,7 +685,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const recordHistory = useCallback(
     (song: Song) => {
-      if (!song) return;
+      if (!song || !isAuthed()) return;
       const isSaveHistoryEnabled = settings ? settings.saveHistory !== false : true;
 
       if (!isSaveHistoryEnabled) return;
@@ -696,7 +693,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (addHistoryEntry) addHistoryEntry(song);
       api.post("/history", song).catch(() => {});
     },
-    [addHistoryEntry, settings]
+    [addHistoryEntry, isAuthed, settings]
   );
 
   const loadAndPlayRef = useRef<((song: Song, startSeconds?: number) => void) | null>(null);
@@ -1601,10 +1598,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const loadAndPlay = useCallback(
     (song: Song | null, startSeconds = 0) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       if (!song) return;
       const playableSource = getPlayableTrackSource(song);
       if (!playableSource) {
@@ -1722,8 +1715,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     [
       ensureDirectAudioBoost,
-      isAuthed,
-      promptSignIn,
       handleTrackFailure,
       playViaAudio,
       playViaYT,
@@ -1924,10 +1915,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const playSong = useCallback(
     (song: Song, list: Song[] | null = null, index: number | null = null) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       playedHistoryRef.current = [];
       shufflePoolRef.current = [];
       if (list && list.length) {
@@ -1965,15 +1952,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [loadAndPlay, isAuthed, promptSignIn]
+    [loadAndPlay]
   );
 
   const playCollection = useCallback(
     (list: Song[], startIndex = 0, doShuffle = false) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       if (!list || !list.length) return;
       playedHistoryRef.current = [];
       shufflePoolRef.current = [];
@@ -1996,14 +1979,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setCurrentIndex(idx);
       loadAndPlay(finalList[idx]);
     },
-    [loadAndPlay, isAuthed, promptSignIn]
+    [loadAndPlay]
   );
 
   const togglePlay = useCallback(() => {
-    if (!isAuthed()) {
-      promptSignIn();
-      return;
-    }
     if (!currentSong) return;
 
     // 250ms debounce guard: prevents rapid spam clicking and ghost double-taps
@@ -2083,8 +2062,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [
     ensureDirectAudioBoost,
-    isAuthed,
-    promptSignIn,
     currentSong,
     progress,
     loadAndPlay,
@@ -2095,10 +2072,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const playIndex = useCallback(
     (idx: number) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       const q = queueRef.current;
       if (idx < 0 || idx >= q.length) return;
       if (currentIndexRef.current >= 0 && currentIndexRef.current !== idx) {
@@ -2109,7 +2082,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setCurrentIndex(idx);
       loadAndPlay(q[idx]);
     },
-    [isAuthed, promptSignIn, loadAndPlay]
+    [loadAndPlay]
   );
 
   const next = useCallback(
@@ -2338,24 +2311,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const addToQueue = useCallback(
     (song: Song, silent = false) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       setQueue((q) => (q.some((s) => s.id === song.id) ? q : [...q, song]));
       if (!silent) {
         toast.success("Added to queue", { description: song.title });
       }
     },
-    [isAuthed, promptSignIn]
+    []
   );
 
   const playNext = useCallback(
     (song: Song) => {
-      if (!isAuthed()) {
-        promptSignIn();
-        return;
-      }
       setQueue((q) => {
         const filtered = q.filter((s) => s.id !== song.id);
         const at = currentIndex + 1;
@@ -2363,7 +2328,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       });
       toast.success("Playing next", { description: song.title });
     },
-    [currentIndex, isAuthed, promptSignIn]
+    [currentIndex]
   );
 
   const clearQueue = useCallback(() => {
