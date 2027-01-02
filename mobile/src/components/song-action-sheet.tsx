@@ -104,11 +104,6 @@ export function SongActionSheet() {
                 if (res.ok) toggleFavorite(song);
               },
             },
-            {
-              label: "Go to Profile",
-              icon: "person-outline",
-              onPress: () => router.push("/(tabs)/profile"),
-            },
           ],
         });
       });
