@@ -9,7 +9,6 @@ import {
   LogOut,
   ChevronUp,
   BadgeCheck,
-  Crown,
   LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -114,13 +113,7 @@ export function AccountMenu({
           <div className="min-w-0">
             <p className="text-xs font-bold truncate flex items-center gap-1">
               {user.name}{" "}
-              {user.isPro || user.plan === "premium" ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black tracking-wide bg-primary text-primary-foreground shadow-xs shadow-primary/20">
-                  <Crown size={9} className="fill-current text-primary-foreground" /> PRO
-                </span>
-              ) : (
-                <BadgeCheck size={13} className="text-primary shrink-0" />
-              )}
+              <BadgeCheck size={13} className="text-primary shrink-0" />
             </p>
             <p className="text-xs text-muted-foreground truncate">{user.email}</p>
             <button
