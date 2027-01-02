@@ -25,7 +25,7 @@ const DEFAULT_RETENTION = { top: 24, bottom: 24, left: 24, right: 24 };
  */
 export const Tap = React.memo(function Tap({
   style,
-  activeOpacity = 0.68,
+  activeOpacity = 0.58,
   hitSlop = DEFAULT_HIT_SLOP,
   pressRetentionOffset = DEFAULT_RETENTION,
   activeScale: _ignored,
