@@ -35,8 +35,8 @@ const LyricRow = React.memo(function LyricRow({
   onPress,
   onMeasure,
 }: LyricRowProps) {
-  // High-contrast crisp opacities so past/upcoming/active lines are NEVER blurry or washed out
-  const targetOpacity = state === "active" ? 1 : state === "past" ? 0.56 : 0.72;
+  // Unmistakable Apple-Music contrast: bright 100% white active line vs clearly dimmed upcoming/past lines (zero blur)
+  const targetOpacity = state === "active" ? 1 : state === "past" ? 0.24 : 0.38;
   const targetShift = state === "active" ? 0 : 1.5;
 
   const opacityAnim = useRef(new Animated.Value(targetOpacity)).current;
@@ -285,21 +285,24 @@ export function NowPlayingModal() {
 
   const [mode, setMode] = useState<"player" | "lyrics" | "queue">("player");
   const [preciseLyricTime, setPreciseLyricTime] = useState(0);
+  const [lyricsReady, setLyricsReady] = useState(true);
   const lyricsScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const lineOffsetsRef = useRef<Record<number, number>>({});
   const lyricsViewportHRef = useRef(420);
   const userScrollingUntilRef = useRef(0);
+  const needsInstantSnapRef = useRef(false);
 
-  // Studio Master Zero-Offset Lock + Record-Label Intro-Bumper Compensation (exact match with desktop Lyrics.tsx)
+  // Studio Master Zero-Offset Lock + Audio Output Latency (-0.22s) + Record-Label Intro-Bumper Compensation (exact match with desktop Lyrics.tsx)
   const effectiveSyncOffset = useMemo(() => {
+    const AUDIO_LATENCY_COMP = -0.22;
     const refLrcDur = Number(lrcDuration || currentSong?.duration || 0);
     if (durationSec > 45 && refLrcDur > 45) {
       const extraSec = durationSec - refLrcDur;
       if (extraSec >= 3.5 && extraSec <= 18) {
-        return -Math.min(7.5, Math.round(extraSec * 0.53 * 100) / 100);
+        return AUDIO_LATENCY_COMP - Math.min(7.5, Math.round(extraSec * 0.53 * 100) / 100);
       }
     }
-    return 0;
+    return AUDIO_LATENCY_COMP;
   }, [durationSec, lrcDuration, currentSong?.duration]);
 
   // High-precision 60ms clock directly from ExoPlayer JSI while Lyrics tab is visible (0 lag!)
@@ -314,7 +317,7 @@ export function NowPlayingModal() {
   }, [nowPlayingOpen, mode, isPlaying, getPreciseTime]);
 
   const activeLyricIndex = useMemo(() => {
-    if (mode !== "lyrics" || !lyrics.length) return -1;
+    if (!nowPlayingOpen || mode !== "lyrics" || !lyrics.length) return -1;
     const effectiveTime = preciseLyricTime + effectiveSyncOffset;
     let active = -1;
     for (let i = 0; i < lyrics.length; i++) {
@@ -323,27 +326,110 @@ export function NowPlayingModal() {
       else break;
     }
     return active;
-  }, [lyrics, mode, preciseLyricTime, effectiveSyncOffset]);
+  }, [lyrics, mode, nowPlayingOpen, preciseLyricTime, effectiveSyncOffset]);
+
+  const prevLyricsSongIdRef = useRef<string | undefined>(undefined);
+  const wasLyricsVisibleRef = useRef(false);
+  const lyricsFadeAnim = useRef(new Animated.Value(1)).current;
+  const lyricsSlideAnim = useRef(new Animated.Value(0)).current;
 
   // Reset measured offsets when song changes
   useEffect(() => {
     lineOffsetsRef.current = {};
+    needsInstantSnapRef.current = false;
+    setLyricsReady(true);
     lyricsScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [currentSong?.id]);
 
-  // Smooth auto-scroll to keep the active lyric line comfortably centered across any phone height
+  // Arm instant (non-animated) snap when entering Lyrics mid-song, or smooth GPU rise on song auto-next
   useEffect(() => {
-    if (mode !== "lyrics" || activeLyricIndex < 0) return;
+    const isLyricsVisible = Boolean(nowPlayingOpen && mode === "lyrics");
+    const wasVisible = wasLyricsVisibleRef.current;
+    wasLyricsVisibleRef.current = isLyricsVisible;
+    if (!isLyricsVisible) return;
+
+    const songId = currentSong?.id ? String(currentSong.id) : undefined;
+    const songChangedWhileViewingLyrics =
+      wasVisible && Boolean(prevLyricsSongIdRef.current) && songId !== prevLyricsSongIdRef.current;
+    prevLyricsSongIdRef.current = songId;
+    userScrollingUntilRef.current = 0;
+
+    // If the song just auto-advanced while Lyrics was already open, glide smoothly into the new song's top lyrics
+    if (songChangedWhileViewingLyrics) {
+      needsInstantSnapRef.current = false;
+      setLyricsReady(true);
+      lyricsScrollRef.current?.scrollTo({ y: 0, animated: false });
+      lyricsFadeAnim.setValue(0);
+      lyricsSlideAnim.setValue(28);
+      const anim = Animated.parallel([
+        Animated.timing(lyricsFadeAnim, {
+          toValue: 1,
+          duration: 280,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(lyricsSlideAnim, {
+          toValue: 0,
+          duration: 320,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]);
+      anim.start();
+      return () => anim.stop();
+    }
+
+    lyricsFadeAnim.setValue(1);
+    lyricsSlideAnim.setValue(0);
+
+    if (!lyrics.length) {
+      needsInstantSnapRef.current = false;
+      setLyricsReady(true);
+      return;
+    }
+
+    const liveTime = getPreciseTime();
+    setPreciseLyricTime(liveTime);
+    const effectiveTime = liveTime + effectiveSyncOffset;
+    let targetIdx = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      const t = lyrics[i].time ?? lyrics[i].t ?? 0;
+      if (effectiveTime >= t) targetIdx = i;
+      else break;
+    }
+    if (targetIdx <= 0) {
+      needsInstantSnapRef.current = false;
+      setLyricsReady(true);
+      return;
+    }
+    needsInstantSnapRef.current = true;
+    setLyricsReady(false);
+    // Safety fallback so lyrics are guaranteed visible even if layout fires late
+    const safety = setTimeout(() => {
+      needsInstantSnapRef.current = false;
+      setLyricsReady(true);
+    }, 120);
+    return () => clearTimeout(safety);
+  }, [nowPlayingOpen, mode, currentSong?.id, lyrics, effectiveSyncOffset, getPreciseTime]);
+
+  // Auto-scroll: instant snap (animated: false) on entry, smooth glide (animated: true) during playback
+  useEffect(() => {
+    if (!nowPlayingOpen || mode !== "lyrics" || activeLyricIndex < 0) return;
     if (Date.now() < userScrollingUntilRef.current) return;
     const y = lineOffsetsRef.current[activeLyricIndex];
     if (typeof y === "number") {
       const centerOffset = Math.round(lyricsViewportHRef.current * 0.34);
+      const instant = needsInstantSnapRef.current;
       lyricsScrollRef.current?.scrollTo({
         y: Math.max(0, y - centerOffset),
-        animated: true,
+        animated: !instant,
       });
+      if (instant) {
+        needsInstantSnapRef.current = false;
+        setLyricsReady(true);
+      }
     }
-  }, [activeLyricIndex, mode]);
+  }, [activeLyricIndex, mode, nowPlayingOpen]);
 
   if (!currentSong) return null;
 
@@ -515,8 +601,12 @@ export function NowPlayingModal() {
               </View>
             </View>
 
-            <View
-              style={{ flex: 1 }}
+            <Animated.View
+              style={{
+                flex: 1,
+                opacity: lyricsReady || lyricsLoading || !lyrics.length ? lyricsFadeAnim : 0,
+                transform: [{ translateY: lyricsSlideAnim }],
+              }}
               onLayout={(e) => {
                 lyricsViewportHRef.current = e.nativeEvent.layout.height || 420;
               }}
@@ -555,6 +645,15 @@ export function NowPlayingModal() {
                         }}
                         onMeasure={(y) => {
                           lineOffsetsRef.current[i] = y;
+                          if (needsInstantSnapRef.current && i === activeLyricIndex) {
+                            const centerOffset = Math.round(lyricsViewportHRef.current * 0.34);
+                            lyricsScrollRef.current?.scrollTo({
+                              y: Math.max(0, y - centerOffset),
+                              animated: false,
+                            });
+                            needsInstantSnapRef.current = false;
+                            setLyricsReady(true);
+                          }
                         }}
                       />
                     );
@@ -565,7 +664,7 @@ export function NowPlayingModal() {
                   <Text style={styles.emptyText}>No lyrics available for this song yet.</Text>
                 )}
               </ScrollView>
-            </View>
+            </Animated.View>
           </View>
         )}
 
