@@ -75,7 +75,9 @@ export default function ArtistProfile() {
   }, [songs]);
 
   const { isFollowingArtist, toggleFollowArtist } = useData();
-  const isFollowing = isFollowingArtist(artistName);
+  const isFollowing =
+    isFollowingArtist(artistName) ||
+    Boolean(artistInfo?.name && isFollowingArtist(artistInfo.name));
 
   const toggleFollow = async () => {
     const cover = artistInfo?.coverUrl || "";

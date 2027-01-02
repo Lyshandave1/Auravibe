@@ -108,8 +108,8 @@ export default function Library() {
       const leads = playlists.slice(0, 6).map((p) => p.songs?.[0]).filter(Boolean) as Song[];
       if (leads.length > 0) prewarmDesktopTracks(leads, 6);
     } else if (tab === "artists" && Array.isArray(followedArtists) && followedArtists.length > 0) {
-      followedArtists.slice(0, 4).forEach((fa) => {
-        if (fa?.name) prefetchArtistProfile(fa.name);
+      followedArtists.slice(0, 12).forEach((fa) => {
+        if (fa?.name) prefetchArtistProfile(fa.name, fa);
       });
     }
   }, [tab, recentSongs, favorites, playlists, followedArtists]);
@@ -142,23 +142,15 @@ export default function Library() {
     return Array.from(map.values());
   }, [librarySongs]);
 
-  // Build clean primary artist list and NEVER use a song's album cover (e.g., Toy Story 5 / single art) as the artist's portrait!
+  // Strictly show ONLY real followed artists from /api/artists/followed (1:1 parity with Mobile & ArtistProfile FOLLOWING state)
   const artists = useMemo(() => {
     const map = new Map<string, { name: string; coverUrl?: string }>();
-    librarySongs.forEach((s) => {
-      const primary = extractPrimaryArtistNameClient(s.artist);
-      const key = primary.toLowerCase().trim();
-      if (key && !map.has(key)) {
-        const official = getOfficialArtistPortrait(primary) || artistCovers[key] || "";
-        map.set(key, { name: primary, coverUrl: official });
-      }
-    });
-
     (followedArtists || []).forEach((art) => {
       const primary = extractPrimaryArtistNameClient(art?.name);
       const key = primary.toLowerCase().trim();
       if (!key) return;
-      const official = getOfficialArtistPortrait(primary) || artistCovers[key] || "";
+      const official =
+        getOfficialArtistPortrait(primary) || artistCovers[key] || art?.coverUrl || "";
       if (!map.has(key)) {
         map.set(key, {
           name: primary,
@@ -169,7 +161,7 @@ export default function Library() {
       }
     });
     return Array.from(map.values());
-  }, [librarySongs, followedArtists, artistCovers]);
+  }, [followedArtists, artistCovers]);
 
   const attemptedArtistCoversRef = React.useRef<Set<string>>(new Set());
 

@@ -209,8 +209,21 @@ export function getArtistPreview(name: string): Partial<ArtistProfileData> | nul
 }
 
 export function getCachedArtistProfile(name: string): CachedArtistEntry | null {
-  const hit = fullArtistCache.get(getArtistKey(name));
-  return hit && hit.songs?.length > 0 ? hit : null;
+  const key = getArtistKey(name);
+  if (!key) return null;
+  const hit = fullArtistCache.get(key);
+  if (hit && hit.songs?.length > 0) return hit;
+  try {
+    const raw = sessionStorage.getItem(`av_artist_prof_v12_${key}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CachedArtistEntry;
+      if (parsed && Array.isArray(parsed.songs) && parsed.songs.length > 0) {
+        fullArtistCache.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
 }
 
 export function fetchAndCacheArtistProfile(artistName: string): Promise<CachedArtistEntry | null> {
@@ -244,7 +257,12 @@ export function fetchAndCacheArtistProfile(artistName: string): Promise<CachedAr
         musicbrainz: data.musicbrainz || {},
       };
       const entry: CachedArtistEntry = { songs: tracks, artistInfo: info };
-      if (tracks.length > 0) fullArtistCache.set(key, entry);
+      if (tracks.length > 0) {
+        fullArtistCache.set(key, entry);
+        try {
+          sessionStorage.setItem(`av_artist_prof_v12_${key}`, JSON.stringify(entry));
+        } catch {}
+      }
       if (resolvedCover) {
         setOfficialArtistPortrait(info.name, resolvedCover);
         setOfficialArtistPortrait(clean, resolvedCover);
