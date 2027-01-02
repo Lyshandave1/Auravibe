@@ -6,7 +6,7 @@ import authRoutes from "./routes/auth.routes.js";
 import musicRoutes from "./routes/music.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import lyricsRoutes from "./routes/lyrics.routes.js";
-import subscriptionRoutes from "./routes/subscription.routes.js";
+import donationRoutes from "./routes/donation.routes.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
 import { seedInitialData } from "./db/seed.js";
 import { startBackgroundCatalogPrewarm } from "./services/music.service.js";
@@ -98,7 +98,7 @@ app.use("/api", authRoutes);
 app.use("/api", musicRoutes);
 app.use("/api", userRoutes);
 app.use("/api", lyricsRoutes);
-app.use("/api", subscriptionRoutes);
+app.use("/api", donationRoutes);
 app.use("/api", feedbackRoutes);
 
 // Catch-all 404 Handler (prevents directory/file probing)
