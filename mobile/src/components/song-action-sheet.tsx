@@ -9,6 +9,7 @@ import { useAppSheet } from "@/context/sheet-context";
 import { usePlayer } from "@/context/player-context";
 import { useData } from "@/context/data-context";
 import { useAuth } from "@/context/auth-context";
+import { useOffline } from "@/context/offline-context";
 import { Tap } from "@/components/tap";
 import { resolveUrl } from "@/lib/api";
 import { registerSongSheetListener, SongSheetPayload } from "@/lib/song-sheet-bus";
@@ -25,6 +26,7 @@ export function SongActionSheet() {
   const { user, signInWithGoogle } = useAuth();
   const { addToQueue } = usePlayer();
   const { favoriteIds, toggleFavorite, playlists, addSongToPlaylist, removeSongFromPlaylist } = useData();
+  const { downloadedIds, downloadingMap, downloadSong, removeDownload } = useOffline();
 
   const [payload, setPayload] = useState<SongSheetPayload>(null);
   const actionSong = payload?.song || null;
@@ -84,6 +86,10 @@ export function SongActionSheet() {
   if (!actionSong) return null;
 
   const isFav = favoriteIds.has(String(actionSong.id));
+  const songIdStr = String(actionSong.id);
+  const isDownloaded = downloadedIds.has(songIdStr);
+  const dlProgress = downloadingMap[songIdStr];
+  const isDownloading = typeof dlProgress === "number";
   const cover = resolveUrl(actionSong.coverUrl);
 
   const handleToggleFav = () => {
@@ -197,6 +203,36 @@ export function SongActionSheet() {
 
           <Tap
             activeScale={1}
+            disabled={isDownloading}
+            onPress={() => {
+              const s = actionSong;
+              setPayload(null);
+              if (isDownloaded) {
+                void removeDownload(String(s.id));
+              } else {
+                void downloadSong(s, true);
+              }
+            }}
+            style={styles.row}
+          >
+            <View style={styles.iconWrap}>
+              <Ionicons
+                name={isDownloaded ? "cloud-done" : "cloud-download-outline"}
+                size={19}
+                color={isDownloaded ? colors.accent : colors.fg}
+              />
+            </View>
+            <Text style={[styles.rowLabel, { color: colors.fg }]}>
+              {isDownloading
+                ? "Downloading..."
+                : isDownloaded
+                  ? "Remove Download"
+                  : "Download for Offline"}
+            </Text>
+          </Tap>
+
+          <Tap
+            activeScale={1}
             onPress={() => {
               const name = actionSong.artist;
               setPayload(null);
@@ -257,23 +293,54 @@ export function SongActionSheet() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                 {playlists
                   .filter((p) => String(p.id) !== String(sheetOpts?.playlistId || ""))
-                  .map((pl) => (
-                    <Tap
-                      key={pl.id}
-                      onPress={async () => {
-                        await addSongToPlaylist(pl.id, actionSong);
-                        setPayload(null);
-                      }}
-                      style={[
-                        styles.plChip,
-                        { backgroundColor: colors.bg, borderColor: colors.border },
-                      ]}
-                    >
-                      <Text style={{ color: colors.fg, fontSize: 12, fontWeight: "600" }}>
-                        + {pl.name}
-                      </Text>
-                    </Tap>
-                  ))}
+                  .map((pl) => {
+                    const targetTitleKey = `${(actionSong.title || "").toLowerCase().trim()}::${(actionSong.artist || "").toLowerCase().trim()}`;
+                    const matchedSong = (pl.songs || []).find(
+                      (ps) =>
+                        String(ps.id) === songIdStr ||
+                        `${(ps.title || "").toLowerCase().trim()}::${(ps.artist || "").toLowerCase().trim()}` ===
+                          targetTitleKey
+                    );
+                    const inPl = Boolean(matchedSong);
+                    return (
+                      <Tap
+                        key={pl.id}
+                        activeScale={1}
+                        onPress={() => {
+                          if (inPl) {
+                            void removeSongFromPlaylist(pl.id, String(matchedSong?.id || actionSong.id));
+                          } else {
+                            void addSongToPlaylist(pl.id, actionSong);
+                          }
+                        }}
+                        style={[
+                          styles.plChip,
+                          {
+                            backgroundColor: inPl ? colors.accentSoft : colors.bg,
+                            borderColor: inPl ? colors.accent : colors.border,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={inPl ? "checkmark" : "add"}
+                          size={13}
+                          color={inPl ? colors.accent : colors.fg}
+                        />
+                        <Text
+                          style={{
+                            color: inPl ? colors.accent : colors.fg,
+                            fontSize: 12,
+                            fontWeight: inPl ? "700" : "600",
+                          }}
+                        >
+                          {pl.name}
+                        </Text>
+                      </Tap>
+                    );
+                  })}
               </ScrollView>
             </View>
           )}
