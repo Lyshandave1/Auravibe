@@ -96,9 +96,9 @@ const FeaturedHeroCarousel = React.memo(function FeaturedHeroCarousel({
               ) : null}
               <LinearGradient
                 colors={[
-                  "rgba(12,14,22,0.84)",
-                  "rgba(12,14,22,0.64)",
-                  "rgba(12,14,22,0.88)",
+                  "rgba(10,10,10,0.82)",
+                  "rgba(10,10,10,0.62)",
+                  "rgba(10,10,10,0.88)",
                 ]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
@@ -822,7 +822,7 @@ const styles = StyleSheet.create({
     minHeight: 158,
     padding: 16,
     justifyContent: "center",
-    backgroundColor: "#14161e",
+    backgroundColor: "#111111",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
   },
@@ -902,7 +902,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     padding: 12,
     justifyContent: "space-between",
-    backgroundColor: "#1f2937",
+    backgroundColor: "#161616",
   },
   mixCountBadge: {
     alignSelf: "flex-start",
