@@ -150,11 +150,6 @@ export function MiniPlayer({ inline = false }: { inline?: boolean }) {
                       if (res.ok) toggleFavorite(currentSong);
                     },
                   },
-                  {
-                    label: "Go to Profile",
-                    icon: "person-outline",
-                    onPress: () => router.push("/(tabs)/profile"),
-                  },
                 ],
               });
               return;
