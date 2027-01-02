@@ -119,8 +119,7 @@ export function UploadModal() {
     }
 
     if (!isPro && uploads.length >= 3) {
-      toast.error("Upload limit reached (3/3 tracks). Upgrade to PRO for unlimited music uploads!");
-      openPremium();
+      toast.error("Upload limit reached (3/3 tracks). Delete an existing upload to add a new track.");
       return;
     }
 
@@ -146,8 +145,7 @@ export function UploadModal() {
     } catch (err: any) {
       setStatus("error");
       if (err?.response?.status === 403) {
-        toast.error(err.response.data?.detail || "Upload limit reached. Upgrade to PRO!");
-        openPremium();
+        toast.error(err.response.data?.detail || "Upload limit reached.");
       } else {
         toast.error("Upload failed", { description: "Please try again" });
       }
