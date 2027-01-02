@@ -62,7 +62,6 @@ function RootNavigator() {
           <Stack.Screen name="section/[id]" />
           <Stack.Screen name="top-artists" />
           <Stack.Screen name="settings" />
-          <Stack.Screen name="support" />
         </Stack>
       </NavThemeProvider>
       <NowPlayingModal />
