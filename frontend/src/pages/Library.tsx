@@ -220,17 +220,17 @@ export default function Library() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-4 sm:gap-6 border-b border-border mb-5 overflow-x-auto scrollbar-hide">
+      {/* Monochrome Pill Tabs */}
+      <div className="flex items-center gap-2 mb-5 overflow-x-auto scrollbar-hide pb-0.5">
         {TABS.map((tItem) => (
           <button
             key={tItem.id}
             onClick={() => setTab(tItem.id)}
             data-testid={`library-tab-${tItem.id}`}
-            className={`whitespace-nowrap py-2.5 sm:py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+            className={`whitespace-nowrap px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-colors cursor-pointer ${
               tab === tItem.id
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "bg-foreground text-background border-foreground"
+                : "bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-foreground border-border/60"
             }`}
           >
             {tItem.label}

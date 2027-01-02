@@ -26,7 +26,7 @@ const GENRE_COLORS: Record<string, string> = {
   "Spatial Audio": "from-slate-700 via-zinc-800 to-stone-900",
 };
 
-const DEFAULT_COLOR = "from-[#f43f5e] to-[#e11d48]";
+const DEFAULT_COLOR = "from-[#8467F2] to-[#5B3FD0]";
 
 export interface GenresWidgetProps {
   feed?: any;

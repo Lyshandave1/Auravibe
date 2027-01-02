@@ -256,7 +256,7 @@ export default function Search() {
     setSearched(true);
     try {
       const res = await api.get("/music/search", {
-        params: { q: cleanTerm, limit: 60 },
+        params: { q: cleanTerm, limit: 60, fast: 1 },
         signal: controller.signal,
       });
       if (!controller.signal.aborted && currentSearchTermRef.current === cacheKey) {
@@ -348,7 +348,7 @@ export default function Search() {
                 <button
                   onClick={clearRecent}
                   data-testid="search-clear-history"
-                  className="text-sm font-medium text-[#ff4d5f] hover:text-[#ff2d4a] transition-colors cursor-pointer"
+                  className="text-sm font-medium text-primary hover:text-primary/80 transition-colors cursor-pointer"
                 >
                   {t("clear", "Clear")}
                 </button>

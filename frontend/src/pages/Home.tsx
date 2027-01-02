@@ -370,7 +370,7 @@ export default function Home() {
                     key={cat.name}
                     onClick={() => navigate(`/search?q=${encodeURIComponent(cat.name)}`)}
                     className={`group relative w-[144px] sm:w-[164px] h-[88px] sm:h-[96px] shrink-0 rounded-xl overflow-hidden text-left text-white bg-gradient-to-br ${
-                      cat.color || "from-rose-600 to-purple-700"
+                      cat.color || "from-violet-600 to-indigo-800"
                     } active:scale-[0.98] transition-transform cursor-pointer touch-manipulation`}
                   >
                     {cat.coverUrl && (
