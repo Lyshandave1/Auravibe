@@ -7,6 +7,7 @@ import {
   useAudioPlaylistStatus,
 } from "expo-audio";
 import { api, API_URL, resolveUrl } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/cache";
 import { LyricsResponse, Song, SyncedLyricLine } from "@/types/api";
 import { emitCloseSongSheet, emitOpenSongSheet, SongSheetOptions } from "@/lib/song-sheet-bus";
 import { useData } from "./data-context";
@@ -201,6 +202,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const lastFetchedDurRef = useRef(0);
   const lyricsCacheRef = useRef<Map<string, LyricsResponse>>(new Map());
+  const lyricsInFlightRef = useRef<Map<string, Promise<LyricsResponse | null>>>(new Map());
 
   const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   const nativePlaying = Boolean(status?.playing);
@@ -358,7 +360,71 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [playlist, recordPlay, syncLockScreen]);
 
-  // Fetch real synced lyrics with memory cache + full metadata (matching desktop Lyrics.tsx)
+  const getLyricsCacheKey = useCallback((song: Song) => {
+    return `${song.id}::${song.title}::${song.artist}`;
+  }, []);
+
+  const setBoundedLyricsCache = useCallback((key: string, data: LyricsResponse) => {
+    lyricsCacheRef.current.set(key, data);
+    while (lyricsCacheRef.current.size > 150) {
+      const oldest = lyricsCacheRef.current.keys().next().value;
+      if (!oldest) break;
+      lyricsCacheRef.current.delete(oldest);
+    }
+  }, []);
+
+  const fetchLyricsCached = useCallback(
+    async (song: Song): Promise<LyricsResponse | null> => {
+      const cacheKey = getLyricsCacheKey(song);
+      const mem = lyricsCacheRef.current.get(cacheKey);
+      if (mem) return mem;
+
+      const existing = lyricsInFlightRef.current.get(cacheKey);
+      if (existing) return existing;
+
+      const diskKey = `lyr_${String(song.id || `${song.title}_${song.artist}`)
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 64)}`;
+      const promise = (async (): Promise<LyricsResponse | null> => {
+        try {
+          const disk = await readCache<LyricsResponse>(diskKey);
+          if (disk?.found && ((disk.synced && disk.synced.length > 0) || disk.plain)) {
+            setBoundedLyricsCache(cacheKey, disk);
+            return disk;
+          }
+        } catch {}
+
+        try {
+          const res = await api.get<LyricsResponse>("/lyrics", {
+            params: {
+              title: song.title,
+              artist: song.artist,
+              album: song.album || "",
+              duration: Math.round(song.duration || 0),
+              source: song.source || "",
+              source_id: song.providerId || song.id || "",
+            },
+          });
+          const data = res.data;
+          if (data?.found && ((data.synced && data.synced.length > 0) || data.plain)) {
+            setBoundedLyricsCache(cacheKey, data);
+            writeCache(diskKey, data);
+          }
+          return data || null;
+        } catch {
+          return null;
+        } finally {
+          lyricsInFlightRef.current.delete(cacheKey);
+        }
+      })();
+
+      lyricsInFlightRef.current.set(cacheKey, promise);
+      return promise;
+    },
+    [getLyricsCacheKey, setBoundedLyricsCache]
+  );
+
+  // Fetch real synced lyrics with 2-tier RAM + AsyncStorage cache & deduplicated in-flight prefetch
   useEffect(() => {
     if (!currentSong) {
       setLyrics([]);
@@ -368,7 +434,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const cacheKey = `${currentSong.id}::${currentSong.title}::${currentSong.artist}`;
+    const cacheKey = getLyricsCacheKey(currentSong);
     const cached = lyricsCacheRef.current.get(cacheKey);
     if (cached) {
       setLyrics(cached.synced || []);
@@ -383,33 +449,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setLyrics([]);
     setPlainLyrics("");
     setLrcDuration(0);
-    const initDur = Math.round(currentSong.duration || 0);
-    lastFetchedDurRef.current = initDur;
+    lastFetchedDurRef.current = Math.round(currentSong.duration || 0);
 
-    api
-      .get<LyricsResponse>("/lyrics", {
-        params: {
-          title: currentSong.title,
-          artist: currentSong.artist,
-          album: currentSong.album || "",
-          duration: initDur,
-          source: currentSong.source || "",
-          source_id: currentSong.providerId || currentSong.id || "",
-        },
-      })
-      .then((res) => {
+    fetchLyricsCached(currentSong)
+      .then((data) => {
         if (cancelled) return;
-        const data = res.data;
-        if (data?.found && ((data.synced && data.synced.length > 0) || data.plain)) {
-          lyricsCacheRef.current.set(cacheKey, data);
-        }
         if (data?.synced && data.synced.length > 0) {
           setLyrics(data.synced);
         }
         setPlainLyrics(data?.plain || "");
         setLrcDuration(Number((data as any)?.lrcDuration || 0));
       })
-      .catch(() => {})
       .finally(() => {
         if (!cancelled) setLyricsLoading(false);
       });
@@ -417,7 +467,37 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [currentSong?.id]);
+  }, [currentSong?.id, fetchLyricsCached, getLyricsCacheKey]);
+
+  // Silently prefetch lyrics for Next (+1, +2) and Previous (-1) tracks in queue so track transitions have 0ms lyrics!
+  useEffect(() => {
+    if (!currentSong || queue.length <= 1 || currentIndex < 0) return;
+    const next1 = queue[(currentIndex + 1) % queue.length];
+    const next2 = queue.length > 2 ? queue[(currentIndex + 2) % queue.length] : null;
+    const prev1 = queue[(currentIndex - 1 + queue.length) % queue.length];
+
+    // Prefetch next song lyrics right away after a tiny 350ms yield so current track starts first
+    const t1 = setTimeout(() => {
+      if (next1 && String(next1.id) !== String(currentSong.id)) {
+        fetchLyricsCached(next1).catch(() => {});
+      }
+    }, 350);
+
+    // Prefetch +2 and -1 slightly later
+    const t2 = setTimeout(() => {
+      if (next2 && String(next2.id) !== String(currentSong.id)) {
+        fetchLyricsCached(next2).catch(() => {});
+      }
+      if (prev1 && String(prev1.id) !== String(currentSong.id) && String(prev1.id) !== String(next1?.id)) {
+        fetchLyricsCached(prev1).catch(() => {});
+      }
+    }, 1200);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [currentSong?.id, currentIndex, queue, fetchLyricsCached]);
 
   // Re-fetch exact duration-matched synced LRC if actual loaded audio duration differs by >= 6s
   useEffect(() => {
@@ -444,7 +524,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       .then((res) => {
         if (cancelled) return;
         if (res.data?.found && res.data.synced && res.data.synced.length > 0) {
-          lyricsCacheRef.current.set(cacheKey, res.data);
+          setBoundedLyricsCache(cacheKey, res.data);
+          const diskKey = `lyr_${String(currentSong.id || `${currentSong.title}_${currentSong.artist}`)
+            .replace(/[^a-zA-Z0-9_-]/g, "_")
+            .slice(0, 64)}`;
+          writeCache(diskKey, res.data);
           setLyrics(res.data.synced);
           setPlainLyrics(res.data.plain || "");
           setLrcDuration(Number((res.data as any)?.lrcDuration || actualDur));
